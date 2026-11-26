@@ -31,4 +31,5 @@ area>=1.1.1
 
 # Utilities
 tqdm>=4.60
+requests>=2.25   # download_topo.py
 pyyaml>=6.0
