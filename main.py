@@ -118,6 +118,7 @@ import segmentation
 import aggregation
 import data_handlers
 from timing import TIMINGS
+from runtime import configure_threads
 
 warnings.filterwarnings('ignore')
 
@@ -190,8 +191,10 @@ def main():
     parser = argparse.ArgumentParser(description='Large-scale PV detection pipeline')
     parser.add_argument('--dpt',   required=True, type=str,
                         help="Department to process: number (e.g. 6, 06, 75) or Corsica code (2A, 2B)")
-    parser.add_argument('--count', default=16, type=int,
-                        help='Tiles per classification batch (default: 16)')
+    parser.add_argument('--count', default=None, type=int,
+                        help='Tiles per classification batch (default: all tiles '
+                             'of the department in one batch; progress is saved '
+                             'after every tile either way)')
     parser.add_argument('--clean', action='store_true',
                         help='Wipe temp/ before running (forces full rerun)')
     parser.add_argument('--config', default='config.yml',
@@ -205,6 +208,10 @@ def main():
     args = parser.parse_args()
 
     dpt = normalize_dpt(args.dpt)
+
+    # Cap torch/OpenCV thread pools to the container's real CPU quota
+    # (os.cpu_count() reports the host's cores on RunPod-style containers).
+    configure_threads()
 
     # ── Configuration ──────────────────────────────────────────────────────────
     with open(args.config, 'rb') as f:
@@ -234,7 +241,7 @@ def main():
         'max_tiles'     : args.max_tiles,
         'count'         : args.count,
         'config'        : {k: configuration.get(k) for k in (
-            'cls_batch_size', 'seg_batch_size', 'decode_workers',
+            'cls_batch_size', 'seg_batch_size', 'decode_workers', 'amp',
             'decode_stagger_s', 'patch_size', 'device', 'temp_dir',
             'tilt_method', 'ic_method', 'filter_building')},
         'status'        : 'failed',
@@ -250,9 +257,11 @@ def main():
             with TIMINGS.stage('classification/total'):
                 tiles_tracker = preprocessing.TilesTracker(configuration, dpt)
                 tiles_tracker.limit(args.max_tiles)
+                tiles_tracker.sync()
                 run_meta['n_tiles_department'] = tiles_tracker.n_total_tiles
                 run_meta['n_tiles_processed']  = len(tiles_tracker.tiles_list)
-                print('Starting classification. Batches of {} tiles.'.format(args.count))
+                print('Starting classification. Batches of {} tiles.'.format(
+                    args.count or 'all'))
                 while tiles_tracker.completed():
                     pre  = preprocessing.PreProcessing(configuration, args.count, dpt)
                     tile_paths = pre.run()

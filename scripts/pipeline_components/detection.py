@@ -84,13 +84,15 @@ def _decode_tile_to_disk(jp2_path, out_path):
     return out_path, geotransform, width, height, decode_s, write_s
 
 
-def _prepare_batch(dataset, idx_batch):
+def _prepare_batch(dataset, idx_batch, pin_memory=False):
     """
-    Builds one classification batch (stacked tensor + names + original indices).
+    Builds one classification batch (stacked uint8 tensor + names + original
+    indices). Float conversion and normalization happen later, on the device.
 
-    Runs in a background thread so batch b+1's slicing/padding/normalize work
-    (pure CPU/numpy) overlaps with the GPU forward pass on batch b, instead of
-    happening strictly before it (see Detection.run).
+    Runs in a background thread so batch b+1's slicing work (pure CPU/numpy)
+    overlaps with the GPU forward pass on batch b, instead of happening
+    strictly before it (see Detection.run). pin_memory lets the host->GPU copy
+    run asynchronously (non_blocking=True).
     """
     images, names, indices = [], [], []
     for idx in idx_batch:
@@ -98,7 +100,10 @@ def _prepare_batch(dataset, idx_batch):
         images.append(image)
         names.append(name)
         indices.append(orig_idx)
-    return torch.stack(images), names, indices
+    batch = torch.stack(images)
+    if pin_memory:
+        batch = batch.pin_memory()
+    return batch, names, indices
 
 
 def _build_patch_meta(width, height, patch_size):
@@ -135,7 +140,14 @@ class Detection:
         # actually have, not the core count of the underlying host -- on a
         # 6 vCPU container where one decode drives ~1.5-2 cores, 3 concurrent
         # decodes is the sweet spot, not 8-16.
-        self.decode_workers = configuration.get('decode_workers', 3)
+        # 'auto' (default) resolves from the container's real CPU quota, see
+        # runtime.resolve_decode_workers.
+        from runtime import resolve_decode_workers
+        self.decode_workers = resolve_decode_workers(configuration.get('decode_workers', 'auto'))
+        # amp: fp16 autocast on CUDA (convolutions in fp16, softmax kept in
+        # fp32 by autocast). Set amp: False in config.yml to reproduce the
+        # historical fp32 numbers exactly.
+        self.amp = bool(configuration.get('amp', True))
         # Gap (seconds) between the n_workers initial decode submissions.
         # Without this, all n_workers start at t=0, finish together (same
         # duration each), and -- because each consumed result is replaced
@@ -164,6 +176,12 @@ class Detection:
         )
         model.to(device)
         model.eval()
+        if device == 'cuda':
+            # Fixed 299x299 input: let cuDNN benchmark and keep the fastest
+            # convolution algorithms once, instead of heuristics every call.
+            torch.backends.cudnn.benchmark = True
+            # NHWC layout: what tensor cores want for fp16 convolutions.
+            model = model.to(memory_format=torch.channels_last)
         return model, device
 
     def run(self, tile_paths):
@@ -188,10 +206,14 @@ class Detection:
         shutil.rmtree(cache_dir, ignore_errors=True)
         os.makedirs(cache_dir, exist_ok=True)
 
-        transform = torchvision.transforms.Normalize(
-            mean=(0.485, 0.456, 0.406),
-            std =(0.229, 0.224, 0.225),
-        )
+        # ImageNet normalization applied on the device to the uint8 batch:
+        # (x/255 - mean) / std  ==  (x - 255*mean) / (255*std)
+        mean = torch.tensor((0.485, 0.456, 0.406), device=device).view(1, 3, 1, 1) * 255.
+        std  = torch.tensor((0.229, 0.224, 0.225), device=device).view(1, 3, 1, 1) * 255.
+        use_cuda = device == 'cuda'
+        use_amp  = self.amp and use_cuda
+        print('Classification: device={}, fp16 autocast={}, decode_workers={}'.format(
+            device, use_amp, self.decode_workers))
 
         model_outputs = {}
         print('Starting classification. {} tiles to process.'.format(len(tile_paths)))
@@ -261,7 +283,7 @@ class Detection:
 
                 patch_meta = _build_patch_meta(width, height, self.patch_size)
                 dataset    = InMemoryTileDataset(
-                    tile_arr, patch_meta, self.patch_size, geotransform, transform=transform
+                    tile_arr, patch_meta, self.patch_size, geotransform, transform=None
                 )
 
                 n_patches      = len(dataset)
@@ -273,10 +295,10 @@ class Detection:
                 model_outputs[tile_name] = []
 
                 # Prefetch: while the GPU classifies batch b, a background thread
-                # slices/pads/normalizes batch b+1 from tile_arr, so CPU prep overlaps
+                # slices batch b+1 (uint8) from tile_arr, so CPU prep overlaps
                 # with GPU compute instead of happening strictly before it.
                 pending_batch = (
-                    batch_executor.submit(_prepare_batch, dataset, batch_idx_list[0])
+                    batch_executor.submit(_prepare_batch, dataset, batch_idx_list[0], use_cuda)
                     if batch_idx_list else None
                 )
 
@@ -287,12 +309,16 @@ class Detection:
 
                     if b + 1 < len(batch_idx_list):
                         pending_batch = batch_executor.submit(
-                            _prepare_batch, dataset, batch_idx_list[b + 1]
+                            _prepare_batch, dataset, batch_idx_list[b + 1], use_cuda
                         )
 
-                    with torch.no_grad():
-                        inputs  = inputs.to(device)
-                        probs   = F.softmax(model(inputs), dim=1)[:, 1]
+                    with torch.inference_mode(), \
+                         torch.autocast(device_type='cuda', dtype=torch.float16, enabled=use_amp):
+                        inputs  = inputs.to(device, non_blocking=use_cuda).float()
+                        inputs  = (inputs - mean) / std
+                        if use_cuda:
+                            inputs = inputs.contiguous(memory_format=torch.channels_last)
+                        probs   = F.softmax(model(inputs).float(), dim=1)[:, 1]
                         # Single GPU->CPU sync for the whole batch, instead of one
                         # sync per positive patch (see Detection.run docstring history).
                         pos_idx = torch.where(probs >= self.threshold)[0].cpu().tolist()
@@ -348,10 +374,13 @@ class Detection:
                     'n_positives'     : len(model_outputs[tile_name]),
                 })
 
+                # Saved after every tile (not once per run): a crash only
+                # loses the tile in progress, see TilesTracker.sync().
+                self._save_results({tile_name: model_outputs[tile_name]})
+
                 del tile_arr   # free memory before next tile
 
         shutil.rmtree(cache_dir, ignore_errors=True)
-        self._save_results(model_outputs)
         print('Classification complete.')
 
     def _save_results(self, model_outputs):

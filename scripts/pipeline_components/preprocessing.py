@@ -113,6 +113,15 @@ class TilesTracker:
             json.dump(self.tiles_list, f, indent=2)
         print('--max-tiles: restricted to {}/{} tiles.'.format(max_tiles, self.n_total_tiles))
 
+    def sync(self):
+        """
+        Resuming after a crash: marks as done the tiles already saved in
+        raw_detection_results.json (written after every tile), so they are
+        not classified again.
+        """
+        if os.path.isfile(os.path.join(self.temp_dir, 'raw_detection_results.json')):
+            self.update()
+
     def update(self):
         """Mark processed tiles as done based on raw_detection_results.json."""
         raw_path = os.path.join(self.temp_dir, 'raw_detection_results.json')
@@ -150,7 +159,11 @@ class PreProcessing:
             open(os.path.join(self.temp_dir, 'tiles_list_{}.json'.format(dpt)))
         )
         pending           = {k: v for k, v in full_list.items() if not v}
-        self.tiles_batch  = list(pending.keys())[:min(len(pending), count)]
+        # count=None: every pending tile in one batch (default). One Detection
+        # then covers the whole department -- the model is loaded and the
+        # decode pool started (and its stagger paid) once, not every N tiles.
+        n                 = len(pending) if count is None else min(len(pending), count)
+        self.tiles_batch  = list(pending.keys())[:n]
 
     def run(self):
         """Returns {tile_name: jp2_path} for the current batch."""

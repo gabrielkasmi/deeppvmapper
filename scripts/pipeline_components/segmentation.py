@@ -46,6 +46,7 @@ class Segmentation:
         self.threshold         = configuration.get('seg_threshold')
         self.num_gpu           = configuration.get('num_gpu', 1)
         self.model_name        = configuration.get('seg_model')
+        self.amp               = bool(configuration.get('amp', True))
         self.dpt               = dpt
 
     # ------------------------------------------------------------------
@@ -64,6 +65,8 @@ class Segmentation:
         )
         model.to(device)
         model.eval()
+        if device == 'cuda':
+            torch.backends.cudnn.benchmark = True   # fixed 299x299 input
         if self.num_gpu > 1:
             model = nn.DataParallel(model, device_ids=list(range(self.num_gpu)))
             model.to(device)
@@ -86,18 +89,33 @@ class Segmentation:
 
         dataset_dir  = os.path.join(self.temp_dir, 'segmentation')
         data_source  = dataset.BDPVSegmentationNoLabels(dataset_dir, transform=transforms)
-        loader       = DataLoader(data_source, batch_size=self.batch_size)
+        # Thumbnails are read + converted by PIL on the CPU: spread that over
+        # worker processes (bounded by the container's real CPU quota) so the
+        # GPU is not waiting on a single-threaded loader. Order is preserved.
+        from runtime import effective_cpu_count
+        use_cuda    = device == 'cuda'
+        use_amp     = self.amp and use_cuda
+        num_workers = min(8, max(0, effective_cpu_count() - 1))
+        loader      = DataLoader(data_source, batch_size=self.batch_size,
+                                 num_workers=num_workers, pin_memory=use_cuda)
+        print('Segmentation: device={}, fp16 autocast={}, loader workers={}'.format(
+            device, use_amp, num_workers))
 
         outputs, img_names = [], []
 
         for images, names in tqdm.tqdm(loader):
-            with torch.no_grad():
-                predicted   = model(images.to(device))
-                predictions = predicted['out']
+            with torch.inference_mode(), \
+                 torch.autocast(device_type='cuda', dtype=torch.float16, enabled=use_amp):
+                predicted   = model(images.to(device, non_blocking=use_cuda))
+                # min-max + threshold in fp32 regardless of autocast
+                predictions = predicted['out'].float()
                 # min-max normalisation
                 pmin, pmax = torch.min(predictions), torch.max(predictions)
                 predictions = (predictions - pmin) / (pmax - pmin + 1e-9)
-                binary      = (predictions >= self.threshold).long().squeeze(1)
+                # uint8, not int64: the masks of every positive patch of the
+                # department are accumulated in RAM (8x smaller), and
+                # masks_to_coordinates casts to uint8 anyway.
+                binary      = (predictions >= self.threshold).to(torch.uint8).squeeze(1)
                 outputs.append(binary.detach().cpu().numpy())
                 img_names.append(names)
 

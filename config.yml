@@ -27,6 +27,11 @@ run_aggregation    : True
 patch_size : 299
 device : 'cuda'
 
+# amp : fp16 autocast for classification and segmentation inference on CUDA
+#   (faster, half the activation memory). False = historical fp32 behaviour,
+#   useful to check that outputs do not change.
+amp : True
+
 # tiles_list : optional list of tile names to restrict processing (local testing)
 #   example:  tiles_list : ['0630_6845', '0630_6850']
 tiles_list:
@@ -37,9 +42,10 @@ cls_threshold  : 0.4
 cls_model      : 'model_bdappv_cls'
 
 # decode_workers : concurrent JP2 decode processes feeding the GPU.
-#   Tune to your real CPU quota, not the host's core count -- one decode
-#   only drives ~1.5-2 cores, so on a 6 vCPU box 3 is the sweet spot.
-decode_workers : 3
+#   'auto' = container CPU quota // 2 (one decode drives ~1.5-2 cores; the
+#   quota is read from the cgroup, not os.cpu_count() which reports the host).
+#   An integer forces the value.
+decode_workers : 'auto'
 
 # decode_stagger_s : seconds between the initial decode submissions, so
 #   workers don't start/finish in lockstep (causes one big wait every

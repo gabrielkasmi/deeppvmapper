@@ -24,6 +24,8 @@ import time
 from collections import OrderedDict
 from contextlib import contextmanager
 
+from runtime import cgroup_cpu_quota, effective_cpu_count
+
 
 class Timings:
 
@@ -69,34 +71,13 @@ class Timings:
         print('[timing] profile written to {}'.format(path), flush=True)
 
 
-def _cgroup_cpu_quota():
-    """Effective CPU quota of the container (cgroup v2, then v1), or None.
-    os.cpu_count() reports the HOST's cores, not what the pod may use."""
-    try:
-        with open('/sys/fs/cgroup/cpu.max') as f:
-            quota, period = f.read().split()
-            if quota != 'max':
-                return round(int(quota) / int(period), 2)
-    except (OSError, ValueError):
-        pass
-    try:
-        with open('/sys/fs/cgroup/cpu/cpu.cfs_quota_us') as f:
-            quota = int(f.read())
-        with open('/sys/fs/cgroup/cpu/cpu.cfs_period_us') as f:
-            period = int(f.read())
-        if quota > 0:
-            return round(quota / period, 2)
-    except (OSError, ValueError):
-        pass
-    return None
-
-
 def host_info():
     info = {
         'platform'      : platform.platform(),
         'python'        : platform.python_version(),
         'os_cpu_count'  : os.cpu_count(),
-        'cpu_quota'     : _cgroup_cpu_quota(),
+        'cpu_quota'     : cgroup_cpu_quota(),
+        'cpu_budget'    : effective_cpu_count(),
     }
     try:
         info['sched_affinity'] = len(os.sched_getaffinity(0))

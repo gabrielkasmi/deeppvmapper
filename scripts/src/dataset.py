@@ -44,9 +44,13 @@ class InMemoryTileDataset(Dataset):
     patch_meta  : list of (xOffset, yOffset, xNN, yNN) — one entry per patch
     patch_size  : int
     geotransform: GDAL geotransform tuple (ulx, xres, 0, uly, 0, yres)
-    transform   : applied after [0,1] float conversion (typically Normalize)
+    transform   : optional, applied to the uint8 patch tensor. Normally None:
+                  the [0,1] scaling + ImageNet Normalize are done on the GPU
+                  for the whole batch (Detection.run), which moves 4x fewer
+                  bytes to the device than float32 and frees the CPU.
 
     Returns (image_tensor, name, idx) where:
+      - image_tensor : (3, patch_size, patch_size) uint8
       - name  : geo-encoded filename matching save_geotiff output
       - idx   : original patch index for recovering patch_meta on positives
     """
@@ -79,7 +83,7 @@ class InMemoryTileDataset(Dataset):
         y_geo = self.uly + yNN * self.yres
         name  = f"{x_geo}-{y_geo}.tif"
 
-        image = torch.from_numpy(patch.astype(np.float32) / 255.0)
+        image = torch.from_numpy(np.ascontiguousarray(patch))
         if self.transform:
             image = self.transform(image)
 
