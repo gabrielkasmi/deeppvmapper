@@ -18,6 +18,7 @@ import geojson
 import pandas as pd
 
 import postprocessing_helpers
+from timing import TIMINGS
 
 from pypvroof import MetadataExtraction
 
@@ -113,20 +114,22 @@ class Aggregation:
             'regression-clusters': self.ic_clusters,
             'constant-tilt'      : self.constant_tilt,
         }
-        extractor = MetadataExtraction(p=p)
-        df = extractor.extract_all_characteristics(arrays)
+        with TIMINGS.stage('aggregation/pypvroof'):
+            extractor = MetadataExtraction(p=p)
+            df = extractor.extract_all_characteristics(arrays)
 
         # pypvroof returns: lon, lat, tilt, azimuth, installed_capacity, surface
         df = df.rename(columns={'installed_capacity': 'kWp'})
 
         # Add per-installation metadata from the source GeoJSON
         cities, tile_names, inst_ids = [], [], []
-        for i, feature in enumerate(arrays['features']):
-            coords = np.array(feature['geometry']['coordinates']).squeeze(0)
-            center = np.mean(coords, axis=0)          # (lon, lat) in WGS84
-            cities.append(postprocessing_helpers.retrieve_city_code(center, communes))
-            tile_names.append(feature['properties'].get('tile', ''))
-            inst_ids.append(i)
+        with TIMINGS.stage('aggregation/city_codes'):
+            for i, feature in enumerate(arrays['features']):
+                coords = np.array(feature['geometry']['coordinates']).squeeze(0)
+                center = np.mean(coords, axis=0)          # (lon, lat) in WGS84
+                cities.append(postprocessing_helpers.retrieve_city_code(center, communes))
+                tile_names.append(feature['properties'].get('tile', ''))
+                inst_ids.append(i)
 
         df['city']            = cities
         df['tile_name']       = tile_names
@@ -158,17 +161,21 @@ class Aggregation:
             print('Building filter disabled. {} installations kept.'.format(len(df)))
             return df
 
-        annotations    = postprocessing_helpers.reshape_dataframe(df)
-        tiles_list     = list(annotations.keys())
-        buildings      = json.load(
-            open(os.path.join(self.aux_dir, 'buildings_locations_{}.json'.format(self.dpt)))
-        )
-        sorted_buildings = postprocessing_helpers.assign_building_to_tiles(
-            tiles_list, buildings, self.img_dir, self.temp_dir, self.dpt
-        )
-        df_out = postprocessing_helpers.filter_installations(
-            df, annotations, sorted_buildings, communes
-        )
+        with TIMINGS.stage('aggregation/reshape_dataframe'):
+            annotations = postprocessing_helpers.reshape_dataframe(df)
+        tiles_list = list(annotations.keys())
+        with TIMINGS.stage('aggregation/load_buildings_json'):
+            buildings = json.load(
+                open(os.path.join(self.aux_dir, 'buildings_locations_{}.json'.format(self.dpt)))
+            )
+        with TIMINGS.stage('aggregation/assign_building_to_tiles'):
+            sorted_buildings = postprocessing_helpers.assign_building_to_tiles(
+                tiles_list, buildings, self.img_dir, self.temp_dir, self.dpt
+            )
+        with TIMINGS.stage('aggregation/filter_installations'):
+            df_out = postprocessing_helpers.filter_installations(
+                df, annotations, sorted_buildings, communes
+            )
         print('Filtering complete. {} installations kept.'.format(len(df_out)))
         return df_out
 
@@ -213,7 +220,9 @@ class Aggregation:
     # ------------------------------------------------------------------
 
     def run(self):
-        arrays, communes = self.initialize()
-        characteristics  = self.characterize(arrays, communes)
-        filtered         = self.filter_installations(characteristics, communes)
-        self.export(filtered)
+        with TIMINGS.stage('aggregation/initialize'):
+            arrays, communes = self.initialize()
+        characteristics = self.characterize(arrays, communes)
+        filtered        = self.filter_installations(characteristics, communes)
+        with TIMINGS.stage('aggregation/export'):
+            self.export(filtered)

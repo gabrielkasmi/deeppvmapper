@@ -31,6 +31,7 @@ except ImportError:
 import dataset
 import tiles_processing
 import data_handlers
+from timing import TIMINGS
 
 
 class Segmentation:
@@ -107,10 +108,12 @@ class Segmentation:
 
     def convert_to_coordinates(self, outputs, img_names):
         """Converts binary masks to LAMB93 polygon dicts sorted by tile."""
-        polygons    = tiles_processing.masks_to_coordinates(
-            outputs, img_names, os.path.join(self.temp_dir, 'segmentation')
-        )
-        coordinates = tiles_processing.sort_polygons(polygons, self.source_images_dir)
+        with TIMINGS.stage('segmentation/masks_to_coordinates'):
+            polygons = tiles_processing.masks_to_coordinates(
+                outputs, img_names, os.path.join(self.temp_dir, 'segmentation')
+            )
+        with TIMINGS.stage('segmentation/sort_polygons'):
+            coordinates = tiles_processing.sort_polygons(polygons, self.source_images_dir)
 
         # Append to existing raw_segmentation_results.json
         raw_path = os.path.join(self.temp_dir, 'raw_segmentation_results.json')
@@ -151,9 +154,12 @@ class Segmentation:
     # ------------------------------------------------------------------
 
     def run(self):
-        model, device = self.initialization()
-        outputs, img_names = self.inference(model, device)
+        with TIMINGS.stage('segmentation/model_load'):
+            model, device = self.initialization()
+        with TIMINGS.stage('segmentation/inference'):
+            outputs, img_names = self.inference(model, device)
         coordinates = self.convert_to_coordinates(outputs, img_names)
-        self.generate_pseudo_arrays(coordinates)
+        with TIMINGS.stage('segmentation/pseudo_arrays_and_export'):
+            self.generate_pseudo_arrays(coordinates)
         # Clean up positive patches — no longer needed after segmentation
         shutil.rmtree(os.path.join(self.temp_dir, 'segmentation'))

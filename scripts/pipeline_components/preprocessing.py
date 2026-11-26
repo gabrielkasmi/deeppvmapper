@@ -97,6 +97,22 @@ class TilesTracker:
 
         self.tiles_list = tiles_list
 
+    def limit(self, max_tiles):
+        """
+        Restricts the department to its first max_tiles tiles (profiling runs,
+        e.g. --max-tiles 10). Persisted to the tiles file so PreProcessing and
+        resumed runs see the same subset.
+        """
+        self.n_total_tiles = len(self.tiles_list)
+        if max_tiles is None or max_tiles >= len(self.tiles_list):
+            return
+        names = list(self.tiles_list.keys())[:max_tiles]
+        self.tiles_list = {k: self.tiles_list[k] for k in names}
+        tiles_file = os.path.join(self.temp_dir, 'tiles_list_{}.json'.format(self.dpt))
+        with open(tiles_file, 'w') as f:
+            json.dump(self.tiles_list, f, indent=2)
+        print('--max-tiles: restricted to {}/{} tiles.'.format(max_tiles, self.n_total_tiles))
+
     def update(self):
         """Mark processed tiles as done based on raw_detection_results.json."""
         raw_path = os.path.join(self.temp_dir, 'raw_detection_results.json')
@@ -149,7 +165,9 @@ class PreProcessing:
             with open(index_path) as f:
                 tile_index = json.load(f)
         else:
-            tile_index = _build_tile_index(self.source_dir)
+            from timing import TIMINGS
+            with TIMINGS.stage('classification/build_tile_index'):
+                tile_index = _build_tile_index(self.source_dir)
             with open(index_path, 'w') as f:
                 json.dump(tile_index, f, indent=2)
 

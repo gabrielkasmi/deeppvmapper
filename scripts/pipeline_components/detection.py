@@ -60,6 +60,7 @@ def _decode_tile_to_disk(jp2_path, out_path):
     back through process IPC (pickling) would eat a meaningful chunk of the
     gain, whereas the path + small metadata is essentially free to pickle.
     """
+    t0           = time.perf_counter()
     ds           = gdal.Open(jp2_path)
     geotransform = ds.GetGeoTransform()
     width        = ds.RasterXSize
@@ -68,7 +69,9 @@ def _decode_tile_to_disk(jp2_path, out_path):
     ds           = None
     if tile_arr.ndim == 2:                   # single-band edge case
         tile_arr = np.stack([tile_arr, tile_arr, tile_arr])
+    decode_s = time.perf_counter() - t0
 
+    t1     = time.perf_counter()
     driver = gdal.GetDriverByName('GTiff')
     out_ds = driver.Create(out_path, width, height, 3, gdal.GDT_Byte)
     out_ds.SetGeoTransform(geotransform)
@@ -76,8 +79,9 @@ def _decode_tile_to_disk(jp2_path, out_path):
         out_ds.GetRasterBand(b + 1).WriteArray(tile_arr[b])
     out_ds.FlushCache()
     out_ds = None
+    write_s = time.perf_counter() - t1
 
-    return out_path, geotransform, width, height
+    return out_path, geotransform, width, height, decode_s, write_s
 
 
 def _prepare_batch(dataset, idx_batch):
@@ -166,7 +170,9 @@ class Detection:
         """
         tile_paths : {tile_name: jp2_path} from PreProcessing.run()
         """
-        model, device = self.initialization()
+        from timing import TIMINGS
+        with TIMINGS.stage('classification/model_load'):
+            model, device = self.initialization()
 
         # Import here to stay consistent with sys.path setup in main.py
         from dataset       import InMemoryTileDataset
@@ -238,17 +244,20 @@ class Detection:
                 # lookahead window (expect ~0 once the window is warmed up and
                 # the decode pool's throughput keeps pace with classification).
                 t0 = time.perf_counter()
-                cache_path, geotransform, width, height = pending.popleft().result()
+                (cache_path, geotransform, width, height,
+                 worker_decode_s, worker_write_s) = pending.popleft().result()
                 decode_wait_s = time.perf_counter() - t0
 
                 _submit_next()
 
                 # Cached file is an uncompressed GeoTIFF -- this is a plain
                 # fread, not a JP2/wavelet decode.
+                t_read   = time.perf_counter()
                 ds       = gdal.Open(cache_path)
                 tile_arr = ds.ReadAsArray()
                 ds       = None
                 os.remove(cache_path)   # keep disk usage bounded to the window
+                cache_read_s = time.perf_counter() - t_read
 
                 patch_meta = _build_patch_meta(width, height, self.patch_size)
                 dataset    = InMemoryTileDataset(
@@ -272,6 +281,7 @@ class Detection:
                 )
 
                 t1 = time.perf_counter()
+                save_s = 0.0
                 for b, idx_batch in enumerate(tqdm.tqdm(batch_idx_list, desc=tile_name)):
                     inputs, patch_names, indices = pending_batch.result()
 
@@ -300,11 +310,13 @@ class Detection:
                         if ph > 0 or pw > 0:
                             patch = np.pad(patch, [(0, 0), (0, ph), (0, pw)])
 
+                        t_save = time.perf_counter()
                         save_geotiff(
                             patch[0], patch[1], patch[2],
                             xNN, yNN, self.patch_size, geotransform,
                             os.path.join(seg_dir, name),
                         )
+                        save_s += time.perf_counter() - t_save
                         model_outputs[tile_name].append(name)
 
                 classify_s = time.perf_counter() - t1
@@ -319,6 +331,22 @@ class Detection:
                 print('  decode_wait={:.1f}s, classify={:.1f}s{}'.format(
                     decode_wait_s, classify_s, hidden
                 ))
+                # Per-tile profile. worker_* are measured INSIDE the decode
+                # process (pure JP2 decode / uncompressed GeoTIFF write), so
+                # comparing worker_decode_s across decode_workers settings
+                # shows whether concurrent decodes slow each other down
+                # (CPU quota / memory bandwidth contention).
+                TIMINGS.tile({
+                    'tile'            : tile_name,
+                    'decode_wait_s'   : round(decode_wait_s, 2),
+                    'worker_decode_s' : round(worker_decode_s, 2),
+                    'worker_write_s'  : round(worker_write_s, 2),
+                    'cache_read_s'    : round(cache_read_s, 2),
+                    'classify_s'      : round(classify_s, 2),
+                    'save_positives_s': round(save_s, 2),
+                    'n_patches'       : n_patches,
+                    'n_positives'     : len(model_outputs[tile_name]),
+                })
 
                 del tile_arr   # free memory before next tile
 

@@ -117,6 +117,7 @@ import detection
 import segmentation
 import aggregation
 import data_handlers
+from timing import TIMINGS
 
 warnings.filterwarnings('ignore')
 
@@ -159,21 +160,24 @@ def _initialize_auxiliary(configuration, dpt):
 
     if not os.path.exists(buildings_path):
         print('Building auxiliary: building locations...')
-        buildings = data_handlers.get_buildings_locations(source_topo_dir)
-        with open(buildings_path, 'w') as f:
-            json.dump(buildings, f, indent=2)
+        with TIMINGS.stage('auxiliary/buildings'):
+            buildings = data_handlers.get_buildings_locations(source_topo_dir)
+            with open(buildings_path, 'w') as f:
+                json.dump(buildings, f, indent=2)
 
     if not os.path.exists(plants_path):
         print('Building auxiliary: power plant locations...')
-        plants = data_handlers.get_power_plants(source_topo_dir)
-        with open(plants_path, 'w') as f:
-            json.dump(plants, f, indent=2)
+        with TIMINGS.stage('auxiliary/plants'):
+            plants = data_handlers.get_power_plants(source_topo_dir)
+            with open(plants_path, 'w') as f:
+                json.dump(plants, f, indent=2)
 
     if not os.path.exists(communes_path):
         print('Building auxiliary: communes...')
-        communes = data_handlers.get_communes(source_commune_dir, dpt)
-        with open(communes_path, 'w') as f:
-            json.dump(communes, f, indent=2)
+        with TIMINGS.stage('auxiliary/communes'):
+            communes = data_handlers.get_communes(source_commune_dir, dpt)
+            with open(communes_path, 'w') as f:
+                json.dump(communes, f, indent=2)
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +196,12 @@ def main():
                         help='Wipe temp/ before running (forces full rerun)')
     parser.add_argument('--config', default='config.yml',
                         help='Path to config file (default: config.yml)')
+    parser.add_argument('--max-tiles', default=None, type=int,
+                        help='Only process the first N tiles of the department '
+                             '(profiling run, e.g. --max-tiles 10). Per-stage '
+                             'timings are written to {outputs_dir}/timings_{dpt}.json '
+                             'on every run. Use with --clean: the subset is '
+                             'persisted in temp/ for resuming.')
     args = parser.parse_args()
 
     dpt = normalize_dpt(args.dpt)
@@ -219,36 +229,54 @@ def main():
     run_aggregation    = configuration.get('run_aggregation',    True)
 
     # ── Run ───────────────────────────────────────────────────────────────────
+    run_meta = {
+        'dpt'           : dpt,
+        'max_tiles'     : args.max_tiles,
+        'count'         : args.count,
+        'config'        : {k: configuration.get(k) for k in (
+            'cls_batch_size', 'seg_batch_size', 'decode_workers',
+            'decode_stagger_s', 'patch_size', 'device', 'temp_dir',
+            'tilt_method', 'ic_method', 'filter_building')},
+        'status'        : 'failed',
+    }
     try:
 
         # Step 0 — auxiliary files (skipped if already in temp/)
-        _initialize_auxiliary(configuration, dpt)
+        with TIMINGS.stage('auxiliary/total'):
+            _initialize_auxiliary(configuration, dpt)
 
         # Step 1 — classification
         if run_classification:
-            tiles_tracker = preprocessing.TilesTracker(configuration, dpt)
-            print('Starting classification. Batches of {} tiles.'.format(args.count))
-            while tiles_tracker.completed():
-                pre  = preprocessing.PreProcessing(configuration, args.count, dpt)
-                tile_paths = pre.run()
-                det  = detection.Detection(configuration)
-                det.run(tile_paths)
-                tiles_tracker.update()
+            with TIMINGS.stage('classification/total'):
+                tiles_tracker = preprocessing.TilesTracker(configuration, dpt)
+                tiles_tracker.limit(args.max_tiles)
+                run_meta['n_tiles_department'] = tiles_tracker.n_total_tiles
+                run_meta['n_tiles_processed']  = len(tiles_tracker.tiles_list)
+                print('Starting classification. Batches of {} tiles.'.format(args.count))
+                while tiles_tracker.completed():
+                    pre  = preprocessing.PreProcessing(configuration, args.count, dpt)
+                    tile_paths = pre.run()
+                    det  = detection.Detection(configuration)
+                    det.run(tile_paths)
+                    tiles_tracker.update()
             print('Classification complete for department {}.'.format(dpt))
 
         # Step 2 — segmentation
         if run_segmentation:
             print('Starting segmentation...')
-            segmenter = segmentation.Segmentation(configuration, dpt)
-            segmenter.run()
+            with TIMINGS.stage('segmentation/total'):
+                segmenter = segmentation.Segmentation(configuration, dpt)
+                segmenter.run()
             print('Segmentation complete for department {}.'.format(dpt))
 
         # Step 3 — aggregation
         if run_aggregation:
             print('Starting aggregation...')
-            aggregator = aggregation.Aggregation(configuration, dpt)
-            aggregator.run()
+            with TIMINGS.stage('aggregation/total'):
+                aggregator = aggregation.Aggregation(configuration, dpt)
+                aggregator.run()
             print('Aggregation complete.')
+        run_meta['status'] = 'ok'
 
         # ── Success: clean up temp/ ────────────────────────────────────────────
         print('Run successful. Cleaning up {}/ ...'.format(temp_dir))
@@ -259,6 +287,11 @@ def main():
         print('\nPipeline error: {}'.format(e))
         print('Temporary files kept in {}/ — rerun the same command to resume.'.format(temp_dir))
         raise
+
+    finally:
+        # Written on success AND failure: a crashed run still tells where the
+        # time went up to the crash.
+        TIMINGS.dump(os.path.join(outputs_dir, 'timings_{}.json'.format(dpt)), **run_meta)
 
 
 if __name__ == '__main__':
