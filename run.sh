@@ -11,6 +11,16 @@ set -uo pipefail
 #                               comma separated; zero-padded 3 chars, 02A/02B)
 #   MAX_TILES=10                profiling run: only the first N tiles of each
 #                               department (timings in OUTPUT_DIR/timings_*.json)
+#   KEEP_DATA=1                 never delete the downloaded BDORTHO/BDTOPO
+#                               (default: 1 when MAX_TILES is set, so repeated
+#                               profiling runs reuse the same download)
+#   TEMP_DIR=/root/dpvm-temp    one sub-folder per department (TEMP_DIR/D017):
+#                               a failed department keeps its own state for
+#                               resuming without polluting the next one
+#
+# Cleanup policy: a department's downloads are deleted ONLY after main.py
+# succeeded (main.py itself deletes its temp folder on success). On failure,
+# images, topo and temp are kept: rerun with the same DEPTS to resume.
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 CODE_DIR="${CODE_DIR:-$SCRIPT_DIR}"
 WORKSPACE="${WORKSPACE:-/workspace}"
@@ -31,6 +41,12 @@ IMAGES_BASE="${IMAGES_BASE:-${WORKSPACE}/images}"
 TOPO_BASE="${TOPO_BASE:-${WORKSPACE}/topo}"
 LOG_FILE="${LOG_FILE:-${WORKSPACE}/deeppvmapper/pipeline_log.txt}"
 MAX_TILES="${MAX_TILES:-}"
+if [ -n "$MAX_TILES" ]; then
+    KEEP_DATA="${KEEP_DATA:-1}"
+else
+    KEEP_DATA="${KEEP_DATA:-0}"
+fi
+FAILED_DOWNLOADS=" "
 
 # Optional overrides written into CONFIG_FILE (left untouched when unset).
 MODEL_DIR="${MODEL_DIR:-}"
@@ -114,7 +130,8 @@ PYEOF
 set_config_key() {
     local key=$1
     local value=$2
-    sed -i "s|^${key}[[:space:]]*:.*$|${key} : '${value}'|" "$CONFIG_FILE"
+    # -i.bak + rm: works with both GNU sed (Linux/Docker) and BSD sed (macOS)
+    sed -i.bak "s|^${key}[[:space:]]*:.*$|${key} : '${value}'|" "$CONFIG_FILE" && rm -f "${CONFIG_FILE}.bak"
 }
 
 update_config() {
@@ -124,7 +141,7 @@ update_config() {
     set_config_key source_topo_dir   "${TOPO_BASE}/D${dept}_${TOPO_YEAR}"
     [ -n "$MODEL_DIR" ]    && set_config_key model_dir          "$MODEL_DIR"
     [ -n "$COMMUNES_DIR" ] && set_config_key source_commune_dir "$COMMUNES_DIR"
-    [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "$TEMP_DIR"
+    [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}"
     [ -n "$OUTPUT_DIR" ]   && set_config_key outputs_dir        "$OUTPUT_DIR"
     if [ "$USE_TILES" -eq 1 ]; then
         update_tiles_list "$dept"
@@ -154,20 +171,43 @@ download_next() {
     fi
 }
 
+# A failed download leaves a partial folder behind, which the "already on
+# disk" check of download_next would then take for a complete one on the next
+# run: it is removed, and the department is flagged so main.py is not started
+# on incomplete data.
 wait_prefetch() {
     local dept=$1
+    local year=$2
     # images and topo are waited independently: either one may have been
     # skipped (already on disk) while the other is still downloading.
     if [ -n "$PREFETCH_IMG_PID" ]; then
         echo "[PREFETCH] Attente fin telechargement images D${dept}..."
-        wait $PREFETCH_IMG_PID && echo "[PREFETCH] Images D${dept} OK" || { echo "[PREFETCH] ERREUR images D${dept} - voir /tmp/prefetch_img_${dept}.log"; echo "FAIL D${dept} - download images erreur - $(date)" >> $LOG_FILE; }
+        if wait $PREFETCH_IMG_PID; then
+            echo "[PREFETCH] Images D${dept} OK"
+        else
+            echo "[PREFETCH] ERREUR images D${dept} - voir /tmp/prefetch_img_${dept}.log"
+            echo "FAIL D${dept} - download images erreur - $(date)" >> $LOG_FILE
+            rm -rf "${IMAGES_BASE}/D${dept}_${year}"
+            FAILED_DOWNLOADS="${FAILED_DOWNLOADS}${dept} "
+        fi
         PREFETCH_IMG_PID=""
     fi
     if [ -n "$PREFETCH_TOPO_PID" ]; then
         echo "[PREFETCH] Attente fin telechargement topo D${dept}..."
-        wait $PREFETCH_TOPO_PID && echo "[PREFETCH] Topo D${dept} OK" || { echo "[PREFETCH] ERREUR topo D${dept} - voir /tmp/prefetch_topo_${dept}.log"; echo "FAIL D${dept} - download topo erreur - $(date)" >> $LOG_FILE; }
+        if wait $PREFETCH_TOPO_PID; then
+            echo "[PREFETCH] Topo D${dept} OK"
+        else
+            echo "[PREFETCH] ERREUR topo D${dept} - voir /tmp/prefetch_topo_${dept}.log"
+            echo "FAIL D${dept} - download topo erreur - $(date)" >> $LOG_FILE
+            rm -rf "${TOPO_BASE}/D${dept}_${TOPO_YEAR}"
+            FAILED_DOWNLOADS="${FAILED_DOWNLOADS}${dept} "
+        fi
         PREFETCH_TOPO_PID=""
     fi
+}
+
+download_failed() {
+    [[ "$FAILED_DOWNLOADS" == *" $1 "* ]]
 }
 
 cleanup() {
@@ -178,12 +218,16 @@ cleanup() {
     rm -rf "${TOPO_BASE}/D${dept}_${TOPO_YEAR}" || true
 }
 
+remaining_downloads() {
+    echo "[KEEP] Donnees D${1} conservees : ${IMAGES_BASE}/D${1}_${2}, ${TOPO_BASE}/D${1}_${TOPO_YEAR}"
+}
+
 # -------- Pipeline --------
 # The loop only prefetches the NEXT department: fetch the first one up front
 # (no-op when already on disk, e.g. downloaded by hand as before).
 FIRST_PAIR=${DEPTS_YEARS[0]}
 download_next "${FIRST_PAIR%%:*}" "${FIRST_PAIR##*:}"
-wait_prefetch "${FIRST_PAIR%%:*}"
+wait_prefetch "${FIRST_PAIR%%:*}" "${FIRST_PAIR##*:}"
 
 for i in "${!DEPTS_YEARS[@]}"; do
     PAIR=${DEPTS_YEARS[$i]}
@@ -204,21 +248,30 @@ for i in "${!DEPTS_YEARS[@]}"; do
         download_next $NEXT_DEPT $NEXT_YEAR
     fi
 
-    cd "$CODE_DIR"
-    # passed as a plain string -- main.py normalizes zero-padding itself and
-    # handles Corsica ("02A"/"02B") directly; no more base-10 bash arithmetic
-    # (which broke on values like "02A": "value too great for base")
-    if python main.py --dpt "$DEPT" --config "$CONFIG_FILE" ${MAX_TILES:+--max-tiles "$MAX_TILES"}; then
-        echo "[DONE] D${DEPT} termine."
-        echo "OK   D${DEPT}_${YEAR} - $(date)" >> $LOG_FILE
+    if download_failed "$DEPT"; then
+        echo "[SKIP] Telechargement D${DEPT} incomplet - main.py non lance."
+        echo "FAIL D${DEPT}_${YEAR} - non lance (telechargement incomplet) - $(date)" >> $LOG_FILE
     else
-        echo "[ERREUR] main.py a echoue sur D${DEPT} - passage au suivant."
-        echo "FAIL D${DEPT}_${YEAR} - main.py erreur - $(date)" >> $LOG_FILE
+        cd "$CODE_DIR"
+        # passed as a plain string -- main.py normalizes zero-padding itself and
+        # handles Corsica ("02A"/"02B") directly; no more base-10 bash arithmetic
+        # (which broke on values like "02A": "value too great for base")
+        if python main.py --dpt "$DEPT" --config "$CONFIG_FILE" ${MAX_TILES:+--max-tiles "$MAX_TILES"}; then
+            echo "[DONE] D${DEPT} termine."
+            echo "OK   D${DEPT}_${YEAR} - $(date)" >> $LOG_FILE
+            if [ "$KEEP_DATA" = "1" ]; then
+                remaining_downloads "$DEPT" "$YEAR"
+            else
+                cleanup $DEPT $YEAR
+            fi
+        else
+            echo "[ERREUR] main.py a echoue sur D${DEPT} - donnees et temp conserves pour reprise, passage au suivant."
+            echo "FAIL D${DEPT}_${YEAR} - main.py erreur (donnees conservees, relancer pour reprendre) - $(date)" >> $LOG_FILE
+            remaining_downloads "$DEPT" "$YEAR"
+        fi
     fi
 
-    wait_prefetch $NEXT_DEPT
-
-    cleanup $DEPT $YEAR
+    wait_prefetch "$NEXT_DEPT" "$NEXT_YEAR"
 
 done
 
