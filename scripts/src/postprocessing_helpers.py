@@ -55,17 +55,21 @@ def retrieve_city_code(center, communes):
         raw_coords = communes[commune]['coordinates']
         if len(raw_coords) > 1:
             for rc in raw_coords:
-                arr = np.array(rc)
-                if arr.shape[0] == 1:
-                    Rc = Polygon(arr.squeeze(0))
+                try:
+                    arr = np.array(rc[0])  # prend juste l'anneau extérieur
+                    Rc = Polygon(arr)
                     if Rc.contains(Center):
                         return communes[commune]['properties']['code_insee']
+                except (ValueError, IndexError):
+                    continue
         else:
-            arr = np.array(raw_coords).squeeze(0)
-            if arr.shape[0] == 1:
-                Coords = Polygon(arr.squeeze(0))
+            try:
+                arr = np.array(raw_coords[0][0])
+                Coords = Polygon(arr)
                 if Coords.contains(Center):
                     return communes[commune]['properties']['code_insee']
+            except (ValueError, IndexError):
+                pass
     return None
 
 
@@ -221,8 +225,19 @@ def associate_characteristics_to_pv_polygons(characteristics, arrays, data_dir, 
         array = arrays['features'][installation_id]
         row   = characteristics[characteristics['installation_id'] == installation_id].iloc[0]
         city  = row['city']
+        if pd.isna(city):
+            city_prop = 'nan'
+        else:
+            # code_insee est numerique pour la plupart des communes (souvent relu
+            # depuis characteristics.csv comme un float64, ex: 35238.0 -- int()
+            # nettoie le ".0"), mais pas pour la Corse ('2A'/'2B...', ex '2B121')
+            # -- int() y leve un ValueError, on garde alors la string telle quelle.
+            try:
+                city_prop = int(city)
+            except (ValueError, TypeError):
+                city_prop = str(city)
         props = {
-            'city'   : 'nan' if pd.isna(city) else int(city),
+            'city'   : city_prop,
             'surface': float(row['surface']),
             'tilt'   : float(row['tilt']),
             'azimuth': float(row['azimuth']),

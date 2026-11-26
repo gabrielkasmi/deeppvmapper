@@ -23,21 +23,33 @@ import shutil
 sys.path.append('scripts/pipeline_components/')
 sys.path.append('scripts/src/')
 
-# Patch pypvroof: its utils.py does a bare `from osgeo import gdal` at import time
-# which fails when GDAL is installed as `gdal` (not `osgeo`) on some systems.
-# Applied once at startup — no manual post-install step needed.
+# Patch pypvroof internals.
+#
+# IMPORTANT: pypvroof/main.py inserts its own directory at the front of sys.path
+# and does bare `import methods` / `import utils` (not `from . import ...`). That
+# registers those modules under sys.modules['methods'] / sys.modules['utils'] —
+# objects DISTINCT from `pypvroof.methods` / `pypvroof.utils`, which Python also
+# creates the moment anything does `import pypvroof.methods` from outside the
+# package. pypvroof's own code only ever looks at the bare ones. Patching the
+# qualified (`pypvroof.xxx`) objects compiles fine and silently does nothing —
+# confirmed the hard way on patch #3 below. Always patch via sys.modules['methods']
+# / sys.modules['utils'] instead.
 try:
-    import pypvroof
-    import pypvroof.utils as _pypvroof_utils
+    import sys as _sys
+    import pypvroof  # triggers pypvroof's own bare `import methods` / `import utils`
 
-    # 1. GDAL patch
-    if not hasattr(_pypvroof_utils, '_gdal_patched'):
+    _bare_methods = _sys.modules['methods']
+    _bare_utils   = _sys.modules['utils']
+
+    # 1. GDAL patch — utils.py does a bare `from osgeo import gdal` at import time,
+    #    which fails when GDAL is importable as `gdal` (not `osgeo`) on some systems.
+    if not hasattr(_bare_utils, '_gdal_patched'):
         try:
             from osgeo import gdal as _gdal
         except ImportError:
             import gdal as _gdal
-        _pypvroof_utils.gdal = _gdal
-        _pypvroof_utils._gdal_patched = True
+        _bare_utils.gdal = _gdal
+        _bare_utils._gdal_patched = True
 
     # 2. Data file patch — copy bundled CSV into the install if missing
     _pypvroof_data_dir = os.path.join(os.path.dirname(pypvroof.__file__), 'data')
@@ -48,6 +60,47 @@ try:
     if not os.path.isfile(_target_csv) and os.path.isfile(_bundled_csv):
         os.makedirs(_pypvroof_data_dir, exist_ok=True)
         shutil.copy(_bundled_csv, _target_csv)
+
+    # 3. LUT nearest-cell fallback — lut_france.json is built by interpolating
+    # (scipy.interpolate.griddata, default 'linear' method) over a sparse 49x49
+    # lat/lon grid per surface category. ~45% of cells fall outside the convex
+    # hull of the training points and are NaN (mostly at the edges of the
+    # covered area). A NaN tilt makes kWp NaN too, which then makes the
+    # installation silently fail the `filter_installations` kWp-range check
+    # (NaN comparisons are always False in pandas) — i.e. a real detection
+    # gets dropped as if it didn't exist. Falls back to the nearest non-NaN
+    # cell in the same surface-category grid instead of propagating NaN.
+    if not getattr(_bare_methods.LUT, '_nan_fallback_patched', False):
+        import numpy as _np
+
+        _original_return_tilt = _bare_methods.LUT.return_tilt
+
+        def _return_tilt_nearest_fallback(self, polygon, surface):
+            tilt = _original_return_tilt(self, polygon, surface)
+            if not _np.isnan(tilt):
+                return tilt
+
+            coordinates = _np.array(polygon['geometry']['coordinates'][0])
+            center = _np.mean(coordinates, axis=0)
+            lat_id, lon_id = _bare_utils.return_latitude_and_longitude_ids(
+                center, self.latitude_categories, self.longitude_categories
+            )
+            surface_id = _bare_utils.return_surface_id(surface, self.surface_categories)
+            if surface_id is None:
+                surface_id = list(self.surface_categories.keys())[-1]
+            lat_id, lon_id = int(lat_id), int(lon_id)
+
+            grid = self.lookup_table[surface_id]
+            valid = _np.argwhere(~_np.isnan(grid))
+            if valid.size == 0:
+                return tilt  # entire grid empty for this surface category — give up
+
+            dists = _np.sum((valid - _np.array([lat_id, lon_id])) ** 2, axis=1)
+            nearest = valid[_np.argmin(dists)]
+            return grid[nearest[0], nearest[1]]
+
+        _bare_methods.LUT.return_tilt = _return_tilt_nearest_fallback
+        _bare_methods.LUT._nan_fallback_patched = True
 
 except Exception:
     pass  # pypvroof not installed yet — will fail later with a clear error
@@ -66,6 +119,25 @@ import aggregation
 import data_handlers
 
 warnings.filterwarnings('ignore')
+
+
+# ---------------------------------------------------------------------------
+# Department identifier
+#
+# Treated as a string everywhere in the pipeline, never as an int: Corsica's
+# two departments are "2A" / "2B" (letters, not digits), which break under
+# any int() conversion or numeric comparison. The internal working form is
+# unpadded (e.g. "8" not "008", "2A" not "02A") -- callers (run.sh's
+# DEPTS_YEARS, zero-padded to 3 digits to leave room for future DROM codes
+# 971-976) may pass a zero-padded value; normalize_dpt() strips only leading
+# zeros (str.lstrip("0") never touches letters, so Corsica codes pass through
+# unaffected) to recover the historical unpadded form used in filenames
+# ('characteristics_8.csv', not 'characteristics_008.csv').
+# ---------------------------------------------------------------------------
+
+def normalize_dpt(raw) -> str:
+    dpt = str(raw).strip().upper()
+    return dpt.lstrip('0') or '0'
 
 
 # ---------------------------------------------------------------------------
@@ -112,8 +184,8 @@ def main():
 
     # ── Arguments ─────────────────────────────────────────────────────────────
     parser = argparse.ArgumentParser(description='Large-scale PV detection pipeline')
-    parser.add_argument('--dpt',   required=True, type=int,
-                        help='Department number to process')
+    parser.add_argument('--dpt',   required=True, type=str,
+                        help="Department to process: number (e.g. 6, 06, 75) or Corsica code (2A, 2B)")
     parser.add_argument('--count', default=16, type=int,
                         help='Tiles per classification batch (default: 16)')
     parser.add_argument('--clean', action='store_true',
@@ -122,7 +194,7 @@ def main():
                         help='Path to config file (default: config.yml)')
     args = parser.parse_args()
 
-    dpt = args.dpt
+    dpt = normalize_dpt(args.dpt)
 
     # ── Configuration ──────────────────────────────────────────────────────────
     with open(args.config, 'rb') as f:

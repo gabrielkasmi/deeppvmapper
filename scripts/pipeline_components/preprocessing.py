@@ -102,7 +102,7 @@ class TilesTracker:
         raw_path = os.path.join(self.temp_dir, 'raw_detection_results.json')
         proceeded = json.load(open(raw_path))
 
-        str_dpt  = ('0' + str(self.dpt)) if self.dpt < 10 else str(self.dpt)
+        str_dpt  = str(self.dpt).zfill(2)  # '2A'/'2B' (Corsica) pass through unchanged
         dpt_done = sum(1 for t in proceeded if t[:2] == str_dpt)
         print('{}/{} tiles completed for department {}'.format(
             dpt_done, len(self.tiles_list), self.dpt))

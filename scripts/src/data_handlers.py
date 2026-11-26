@@ -16,7 +16,11 @@ from pyproj import Transformer
 # ---------------------------------------------------------------------------
 
 def format_dpt(dpt):
-    return ('0' + str(dpt)) if dpt < 10 else str(dpt)
+    """2-character INSEE code (e.g. 8 -> '08', 75 -> '75', '2A' -> '2A').
+    str.zfill() only pads, never truncates, and never touches letters -- this
+    subsumes the old int-only ('0' + str(dpt) if dpt < 10 else str(dpt)) logic
+    for every previously-valid numeric input while also handling Corsica."""
+    return str(dpt).zfill(2)
 
 
 # ---------------------------------------------------------------------------
@@ -57,8 +61,7 @@ def get_power_plants(bd_topo_path):
 
 def get_communes(source_commune_dir, dpt):
     """Returns commune polygons for the given department."""
-    if isinstance(dpt, str):
-        dpt = int(dpt)
+    dpt = str(dpt)  # never int() -- Corsica ('2A', '2B') is not numeric
 
     dnsSHP = glob.glob(
         source_commune_dir + '/**/communes-20210101.shp', recursive=True

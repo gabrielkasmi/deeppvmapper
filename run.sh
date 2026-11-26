@@ -3,6 +3,8 @@ set -uo pipefail
 
 # -------- Config --------
 DEPTS_YEARS=(
+    "02A:2024"
+    "02B:2024"
 )
 
 TOPO_YEAR="2026"
@@ -14,7 +16,6 @@ LOG_FILE="/workspace/deeppvmapper/pipeline_log.txt"
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 TILES_JSON="${SCRIPT_DIR}/tiles_list.json"
-
 USE_TILES=0
 
 # -------- Arguments --------
@@ -41,41 +42,36 @@ PREFETCH_TOPO_PID=""
 echo "Pipeline demarre le $(date)" > $LOG_FILE
 
 # -------- Fonctions --------
+
+# cle du json tiles_list.json : "D${dept}" avec dept tel qu'ecrit dans
+# DEPTS_YEARS (zero-pad-3, ex "008", "02A") -- coherent avec le reste du
+# pipeline, aucune conversion numerique ici, donc rien a adapter pour la Corse
 update_tiles_list() {
     local dept=$1
     local key="D${dept}"
-
     python3 - "$CONFIG_FILE" "$TILES_JSON" "$key" <<'PYEOF'
 import sys, json, re
-
 config_file, tiles_json, key = sys.argv[1], sys.argv[2], sys.argv[3]
-
 with open(tiles_json) as f:
     data = json.load(f)
-
 if key not in data:
     print(f"[TILES] ATTENTION: cle {key} absente de {tiles_json}, tiles_list laisse vide.", file=sys.stderr)
     tiles = []
 else:
     tiles = data[key]
-
 lines = ["tiles_list:"]
 for t in tiles:
     lines.append(f'  - "{t}"')
 new_block = "\n".join(lines)
-
 with open(config_file) as f:
     content = f.read()
-
 pattern = re.compile(r"^tiles_list:.*?(?=^\S|\Z)", re.DOTALL | re.MULTILINE)
 if pattern.search(content):
     content = pattern.sub(new_block + "\n", content, count=1)
 else:
     content = content.rstrip("\n") + "\n\n" + new_block + "\n"
-
 with open(config_file, "w") as f:
     f.write(content)
-
 print(f"[TILES] {len(tiles)} tuiles injectees pour {key}.")
 PYEOF
 }
@@ -85,7 +81,6 @@ update_config() {
     local year=$2
     sed -i "s|source_images_dir : '.*'|source_images_dir : '../images/D${dept}_${year}'|" $CONFIG_FILE
     sed -i "s|source_topo_dir : '.*'|source_topo_dir : '../topo/D${dept}_${TOPO_YEAR}'|" $CONFIG_FILE
-
     if [ "$USE_TILES" -eq 1 ]; then
         update_tiles_list "$dept"
     fi
@@ -154,7 +149,10 @@ for i in "${!DEPTS_YEARS[@]}"; do
     fi
 
     cd /workspace/deeppvmapper
-    if python main.py --dpt $((10#$DEPT)); then
+    # passed as a plain string -- main.py normalizes zero-padding itself and
+    # handles Corsica ("02A"/"02B") directly; no more base-10 bash arithmetic
+    # (which broke on values like "02A": "value too great for base")
+    if python main.py --dpt "$DEPT"; then
         echo "[DONE] D${DEPT} termine."
         echo "OK   D${DEPT}_${YEAR} - $(date)" >> $LOG_FILE
     else
