@@ -8,7 +8,7 @@ Single entry point. Runs in three stages for a given department:
 
   1. Classification  — in-memory tile classification, positive patches saved to temp/segmentation/
   2. Segmentation    — segment positive patches → LAMB93 polygons → temp/segmentation/ deleted
-  3. Aggregation     — pypvroof characteristics (IGN LiDAR HD, LUT fallback)
+  3. Aggregation     — pypvroof characteristics (IGN LiDAR HD)
                        + BD TOPO building check (IGN WFS)
                        → outputs written to data/
 
@@ -121,8 +121,8 @@ def main():
         'config'        : {k: configuration.get(k) for k in (
             'cls_batch_size', 'seg_batch_size', 'decode_workers', 'amp',
             'decode_stagger_s', 'patch_size', 'device', 'temp_dir',
-            'characterization', 'dsm_service', 'dsm_workers', 'enable_split',
-            'tilt_method', 'ic_method', 'building_filter', 'filter_building')},
+            'dsm_service', 'dsm_workers', 'enable_split', 'ic_method',
+            'kwp_min', 'kwp_max', 'building_filter', 'filter_building')},
         'status'        : 'failed',
     }
     try:

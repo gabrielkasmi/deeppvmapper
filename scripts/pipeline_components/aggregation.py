@@ -16,13 +16,13 @@ enable_split, a polygon covering several roof planes is split and each plane
 becomes its own row (own installation_id, own geometry). The link to the
 building (rnb_id) and the commune are attached downstream.
 
-Characterization (`characterization`):
-  'lidar' (default) tilt and azimuth measured on the IGN LiDAR HD surface
-                    model (pypvroof Theil-Sen, queried online), with the LUT
-                    tilt / bounding-box azimuth as fallback where the LiDAR
-                    gives no answer (no coverage, service error, ...)
-  'lut'             LUT tilt + bounding-box azimuth only (historical method)
-Surface and kWp are then derived from the tilt with pypvroof's regression.
+Characterization: tilt and azimuth are measured on the IGN LiDAR HD surface
+model (pypvroof Theil-Sen, queried online, nothing to download); surface =
+projected area / cos(tilt), kWp from pypvroof's surface regression. No LUT.
+Where the LiDAR gives no estimate (no coverage, service error, too few
+points...), tilt / azimuth / surface / kWp are left empty with the reason
+in dsm_status; on a flat plane the azimuth is empty (undefined). Such rows
+are kept for a later post-processing step.
 """
 
 import sys
@@ -45,10 +45,10 @@ from pypvroof.bulk import characterize_roofs
 
 
 COLUMNS = ['installation_id', 'surface', 'tilt', 'azimuth', 'kWp', 'lat', 'lon',
-           'tile_name', 'on_building', 'char_method', 'dsm_status', 'lidar_date']
+           'tile_name', 'on_building', 'dsm_status', 'lidar_date']
 
-# char_method values
-LIDAR, LIDAR_FLAT, LUT, LUT_FALLBACK = 'lidar', 'lidar_flat', 'lut', 'lut_fallback'
+# Theil-Sen statuses that come with a tilt (azimuth undefined when flat)
+ESTIMATED = ('ok', 'flat')
 
 
 def _polygonal(geom):
@@ -69,15 +69,11 @@ def _polygonal(geom):
     return geom
 
 
-def _feature(geom_wgs84):
-    return {'type': 'Feature', 'geometry': mapping(geom_wgs84), 'properties': {}}
-
-
 class Aggregation:
     """
     Steps:
       1. initialize   — load arrays GeoJSON
-      2. characterize — tilt / azimuth (LiDAR or LUT), surface, kWp
+      2. characterize — tilt / azimuth (LiDAR), surface, kWp
       3. filter       — kWp window, then BD TOPO building check
                         (building_filter: 'drop' | 'flag' | 'off')
       4. export       — characteristics CSV + enriched GeoJSON
@@ -88,21 +84,11 @@ class Aggregation:
         self.outputs_dir   = configuration.get('outputs_dir')
         self.dpt           = dpt
 
-        self.characterization = configuration.get('characterization', 'lidar')
-        if self.characterization not in ('lidar', 'lut'):
-            raise ValueError("characterization must be 'lidar' or 'lut', got {!r}".format(
-                self.characterization))
         self.dsm_service   = configuration.get('dsm_service', 'fr-lidar')
         self.dsm_workers   = int(configuration.get('dsm_workers', 8))
         self.enable_split  = bool(configuration.get('enable_split', True))
-        self.prefilter     = float(configuration.get('lidar_prefilter_margin', 2.0))
-
-        # LUT / bounding box: the 'lut' method, and the fallback of 'lidar'
-        self.method_tilt   = configuration.get('tilt_method',    'lut')
-        self.method_az     = configuration.get('azimuth_method', 'bounding-box')
         self.method_ic     = configuration.get('ic_method',      'clustered')
         self.ic_clusters   = configuration.get('ic_clusters',    4)
-        self.constant_tilt = configuration.get('constant_tilt',  27.)
 
         self.kwp_min = float(configuration.get('kwp_min', 1.7))
         self.kwp_max = float(configuration.get('kwp_max', 36.1))
@@ -136,114 +122,67 @@ class Aggregation:
 
     # ------------------------------------------------------------------
 
-    def _extractor(self):
-        return MetadataExtraction(p={
-            'tilt-method'        : self.method_tilt,
-            'azimuth-method'     : self.method_az,
-            'regression-type'    : self.method_ic,
-            'regression-clusters': self.ic_clusters,
-            'constant-tilt'      : self.constant_tilt,
-        })
-
     def characterize(self, gdf):
         """
         One row per installation (one per roof plane when split), with
-        tilt, azimuth, surface, kWp, lat, lon, char_method, dsm_status,
-        lidar_date and the geometry (Lambert 93).
+        tilt, azimuth, surface, kWp, lat, lon, dsm_status, lidar_date and
+        the geometry (Lambert 93).
         """
-        ext = self._extractor()
+        print('LiDAR characterization of {} polygons (service={}, split={}, {} threads)...'.format(
+            len(gdf), self.dsm_service, self.enable_split, self.dsm_workers))
+        with TIMINGS.stage('aggregation/lidar'):
+            ts = characterize_roofs(gdf[['tile_name', 'geometry']], self.dsm_service,
+                                    split=self.enable_split, workers=self.dsm_workers)
 
-        # LUT pass on every polygon: the 'lut' result, the LiDAR fallback, and
-        # the pre-filter that spares LiDAR queries for polygons far outside
-        # the kWp window (they would be dropped whatever their tilt).
-        print('Extracting characteristics (LUT tilt / bounding-box azimuth)...')
-        with TIMINGS.stage('aggregation/pypvroof_lut'):
-            lut = ext.extract_all_characteristics(gdf.to_crs(4326)[['geometry']])
-        lut = lut.rename(columns={'installed_capacity': 'kWp'})
+        ts['geometry'] = [_polygonal(g) for g in ts.geometry]
+        ts = ts[ts.geometry.notna()].reset_index(drop=True)
 
-        base = pd.DataFrame({
-            'tile_name'  : gdf['tile_name'].values,
-            'tilt'       : lut['tilt'].values,
-            'azimuth'    : lut['azimuth'].values,
-            'surface'    : lut['surface'].values,
-            'kWp'        : lut['kWp'].values,
-            'char_method': LUT,
-            'dsm_status' : None,
-            'lidar_date' : None,
-        })
-        base = gpd.GeoDataFrame(base, geometry=gdf.geometry.values, crs=2154)
+        estimated = ts['status'].isin(ESTIMATED) & np.isfinite(ts['tilt'].astype(float))
+        tilt    = ts['tilt'].astype(float).where(estimated)
+        azimuth = ts['azimuth'].astype(float).where(ts['status'] == 'ok')
+        surface = (ts.geometry.area / np.cos(np.radians(tilt))).where(estimated)
 
-        if self.characterization == 'lut':
-            out = base
-        else:
-            m = self.prefilter
-            to_lidar = (base['kWp'] > self.kwp_min / m) & (base['kWp'] < self.kwp_max * m)
-            print('LiDAR characterization (service={}, split={}, {} threads): {} / {} '
-                  'polygons ({} far outside the kWp window keep the LUT values)...'.format(
-                      self.dsm_service, self.enable_split, self.dsm_workers,
-                      int(to_lidar.sum()), len(base), int((~to_lidar).sum())))
-            with TIMINGS.stage('aggregation/lidar'):
-                ts = characterize_roofs(gdf.loc[to_lidar.values, ['tile_name', 'geometry']],
-                                        self.dsm_service, split=self.enable_split,
-                                        workers=self.dsm_workers)
-            with TIMINGS.stage('aggregation/lidar_postprocess'):
-                rows = self._resolve_lidar(ts, ext)
-            out = pd.concat([rows, base[~to_lidar.values]], ignore_index=True)
-            out = gpd.GeoDataFrame(out, geometry='geometry', crs=2154)
-            counts = out['char_method'].value_counts().to_dict()
-            print('Characterization: {} installations from {} polygons {}.'.format(
-                len(out), len(base), counts))
+        # kWp from the surface with pypvroof's regression (fitted once on the
+        # BDAPPV metadata; no tilt method involved since the tilt is given)
+        reg = MetadataExtraction(p={'tilt-method': 'constant',
+                                    'regression-type': self.method_ic,
+                                    'regression-clusters': self.ic_clusters})
+        kwp = [reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
+               for t, a in zip(tilt, surface)]
+
+        date_col = 'meta_date_fin_acquisition'
+        out = gpd.GeoDataFrame({
+            'tile_name' : ts['tile_name'].values,
+            'tilt'      : tilt.values,
+            'azimuth'   : azimuth.values,
+            'surface'   : surface.values,
+            'kWp'       : kwp,
+            'dsm_status': ts['status'].values,
+            'lidar_date': ts[date_col].values if date_col in ts.columns else None,
+        }, geometry=ts.geometry.values, crs=2154)
 
         c = out.to_crs(4326).geometry.centroid
         out['lon'], out['lat'] = c.x.values, c.y.values
         out['installation_id'] = np.arange(len(out))
         out['on_building'] = None
+        print('Characterization: {} installations from {} polygons, statuses {}.'.format(
+            len(out), len(gdf), out['dsm_status'].value_counts().to_dict()))
         return out
-
-    def _resolve_lidar(self, ts, ext):
-        """
-        Theil-Sen rows -> final values. ok: LiDAR tilt + azimuth; flat: LiDAR
-        tilt, bounding-box azimuth (undefined on a flat plane); anything else:
-        LUT tilt + bounding-box azimuth on the (possibly split) geometry.
-        Surface and kWp always follow from the retained tilt.
-        """
-        ts = ts.copy()
-        ts['geometry'] = [_polygonal(g) for g in ts.geometry]
-        ts = ts[ts.geometry.notna()]
-        wgs = ts.to_crs(4326).geometry.values
-        date_col = 'meta_date_fin_acquisition'
-        recs = []
-        for i, row in enumerate(ts.itertuples(index=False)):
-            feat = _feature(wgs[i])
-            status = row.status
-            if status == 'ok' and np.isfinite(row.tilt) and np.isfinite(row.azimuth):
-                tilt, az, method = float(row.tilt), float(row.azimuth), LIDAR
-            elif status == 'flat' and np.isfinite(row.tilt):
-                tilt, az, method = float(row.tilt), ext.compute_azimuth(feat), LIDAR_FLAT
-            else:
-                tilt, az, method = ext.compute_tilt(feat), ext.compute_azimuth(feat), LUT_FALLBACK
-            surface = ext.compute_surface(feat, tilt)
-            recs.append({
-                'tile_name'  : row.tile_name,
-                'tilt'       : tilt,
-                'azimuth'    : az,
-                'surface'    : surface,
-                'kWp'        : ext.compute_installed_capacity(feat, tilt, surface),
-                'char_method': method,
-                'dsm_status' : status,
-                'lidar_date' : getattr(row, date_col, None) if date_col in ts.columns else None,
-                'geometry'   : ts.geometry.values[i],
-            })
-        return pd.DataFrame(recs)
 
     # ------------------------------------------------------------------
 
     def filter(self, df):
-        """kWp window, then the BD TOPO building check."""
+        """
+        kWp window, then the BD TOPO building check. Rows without a kWp
+        (no LiDAR estimate) are not judged by the window: kept for the
+        post-processing.
+        """
         n0 = len(df)
-        df = df[(df['kWp'] > self.kwp_min) & (df['kWp'] < self.kwp_max)].copy()
-        print('kWp window ]{}, {}[: {} / {} installations kept.'.format(
-            self.kwp_min, self.kwp_max, len(df), n0))
+        known = df['kWp'].notna()
+        in_window = (df['kWp'] > self.kwp_min) & (df['kWp'] < self.kwp_max)
+        df = df[~known | in_window].copy()
+        print('kWp window ]{}, {}[: {} / {} installations kept ({} without kWp, kept).'.format(
+            self.kwp_min, self.kwp_max, len(df), n0, int((~known).sum())))
 
         if self.building_mode == 'off' or df.empty:
             print('Building check disabled.')
@@ -297,7 +236,7 @@ class Aggregation:
                     'azimuth'        : num(row.azimuth),
                     'kWp'            : num(row.kWp),
                     'on_building'    : None if pd.isna(row.on_building) else bool(row.on_building),
-                    'char_method'    : row.char_method,
+                    'dsm_status'     : row.dsm_status,
                 },
             })
         path = os.path.join(self.outputs_dir, 'arrays_characteristics_{}.geojson'.format(self.dpt))

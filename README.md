@@ -116,7 +116,7 @@ Three steps run sequentially inside `main.py`. The only input data are the BD OR
 |---|---|
 | **Classification** | Tiles loaded fully in memory. InceptionV3 classifies 299×299 patches; positives saved as GeoTIFFs to `temp/segmentation/`. |
 | **Segmentation** | FCN/DeepLab segments each positive patch. LAMB93 polygons extracted, sorted by tile, merged into pseudo-arrays. |
-| **Aggregation** | pypvroof measures tilt/azimuth on the IGN LiDAR HD surface model (Theil-Sen, queried online; LUT tilt / bounding-box azimuth as fallback), splits polygons covering several roof planes, derives surface and kWp. kWp window, then BD TOPO building check (WFS). Results written to `outputs_dir`. |
+| **Aggregation** | pypvroof measures tilt/azimuth on the IGN LiDAR HD surface model (Theil-Sen, queried online), splits polygons covering several roof planes, derives surface and kWp. kWp window, then BD TOPO building check (WFS). Results written to `outputs_dir`. |
 
 **On success**: `temp/` is deleted automatically.  
 **On crash**: `temp/` is kept. Rerun the same command to resume from where it stopped.
@@ -130,10 +130,10 @@ Written to `outputs_dir` (default: `data/`):
 | file | description |
 |---|---|
 | `arrays_{dpt}.geojson` | Detected PV polygons in WGS84 |
-| `characteristics_{dpt}.csv` | One row per installation: installation_id, surface (m²), tilt (°), azimuth (°, 0 = north, clockwise), kWp, lat, lon, tile_name, on_building, char_method (`lidar`, `lidar_flat`, `lut_fallback`, `lut`), dsm_status, lidar_date |
+| `characteristics_{dpt}.csv` | One row per installation: installation_id, surface (m²), tilt (°), azimuth (°, 0 = north, clockwise), kWp, lat, lon, tile_name, on_building, dsm_status (Theil-Sen status: `ok`, `flat`, or why there is no estimate), lidar_date. Tilt/azimuth/surface/kWp are empty when the LiDAR gives no estimate; azimuth is empty on flat planes |
 | `arrays_characteristics_{dpt}.geojson` | Same installations with their polygons |
 
-One row = one installation (one continuous set of modules on one roof plane): several installations on the same roof are separate rows, and with `enable_split` a polygon covering several roof planes becomes one row per plane. Only residential-scale installations (`kwp_min`–`kwp_max`, 1.7–36.1 kWp by default) are kept; `on_building` tells whether the polygon lies on a BD TOPO building (empty if the service was unavailable).
+One row = one installation (one continuous set of modules on one roof plane): several installations on the same roof are separate rows, and with `enable_split` a polygon covering several roof planes becomes one row per plane. Only residential-scale installations (`kwp_min`–`kwp_max`, 1.7–36.1 kWp by default) are kept (installations without a LiDAR estimate are kept, kWp empty); `on_building` tells whether the polygon lies on a BD TOPO building (empty if the service was unavailable).
 
 ---
 
@@ -151,11 +151,8 @@ One row = one installation (one continuous set of modules on one roof plane): se
 | `seg_batch_size` | 64 | Images per GPU batch (segmentation) |
 | `building_filter` | `flag` | BD TOPO building check: `flag` (keep all, `on_building` column), `drop` (remove off-building installations) or `off` |
 | `kwp_min` / `kwp_max` | 1.7 / 36.1 | kWp window of the kept installations |
-| `characterization` | `lidar` | `lidar` (IGN LiDAR HD, LUT fallback) or `lut` (historical method) |
 | `enable_split` | True | Split polygons covering several roof planes, one row per plane |
 | `dsm_workers` | 8 | Concurrent LiDAR queries |
-| `tilt_method` | `lut` | Fallback / `lut`-mode tilt method (`lut` or `constant`) |
-| `azimuth_method` | `bounding-box` | Fallback / `lut`-mode azimuth method |
 | `ic_method` | `clustered` | pypvroof installed-capacity regression type |
 | `tiles_list` | *(empty)* | Optional tile subset for partial runs |
 

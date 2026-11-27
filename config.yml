@@ -73,30 +73,17 @@ building_filter      : 'flag'
 building_buffer_m    : 1.0
 building_min_overlap : 0.5
 
-# characterization : 'lidar' (default) = tilt and azimuth measured on the IGN
-#   LiDAR HD surface model (pypvroof Theil-Sen, queried online, no download),
-#   falling back to the LUT / bounding-box methods below where the LiDAR gives
-#   no answer (no coverage, service error, too few points...).
-#   'lut' = LUT tilt + bounding-box azimuth only (historical method).
-# dsm_service   : pypvroof DSM service ('fr-lidar' = IGN LiDAR HD MNS)
-# dsm_workers   : concurrent LiDAR queries (mind the Geoplateforme rate limits)
-# enable_split  : split a polygon that covers several roof planes; each plane
-#                 becomes its own installation (own row, own id, own geometry)
-# lidar_prefilter_margin : polygons whose LUT kWp is outside
-#   ]kwp_min / margin, kwp_max * margin[ are not sent to the LiDAR (they would
-#   be dropped by the kWp window whatever their measured tilt).
-characterization       : 'lidar'
-dsm_service            : 'fr-lidar'
-dsm_workers            : 8
-enable_split           : True
-lidar_prefilter_margin : 2.0
-
-# Fallback (and 'lut' mode) methods. Azimuth in degrees, 0 = north, clockwise.
-# tilt_method    : 'lut' (recommended, LUT-France embedded) | 'constant'
-# azimuth_method : 'bounding-box'
-# ic_method      : 'clustered' (recommended) | 'linear'
-tilt_method    : 'lut'
-azimuth_method : 'bounding-box'
-ic_method      : 'clustered'
-ic_clusters    : 4
-constant_tilt  : 27.
+# Characterization: tilt and azimuth measured on the IGN LiDAR HD surface model
+#   (pypvroof Theil-Sen, queried online, no download). Azimuth in degrees,
+#   0 = north, clockwise. No LUT: where the LiDAR gives no estimate, the
+#   characteristics are left empty (reason in dsm_status).
+# dsm_service  : pypvroof DSM service ('fr-lidar' = IGN LiDAR HD MNS)
+# dsm_workers  : concurrent LiDAR queries (mind the Geoplateforme rate limits)
+# enable_split : split a polygon that covers several roof planes; each plane
+#                becomes its own installation (own row, own id, own geometry)
+# ic_method    : kWp-from-surface regression, 'clustered' (recommended) | 'linear'
+dsm_service  : 'fr-lidar'
+dsm_workers  : 8
+enable_split : True
+ic_method    : 'clustered'
+ic_clusters  : 4
