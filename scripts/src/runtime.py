@@ -78,29 +78,39 @@ def resolve_decode_workers(value):
     return max(1, int(value))
 
 
+def _nvidia_gpu_present():
+    """An NVIDIA GPU is exposed to this machine/container (device node or nvidia-smi)."""
+    import shutil
+    return os.path.exists('/dev/nvidia0') or shutil.which('nvidia-smi') is not None
+
+
 def select_device(requested):
     """
     Torch device for inference. config `device`:
-      'cuda' (default)  the GPU is required: fail if CUDA cannot be used
-                        instead of silently running for hours on the CPU
-                        (e.g. "CUDA unknown error" on a faulty host)
-      'auto'            cuda, else mps, else cpu
-      'cpu' / 'mps'     forced
+      'auto' (default)  cuda > mps > cpu, as before (local runs on a Mac use
+                        mps) -- except on a machine that has an NVIDIA GPU
+                        whose CUDA is not usable (faulty host, "CUDA unknown
+                        error"): there the run fails instead of silently
+                        running for hours on the CPU
+      'cuda'            the GPU is required
+      'mps' / 'cpu'     forced
     """
     import torch
-    requested = (requested or 'cuda').lower()
+    requested = (requested or 'auto').lower()
+    cuda_error = ("CUDA is not usable on this machine although an NVIDIA GPU is "
+                  "present (torch.cuda.is_available() is False; see the torch "
+                  "warning above and nvidia-smi). Restart or change the machine, "
+                  "or set device: 'cpu' in config.yml to run on the CPU anyway.")
     if requested == 'auto':
         if torch.cuda.is_available():
             return 'cuda'
+        if _nvidia_gpu_present():
+            raise RuntimeError(cuda_error)
         if torch.backends.mps.is_available():
             return 'mps'
         return 'cpu'
     if requested == 'cuda' and not torch.cuda.is_available():
-        raise RuntimeError(
-            "device: 'cuda' but CUDA is not usable on this host "
-            "(torch.cuda.is_available() is False; check nvidia-smi and the "
-            "torch warning above). Restart the machine, or set device: 'auto' "
-            "/ 'cpu' in config.yml to run without a GPU.")
+        raise RuntimeError(cuda_error)
     if requested == 'mps' and not torch.backends.mps.is_available():
         raise RuntimeError("device: 'mps' but MPS is not available")
     return requested
