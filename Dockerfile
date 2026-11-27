@@ -9,11 +9,9 @@
 #   /workspace          mounted volume (RunPod pod volume):
 #     images/           BD ORTHO downloads (deleted after each successful dept;
 #                       BD TOPO is queried from the IGN WFS, nothing to download)
-#     output/           outputs + timings_{dpt}.json
-#     dpvm-run/         config.yml (seeded from the template on first run,
-#                       then edited per department) + pipeline_log.txt. Kept
-#                       apart from a legacy /workspace/deeppvmapper/config.yml
-#                       so an old run config is never picked up by mistake.
+#     output/           outputs + timings_{dpt}.json + pipeline_log.txt
+#   The run config is the repo's config.yml (/opt/deeppvmapper/config.yml),
+#   edited in place by run.sh for each department.
 #   /root/dpvm-temp     temp_dir, on the container's local disk: the decode
 #                       cache writes/reads ~2 GB per tile, keep it off a
 #                       network volume.
@@ -64,7 +62,6 @@ ENV CODE_DIR=/opt/deeppvmapper \
     WORKSPACE=/workspace \
     OUTPUT_DIR=/workspace/output \
     TEMP_DIR=/root/dpvm-temp \
-    CONFIG_FILE=/workspace/dpvm-run/config.yml \
-    LOG_FILE=/workspace/dpvm-run/pipeline_log.txt
+    LOG_FILE=/workspace/output/pipeline_log.txt
 
 ENTRYPOINT ["/opt/deeppvmapper/docker-entrypoint.sh"]

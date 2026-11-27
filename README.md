@@ -1,5 +1,6 @@
 # DeepPVMapper
 
+[![Docker](https://img.shields.io/badge/Docker-ghcr.io%2Fgabrielkasmi%2Fdeeppvmapper-2496ED?logo=docker&logoColor=white)](https://github.com/gabrielkasmi/deeppvmapper/pkgs/container/deeppvmapper)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![HF Models](https://img.shields.io/badge/🤗%20Models-bdappv--models-orange)](https://huggingface.co/gabrielkasmi/bdappv-models)
 [![HF Dataset](https://img.shields.io/badge/🤗%20Dataset-bdappv-orange)](https://huggingface.co/datasets/gabrielkasmi/bdappv)
@@ -81,7 +82,7 @@ Fill in the source paths in `config.yml` before running:
 python main.py --dpt 06
 ```
 
-`--count` sets tiles per classification batch (default 16 — reduce if OOM):
+`--count` sets tiles per classification batch (default: all tiles of the department; progress is saved after every tile):
 
 ```bash
 python main.py --dpt 06 --count 8
@@ -106,6 +107,20 @@ Force a full rerun (wipe prior progress):
 ```bash
 python main.py --dpt 06 --clean
 ```
+
+`--max-tiles N` processes only the first N tiles (profiling); per-stage timings are written to `{outputs_dir}/timings_{dpt}.json` on every run.
+
+### Docker / RunPod
+
+The image ships the code and all dependencies; model weights come from Hugging Face, the BD ORTHO tiles are downloaded by `run.sh`, LiDAR and BD TOPO are queried online.
+
+```bash
+docker pull ghcr.io/gabrielkasmi/deeppvmapper:latest
+docker run --gpus all -v /path/to/workspace:/workspace \
+    -e DEPTS="003:2025" ghcr.io/gabrielkasmi/deeppvmapper:latest
+```
+
+`DEPTS` lists `dept:year` pairs (3-character codes, `02A`/`02B` for Corsica). With `DEPTS` set the container runs the whole chain (download, detection, cleanup on success) and writes outputs, timings and `pipeline_log.txt` to `/workspace/output`; without it, it stays idle so you can open a shell. Add `-e MAX_TILES=10` for a short profiling run. The run configuration is the repo's `config.yml`, edited per department by `run.sh`.
 
 ---
 

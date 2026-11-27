@@ -37,9 +37,10 @@ else
     )
 fi
 
-CONFIG_FILE="${CONFIG_FILE:-${WORKSPACE}/deeppvmapper/config.yml}"
+# The repo's own config.yml (edited in place per department, as before).
+CONFIG_FILE="${CONFIG_FILE:-${CODE_DIR}/config.yml}"
 IMAGES_BASE="${IMAGES_BASE:-${WORKSPACE}/images}"
-LOG_FILE="${LOG_FILE:-${WORKSPACE}/deeppvmapper/pipeline_log.txt}"
+LOG_FILE="${LOG_FILE:-${CODE_DIR}/pipeline_log.txt}"
 MAX_TILES="${MAX_TILES:-}"
 if [ -n "$MAX_TILES" ]; then
     KEEP_DATA="${KEEP_DATA:-1}"
@@ -78,13 +79,11 @@ fi
 
 PREFETCH_IMG_PID=""
 
-mkdir -p "$IMAGES_BASE" "$(dirname "$LOG_FILE")" "$(dirname "$CONFIG_FILE")"
+mkdir -p "$IMAGES_BASE" "$(dirname "$LOG_FILE")"
 
-# The config is edited in place below (per-department paths), so it must live
-# in a writable location: seed it from the template shipped with the code.
 if [ ! -f "$CONFIG_FILE" ]; then
-    cp "${CODE_DIR}/config.yml" "$CONFIG_FILE"
-    echo "[CONFIG] ${CONFIG_FILE} cree depuis ${CODE_DIR}/config.yml"
+    echo "ERREUR: config introuvable: ${CONFIG_FILE}" >&2
+    exit 1
 fi
 
 echo "Pipeline demarre le $(date)" > $LOG_FILE
