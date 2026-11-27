@@ -70,7 +70,7 @@ Fill in the source paths in `config.yml` before running:
 | config key | what goes there |
 |---|---|
 | `source_images_dir` | IGN JP2 tiles + `dalles.shp` index shapefile |
-| `model_dir` | folder containing `model_bdappv_cls.pth` and `model_bdappv_seg.pth` |
+| `model_dir` | folder containing `model_bdappv_cls.pth` and `model_bdappv_seg.pth` — downloaded automatically from [bdappv-models](https://huggingface.co/gabrielkasmi/bdappv-models) (`deeppvmapper/`, pinned `hf_revision`) when absent |
 
 ---
 

@@ -2,13 +2,20 @@
 
 # -------- Directories --------
 # source_images_dir : IGN JP2 tiles + dalles.shp
-# model_dir         : folder with model_bdappv_cls.pth and model_bdappv_seg.pth
+# model_dir         : folder with model_bdappv_cls.pth and model_bdappv_seg.pth.
+#                     Missing weights are downloaded once from Hugging Face
+#                     (hf_repo / hf_subfolder at the pinned hf_revision) and
+#                     copied here. Empty = ./weights
 # temp_dir          : working directory (auxiliary + intermediate files).
 #                     Deleted automatically on successful run; kept on crash for resuming.
 # outputs_dir       : final outputs (geojson + csv)
 
 source_images_dir :
 model_dir :
+
+hf_repo      : 'gabrielkasmi/bdappv-models'
+hf_subfolder : 'deeppvmapper'
+hf_revision  : '51db26116fa258d71aa451638e8de1724901b948'   # commit of the production weights
 
 temp_dir    : 'temp'
 outputs_dir : 'data'

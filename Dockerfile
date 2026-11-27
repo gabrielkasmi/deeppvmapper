@@ -7,7 +7,8 @@
 # Layout:
 #   /opt/deeppvmapper   code (this repo)                       -- in the image
 #   /workspace          mounted volume (RunPod pod volume):
-#     weights/          model_bdappv_cls.pth, model_bdappv_seg.pth
+#     weights/          model_bdappv_cls.pth, model_bdappv_seg.pth -- downloaded
+#                       from Hugging Face on the first run when absent
 #     images/           BD ORTHO downloads (deleted after each successful dept;
 #                       BD TOPO is queried from the IGN WFS, nothing to download)
 #     output/           outputs + timings_{dpt}.json

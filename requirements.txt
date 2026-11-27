@@ -33,6 +33,7 @@ geopandas>=0.14
 area>=1.1.1
 
 # Utilities
+huggingface_hub>=0.20   # model weights download
 tqdm>=4.60
-requests>=2.25   # download_topo.py
+requests>=2.25   # BD TOPO WFS (buildings.py)
 pyyaml>=6.0
