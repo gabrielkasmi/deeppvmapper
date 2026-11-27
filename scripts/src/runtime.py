@@ -76,3 +76,31 @@ def resolve_decode_workers(value):
     if value in (None, 'auto'):
         return max(1, effective_cpu_count() // 2)
     return max(1, int(value))
+
+
+def select_device(requested):
+    """
+    Torch device for inference. config `device`:
+      'cuda' (default)  the GPU is required: fail if CUDA cannot be used
+                        instead of silently running for hours on the CPU
+                        (e.g. "CUDA unknown error" on a faulty host)
+      'auto'            cuda, else mps, else cpu
+      'cpu' / 'mps'     forced
+    """
+    import torch
+    requested = (requested or 'cuda').lower()
+    if requested == 'auto':
+        if torch.cuda.is_available():
+            return 'cuda'
+        if torch.backends.mps.is_available():
+            return 'mps'
+        return 'cpu'
+    if requested == 'cuda' and not torch.cuda.is_available():
+        raise RuntimeError(
+            "device: 'cuda' but CUDA is not usable on this host "
+            "(torch.cuda.is_available() is False; check nvidia-smi and the "
+            "torch warning above). Restart the machine, or set device: 'auto' "
+            "/ 'cpu' in config.yml to run without a GPU.")
+    if requested == 'mps' and not torch.backends.mps.is_available():
+        raise RuntimeError("device: 'mps' but MPS is not available")
+    return requested

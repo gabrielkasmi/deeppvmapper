@@ -165,12 +165,8 @@ class Detection:
         self.decode_stagger_s = configuration.get('decode_stagger_s', 35)
 
     def initialization(self):
-        if torch.cuda.is_available():
-            device = 'cuda'
-        elif torch.backends.mps.is_available():
-            device = 'mps'
-        else:
-            device = 'cpu'
+        from runtime import select_device
+        device = select_device(self.device)
         model  = torch.load(
             weights_path(self.configuration, self.model_name),   # Hugging Face Hub
             map_location='cpu',      # load on CPU first to avoid CUDA/MPS mismatch

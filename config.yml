@@ -28,6 +28,8 @@ run_aggregation    : True
 
 # -------- Common parameters --------
 patch_size : 299
+# device: 'cuda' requires the GPU (the run fails if CUDA is not usable rather
+#   than silently falling back to the CPU); 'auto' = cuda > mps > cpu.
 device : 'cuda'
 
 # amp : fp16 autocast for classification and segmentation inference on CUDA
