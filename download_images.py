@@ -72,6 +72,27 @@ def download_probed(name, output_dir):
     return wget(base_url, output_dir)
 
 
+def extract(archive, output_dir):
+    """
+    7z x. On some mounted volumes (e.g. RunPod /workspace, files owned by
+    nobody) 7z cannot restore file times/permissions after writing each file
+    and exits with an error although the data is extracted: such
+    "Cannot set file attribute" errors are reported and ignored, any other
+    error still fails.
+    """
+    r = subprocess.run(["7z", "x", str(archive), f"-o{output_dir}", "-y"],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    if r.returncode == 0:
+        return
+    errors = [l for l in r.stdout.splitlines() if l.lstrip().startswith("ERROR")]
+    if errors and all("Cannot set file attribute" in l for l in errors):
+        print(f"  {len(errors)} attributs de fichiers non appliques (volume), donnees extraites",
+              flush=True)
+        return
+    print(r.stdout[-4000:], flush=True)
+    raise RuntimeError(f"Extraction en erreur (7z code {r.returncode})")
+
+
 def download_and_extract_bdortho(dept: str, year: str):
     output_dir = Path(f"D{dept}_{year}")
     output_dir.mkdir(exist_ok=True)
@@ -95,7 +116,7 @@ def download_and_extract_bdortho(dept: str, year: str):
     if not first.exists():
         first = output_dir / f"{name}.7z"
     print("Extraction...", flush=True)
-    subprocess.run(["7z", "x", str(first), f"-o{output_dir}", "-y"], check=True)
+    extract(first, output_dir)
 
     for part in output_dir.glob(f"{name}.7z*"):
         part.unlink()
