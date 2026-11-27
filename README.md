@@ -24,7 +24,7 @@ For one department, `main.py` runs three steps:
 
 | step | what happens |
 |---|---|
-| **Classification** | IGN BD ORTHO tiles (20 cm) are cut into 299×299 patches; an InceptionV3 classifier flags the patches that contain panels. |
+| **Classification** | IGN BD ORTHO tiles (20 cm) are decoded on the GPU (nvJPEG2000, a few seconds per tile; OpenJPEG on CPU as fallback), cut into 299×299 patches, and an InceptionV3 classifier flags the patches that contain panels. |
 | **Segmentation** | A DeepLabV3 model segments the positive patches; masks become polygons, and adjacent polygons of a tile are merged into arrays. |
 | **Characterization** | [pypvroof](https://pypi.org/project/pypvroof/) measures tilt and azimuth on the IGN LiDAR HD surface model (Theil-Sen), splits polygons covering several roof planes, and derives surface and kWp. Each installation is then checked against BD TOPO buildings. |
 
@@ -64,6 +64,7 @@ git clone https://github.com/gabrielkasmi/deeppvmapper.git && cd deeppvmapper
 python3 -m venv --system-site-packages .venv && source .venv/bin/activate   # sees the apt GDAL and numpy
 pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
+pip install "nvidia-nvimgcodec-cu12[all]"   # optional, NVIDIA GPU: decodes the JP2 tiles on the GPU
 ```
 
 Then either let `run.sh` download and process whole departments:
@@ -101,7 +102,8 @@ All settings live in [`config.yml`](config.yml), with comments. The ones you are
 | `cls_threshold` / `seg_threshold` | 0.4 / 0.46 | classification and segmentation thresholds |
 | `cls_batch_size` / `seg_batch_size` | 512 / 64 | GPU batch sizes (lower them if out of memory) |
 | `amp` | True | fp16 inference on CUDA |
-| `decode_workers` | `auto` | parallel JP2 decoders; `auto` = container CPU quota ÷ 2 |
+| `decoder` | `auto` | JP2 decoding: `gpu` (nvJPEG2000, ~2–4 s per tile), `cpu` (OpenJPEG, ~6 min of CPU per tile), `auto` = `gpu` when available |
+| `decode_workers` | `auto` | parallel CPU decoders (`decoder: cpu`); `auto` = container CPU quota ÷ 2 |
 | `kwp_min` / `kwp_max` | 1.7 / 36.1 | kWp window of the kept installations |
 | `building_filter` | `flag` | `flag` (keep all, `on_building` column), `drop` (remove off-building installations) or `off` |
 | `enable_split` | True | split polygons covering several roof planes |

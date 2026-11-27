@@ -119,7 +119,7 @@ def main():
         'max_tiles'     : args.max_tiles,
         'count'         : args.count,
         'config'        : {k: configuration.get(k) for k in (
-            'cls_batch_size', 'seg_batch_size', 'decode_workers', 'amp',
+            'cls_batch_size', 'seg_batch_size', 'decoder', 'decode_workers', 'amp',
             'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'hf_revision', 'local_model', 'model_dir',
             'dsm_service', 'dsm_workers', 'enable_split', 'ic_method',
             'kwp_min', 'kwp_max', 'building_filter', 'filter_building')},

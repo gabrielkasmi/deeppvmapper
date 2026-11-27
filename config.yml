@@ -47,6 +47,12 @@ cls_batch_size : 512
 cls_threshold  : 0.4
 cls_model      : 'model_bdappv_cls'
 
+# decoder : JP2 decoding of the BD ORTHO tiles.
+#   'auto' (default) 'gpu' when CUDA + NVIDIA nvImageCodec are available, else 'cpu'
+#   'gpu'  nvJPEG2000 on the GPU: ~2-4 s per tile (vs ~6 min of CPU per tile)
+#   'cpu'  GDAL/OpenJPEG pool (decode_workers / decode_stagger_s below apply)
+decoder : 'auto'
+
 # decode_workers : concurrent JP2 decode processes feeding the GPU.
 #   'auto' = container CPU quota // 2 (one decode drives ~1.5-2 cores; the
 #   quota is read from the cgroup, not os.cpu_count() which reports the host).
