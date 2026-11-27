@@ -120,7 +120,9 @@ class Segmentation:
                 outputs.append(binary.detach().cpu().numpy())
                 img_names.append(names)
 
-        img_names = list(sum(img_names, ()))
+        # default_collate returns the names of a batch as a list (torch 2.x)
+        # or a tuple (older): flatten either
+        img_names = [n for names in img_names for n in names]
         return np.concatenate(outputs), img_names
 
     # ------------------------------------------------------------------
