@@ -62,7 +62,7 @@ Tested on Ubuntu 24.04 (same setup as the image). GDAL comes from the system pac
 sudo apt-get install -y python3-venv python3-gdal python3-numpy gdal-bin libopenjp2-7 wget 7zip
 git clone https://github.com/gabrielkasmi/deeppvmapper.git && cd deeppvmapper
 python3 -m venv --system-site-packages .venv && source .venv/bin/activate   # sees the apt GDAL and numpy
-pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
+pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 ```
 

@@ -19,7 +19,8 @@
 # Plain Ubuntu rather than nvidia/cuda: the torch wheels bundle their own
 # CUDA/cuDNN libraries, and nvidia/cuda images set NVIDIA_REQUIRE_CUDA, which
 # makes the container refuse to start on hosts whose driver is older than the
-# image's CUDA version. cu124 wheels only need a driver >= 525.
+# image's CUDA version. cu128 wheels run on drivers >= 525 (CUDA 12
+# minor-version compatibility; Blackwell GPUs need >= 570 anyway).
 FROM ubuntu:24.04
 
 ENV NVIDIA_VISIBLE_DEVICES=all \
@@ -47,9 +48,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python3 -m venv --system-site-packages /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
 
-# torch from the CUDA wheel index (bundles its own CUDA/cuDNN libraries)
-RUN pip install torch==2.5.1 torchvision==0.20.1 \
-        --index-url https://download.pytorch.org/whl/cu124
+# torch from the CUDA wheel index (bundles its own CUDA/cuDNN libraries).
+# cu128 builds carry kernels for every GPU generation up to Blackwell
+# (RTX 50xx, RTX PRO 6000, B200: sm_100/sm_120); the cu124 builds had none
+# for those ("no kernel image is available for execution on the device").
+RUN pip install torch==2.7.1 torchvision==0.22.1 \
+        --index-url https://download.pytorch.org/whl/cu128
 
 WORKDIR /opt/deeppvmapper
 COPY requirements.txt .
