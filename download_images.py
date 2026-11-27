@@ -3,10 +3,16 @@
 Download and extract the IGN BD ORTHO (RVB, 20 cm, JP2, Lambert 93) of one
 department and year, into ./D{dept}_{year}.
 
+The archive name is looked up in the Geoplateforme catalogue of the
+department (RVB, 20 cm, JP2, Lambert 93, the requested year; edition 2-0
+preferred over 1-0), so it does not depend on a hand-built name; if the
+catalogue cannot be read, the usual names are tried
+(BDORTHO_{2-0|1-0}_RVB-0M20_JP2-E080_LAMB93_D{dept}_{year}-01-01).
+
 The archive is published either as a single .7z (small departments) or split
-into .7z.001, .7z.002, ... The list of files is read from the Geoplateforme
-resource page, so both layouts are handled; if that page cannot be read, the
-split parts are probed one by one (historical behaviour), then the single .7z.
+into .7z.001, .7z.002, ... The list of files is read from the resource page,
+so both layouts are handled; if that page cannot be read, the split parts are
+probed one by one (historical behaviour), then the single .7z.
 """
 import re
 import subprocess
@@ -23,14 +29,46 @@ def archive_name(version, dept, year):
     return f"BDORTHO_{version}_RVB-0M20_JP2-E080_LAMB93_D{dept}_{year}-01-01"
 
 
+def _get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "deeppvmapper"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def catalogue_names(dept):
+    """RVB 20 cm JP2 Lambert 93 archive names of a department, None if unreadable."""
+    pattern = r"BDORTHO_[0-9]-[0-9]_RVB-0M20_JP2-E080_LAMB93_D" + re.escape(dept) + r"_\d{4}-\d{2}-\d{2}"
+    for attempt in range(3):
+        try:
+            page = _get(f"{BASE}/resource/BDORTHO?zone=D{dept}&limit=500")
+            return sorted(set(re.findall(pattern, page)))
+        except Exception as e:
+            err = e
+            time.sleep(2 * (attempt + 1))
+    print(f"  Catalogue illisible ({err}), noms usuels essayes")
+    return None
+
+
+def candidate_names(dept, year):
+    """Archive names to try for (dept, year), best first."""
+    names = catalogue_names(dept)
+    if names is None:
+        return [archive_name(v, dept, year) for v in VERSIONS]
+    match = [n for n in names if f"_D{dept}_{year}-" in n]
+    if not match:
+        years = sorted({n.rsplit("_", 1)[1][:4] for n in names})
+        raise RuntimeError(f"Pas de BD ORTHO RVB 20 cm Lambert 93 pour D{dept}_{year} "
+                           f"(annees disponibles : {', '.join(years) or 'aucune'})")
+    # newest edition first (2-0 before 1-0)
+    return sorted(match, key=lambda n: n.split("_")[1], reverse=True)
+
+
 def list_archive_files(name):
     """Archive file names (.7z or .7z.NNN, sorted) of a resource, [] if absent, None if unreadable."""
     url = f"{BASE}/resource/BDORTHO/{name}"
     for attempt in range(3):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "deeppvmapper"})
-            with urllib.request.urlopen(req, timeout=60) as r:
-                page = r.read().decode("utf-8", "replace")
+            page = _get(url)
             files = set(re.findall(re.escape(name) + r"\.7z(?:\.\d{3})?(?=[\"<\s])", page))
             return sorted(files)
         except urllib.error.HTTPError as e:
@@ -98,9 +136,8 @@ def download_and_extract_bdortho(dept: str, year: str):
     output_dir.mkdir(exist_ok=True)
 
     name = None
-    for version in VERSIONS:
-        candidate = archive_name(version, dept, year)
-        print(f"Tentative version {version}...", flush=True)
+    for candidate in candidate_names(dept, year):
+        print(f"Archive {candidate}...", flush=True)
         files = list_archive_files(candidate)
         if files:
             download_listed(candidate, files, output_dir)
