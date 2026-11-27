@@ -59,7 +59,7 @@ RUN pip install torch==2.7.1 torchvision==0.22.1 \
 # Python bindings over the nvJPEG2000 library (proprietary, redistributable,
 # same status as the CUDA/cuDNN libraries shipped in the torch wheels). Not
 # imported in the build check: it needs a GPU driver, absent from the builder.
-RUN pip install "nvidia-nvimgcodec-cu12[all]==0.10.1"
+RUN pip install "nvidia-nvimgcodec-cu12[all]==0.10.1.12"
 
 WORKDIR /opt/deeppvmapper
 COPY requirements.txt .
