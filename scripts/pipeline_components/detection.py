@@ -27,6 +27,8 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from torch.nn import functional as F
 
+from models import weights_path
+
 try:
     from osgeo import gdal
 except ImportError:
@@ -129,7 +131,7 @@ class Detection:
 
     def __init__(self, configuration):
         self.temp_dir       = configuration.get('temp_dir')
-        self.model_dir      = configuration.get('model_dir')
+        self.configuration = configuration   # HF repo / revision of the weights
         self.device         = configuration.get('device')
         self.batch_size     = configuration.get('cls_batch_size')
         self.threshold      = configuration.get('cls_threshold')
@@ -170,7 +172,7 @@ class Detection:
         else:
             device = 'cpu'
         model  = torch.load(
-            os.path.join(self.model_dir, self.model_name + '.pth'),
+            weights_path(self.configuration, self.model_name),   # Hugging Face Hub
             map_location='cpu',      # load on CPU first to avoid CUDA/MPS mismatch
             weights_only=False,
         )

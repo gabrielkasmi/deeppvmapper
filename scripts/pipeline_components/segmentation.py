@@ -32,13 +32,14 @@ import dataset
 import tiles_processing
 import data_handlers
 from timing import TIMINGS
+from models import weights_path
 
 
 class Segmentation:
 
     def __init__(self, configuration, dpt):
         self.temp_dir          = configuration.get('temp_dir')
-        self.model_dir         = configuration.get('model_dir')
+        self.configuration = configuration   # HF repo / revision of the weights
         self.outputs_dir       = configuration.get('outputs_dir')
         self.source_images_dir = configuration.get('source_images_dir')
         self.device            = configuration.get('device')
@@ -59,7 +60,7 @@ class Segmentation:
         else:
             device = 'cpu'
         model  = torch.load(
-            os.path.join(self.model_dir, self.model_name + '.pth'),
+            weights_path(self.configuration, self.model_name),   # Hugging Face Hub
             map_location='cpu',      # load on CPU first to avoid CUDA/MPS mismatch
             weights_only=False,
         )

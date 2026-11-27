@@ -39,7 +39,6 @@ import segmentation
 import aggregation
 from timing import TIMINGS
 from runtime import configure_threads
-from models import ensure_weights
 
 warnings.filterwarnings('ignore')
 
@@ -121,17 +120,12 @@ def main():
         'count'         : args.count,
         'config'        : {k: configuration.get(k) for k in (
             'cls_batch_size', 'seg_batch_size', 'decode_workers', 'amp',
-            'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'model_dir', 'hf_revision',
+            'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'hf_revision', 'local_model', 'model_dir',
             'dsm_service', 'dsm_workers', 'enable_split', 'ic_method',
             'kwp_min', 'kwp_max', 'building_filter', 'filter_building')},
         'status'        : 'failed',
     }
     try:
-
-        # Step 0 — model weights (downloaded from Hugging Face if not in model_dir)
-        if run_classification or run_segmentation:
-            with TIMINGS.stage('models/ensure_weights'):
-                ensure_weights(configuration)
 
         # Step 1 — classification
         if run_classification:

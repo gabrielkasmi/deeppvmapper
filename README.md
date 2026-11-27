@@ -53,13 +53,15 @@ GPU required. CUDA 11.8+, 8 GB VRAM minimum.
 
 ## Data and model weights
 
-Download model weights and runtime data from Zenodo:
-
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.7576814.svg)](https://doi.org/10.5281/zenodo.7576814)
-
-Model weights are also available on Hugging Face:
+The model weights are loaded directly from Hugging Face at run time (`deeppvmapper/` folder of the repo below, pinned by `hf_revision` in `config.yml`); nothing to download by hand (legacy: `local_model: True` + `model_dir` reads local `.pth` files instead):
 
 [![HF Models](https://img.shields.io/badge/🤗%20Models-bdappv--models-orange)](https://huggingface.co/gabrielkasmi/bdappv-models)
+
+The only input data are the IGN BD ORTHO tiles (downloaded by `run.sh`). The LiDAR surface model and BD TOPO buildings are queried online during aggregation.
+
+Archived weights and runtime data of earlier releases (Zenodo):
+
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.7576814.svg)](https://doi.org/10.5281/zenodo.7576814)
 
 The training dataset (BDAPPV):
 
@@ -70,7 +72,6 @@ Fill in the source paths in `config.yml` before running:
 | config key | what goes there |
 |---|---|
 | `source_images_dir` | IGN JP2 tiles + `dalles.shp` index shapefile |
-| `model_dir` | folder containing `model_bdappv_cls.pth` and `model_bdappv_seg.pth` — downloaded automatically from [bdappv-models](https://huggingface.co/gabrielkasmi/bdappv-models) (`deeppvmapper/`, pinned `hf_revision`) when absent |
 
 ---
 

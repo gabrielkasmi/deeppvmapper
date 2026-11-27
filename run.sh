@@ -49,9 +49,11 @@ fi
 FAILED_DOWNLOADS=" "
 
 # Optional overrides written into CONFIG_FILE (left untouched when unset).
-MODEL_DIR="${MODEL_DIR:-}"
 TEMP_DIR="${TEMP_DIR:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-}"
+# Legacy local weights: MODEL_DIR set -> local_model: True + model_dir
+# (default: weights loaded from Hugging Face).
+MODEL_DIR="${MODEL_DIR:-}"
 
 TILES_JSON="${TILES_JSON:-${SCRIPT_DIR}/tiles_list.json}"
 USE_TILES=0
@@ -136,7 +138,10 @@ update_config() {
     local dept=$1
     local year=$2
     set_config_key source_images_dir "${IMAGES_BASE}/D${dept}_${year}"
-    [ -n "$MODEL_DIR" ]    && set_config_key model_dir          "$MODEL_DIR"
+    if [ -n "$MODEL_DIR" ]; then
+        set_config_key model_dir "$MODEL_DIR"
+        sed -i.bak "s|^local_model[[:space:]]*:.*$|local_model  : True|" "$CONFIG_FILE" && rm -f "${CONFIG_FILE}.bak"
+    fi
     [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}"
     [ -n "$OUTPUT_DIR" ]   && set_config_key outputs_dir        "$OUTPUT_DIR"
     if [ "$USE_TILES" -eq 1 ]; then
