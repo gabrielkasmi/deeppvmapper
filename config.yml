@@ -63,7 +63,7 @@ seg_model      : 'model_bdappv_seg'
 filter_building : True
 
 # tilt_method    : 'lut' (recommended, LUT-France embedded) | 'constant'
-# azimuth_method : 'bounding-box'
+# azimuth_method : 'bounding-box' (degrees, 0 = north, clockwise; in [90, 270])
 # ic_method      : 'clustered' (recommended) | 'linear'
 tilt_method    : 'lut'
 azimuth_method : 'bounding-box'

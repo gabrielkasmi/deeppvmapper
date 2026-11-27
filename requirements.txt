@@ -25,8 +25,10 @@ joblib>=1.1
 opencv-python-headless>=4.5,<4.10
 scipy>=1.7,<1.14
 
-# Characteristics extraction
-pypvroof>=0.1.1
+# Characteristics extraction. 0.2+ ships the former main.py runtime patches
+# (no GDAL import, bundled metadata CSV, LUT without NaN on edges/Corsica).
+# Azimuth convention since 0.2: 0 = north, clockwise (was 0 = south).
+pypvroof==0.2.1
 area>=1.1.1
 
 # Utilities
