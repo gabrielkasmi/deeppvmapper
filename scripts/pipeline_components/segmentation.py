@@ -130,7 +130,9 @@ class Segmentation:
                 outputs, img_names, os.path.join(self.temp_dir, 'segmentation')
             )
         with TIMINGS.stage('segmentation/sort_polygons'):
-            coordinates = tiles_processing.sort_polygons(polygons, self.source_images_dir)
+            self._jp2_paths = tiles_processing.jp2_index(self.source_images_dir)
+            coordinates = tiles_processing.sort_polygons(
+                polygons, self.source_images_dir, self._jp2_paths)
 
         # Append to existing raw_segmentation_results.json
         raw_path = os.path.join(self.temp_dir, 'raw_segmentation_results.json')
@@ -151,15 +153,15 @@ class Segmentation:
         """Merges adjacent detection polygons and exports arrays_{dpt}.geojson."""
         print('Merging detection polygons...')
         merged = {}
+        jp2_paths = getattr(self, '_jp2_paths', None) or \
+            tiles_processing.jp2_index(self.source_images_dir)
 
         for tile in tqdm.tqdm(coordinates):
             merged[tile] = {}
-            jp2 = glob.glob(
-                self.source_images_dir + '/**/{}.jp2'.format(tile), recursive=True
-            )
+            jp2 = jp2_paths.get(tile)
             if not jp2:
                 continue
-            ds = gdal.Open(jp2[0])
+            ds = gdal.Open(jp2)
             merged_polys = data_handlers.aggregate_polygons(
                 list(coordinates[tile].values()), ds
             )

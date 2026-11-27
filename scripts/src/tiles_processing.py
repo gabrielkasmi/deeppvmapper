@@ -104,10 +104,23 @@ def masks_to_coordinates(outputs, img_names, img_dir):
     return polygons
 
 
-def sort_polygons(polygons, source_images_dir):
+def jp2_index(source_images_dir):
+    """
+    {tile stem: jp2 path} for every .jp2 under source_images_dir, from a
+    single walk of the tree. Looking a tile up by a recursive glob instead
+    walks the whole tree once per tile: O(tiles x files), seconds per lookup
+    on a network volume.
+    """
+    return {os.path.splitext(os.path.basename(p))[0]: p
+            for p in glob.glob(source_images_dir + '/**/*.jp2', recursive=True)}
+
+
+def sort_polygons(polygons, source_images_dir, jp2_paths=None):
     """
     Assigns each detected polygon to its parent tile.
     Uses an STRtree for fast spatial lookup instead of O(polygons × tiles).
+
+    jp2_paths : optional {tile: jp2 path} (see jp2_index), built if omitted.
 
     Returns {tile_name: {polygon_id: {'LAMB93': [...], 'PX': [...]}}}
     """
@@ -124,6 +137,8 @@ def sort_polygons(polygons, source_images_dir):
 
     if not all_items:
         return {}
+    if jp2_paths is None:
+        jp2_paths = jp2_index(source_images_dir)
 
     poly_objects = [item[2] for item in all_items]
     # id() is stable while poly_objects keeps them alive
@@ -140,14 +155,12 @@ def sort_polygons(polygons, source_images_dir):
     with collection(dnsSHP[0], 'r') as shp:
         for rec in shp:
             tile = rec['properties']['NOM'][2:-4]
-            path = glob.glob(
-                source_images_dir + '/**/{}.jp2'.format(tile), recursive=True
-            )
+            path = jp2_paths.get(tile)
             if not path:
                 continue
 
             Tile = Polygon(rec['geometry']['coordinates'][0])
-            ds   = gdal.Open(path[0])
+            ds   = gdal.Open(path)
             gt   = ds.GetGeoTransform()
 
             raw_polygons[tile] = {}
