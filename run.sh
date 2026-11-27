@@ -171,6 +171,17 @@ wait_prefetch() {
     local year=$2
     if [ -n "$PREFETCH_IMG_PID" ]; then
         echo "[PREFETCH] Attente fin telechargement images D${dept}..."
+        # progress: last line of the download log every PROGRESS_EVERY s
+        # (file in progress, %, speed, ETA)
+        local log="/tmp/prefetch_img_${dept}.log" last="" line
+        while kill -0 "$PREFETCH_IMG_PID" 2>/dev/null; do
+            line=$(tr '\r' '\n' < "$log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1)
+            if [ -n "$line" ] && [ "$line" != "$last" ]; then
+                echo "[PREFETCH] D${dept}: ${line}"
+                last="$line"
+            fi
+            sleep "${PROGRESS_EVERY:-30}"
+        done
         if wait $PREFETCH_IMG_PID; then
             echo "[PREFETCH] Images D${dept} OK"
         else

@@ -45,13 +45,15 @@ def list_archive_files(name):
 
 
 def wget(url, output_dir):
-    return subprocess.run(["wget", "-q", "--show-progress", "-P", str(output_dir), "-c", url],
+    # dot:giga = one plain line per 32 MB with %, speed and ETA: readable in
+    # a log file (the default bar redraws a single line with \r)
+    return subprocess.run(["wget", "--progress=dot:giga", "-P", str(output_dir), "-c", url],
                           check=False).returncode == 0
 
 
 def download_listed(name, files, output_dir):
-    for f in files:
-        print(f"  {f}")
+    for i, f in enumerate(files, 1):
+        print(f"  [{i}/{len(files)}] {f}", flush=True)
         if not wget(f"{BASE}/download/BDORTHO/{name}/{f}", output_dir):
             raise RuntimeError(f"Echec du telechargement de {f}")
 
@@ -77,7 +79,7 @@ def download_and_extract_bdortho(dept: str, year: str):
     name = None
     for version in VERSIONS:
         candidate = archive_name(version, dept, year)
-        print(f"Tentative version {version}...")
+        print(f"Tentative version {version}...", flush=True)
         files = list_archive_files(candidate)
         if files:
             download_listed(candidate, files, output_dir)
@@ -92,7 +94,7 @@ def download_and_extract_bdortho(dept: str, year: str):
     first = output_dir / f"{name}.7z.001"
     if not first.exists():
         first = output_dir / f"{name}.7z"
-    print("Extraction...")
+    print("Extraction...", flush=True)
     subprocess.run(["7z", "x", str(first), f"-o{output_dir}", "-y"], check=True)
 
     for part in output_dir.glob(f"{name}.7z*"):
