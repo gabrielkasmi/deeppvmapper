@@ -45,7 +45,7 @@ def catalogue_names(dept):
         except Exception as e:
             err = e
             time.sleep(2 * (attempt + 1))
-    print(f"  Catalogue illisible ({err}), noms usuels essayes")
+    print(f"  Catalogue unreadable ({err}), trying the usual names")
     return None
 
 
@@ -57,8 +57,8 @@ def candidate_names(dept, year):
     match = [n for n in names if f"_D{dept}_{year}-" in n]
     if not match:
         years = sorted({n.rsplit("_", 1)[1][:4] for n in names})
-        raise RuntimeError(f"Pas de BD ORTHO RVB 20 cm Lambert 93 pour D{dept}_{year} "
-                           f"(annees disponibles : {', '.join(years) or 'aucune'})")
+        raise RuntimeError(f"No BD ORTHO RVB 20 cm Lambert 93 for D{dept}_{year} "
+                           f"(available years: {', '.join(years) or 'none'})")
     # newest edition first (2-0 before 1-0)
     return sorted(match, key=lambda n: n.split("_")[1], reverse=True)
 
@@ -78,7 +78,7 @@ def list_archive_files(name):
         except Exception as e:  # network error: retry
             err = e
         time.sleep(2 * (attempt + 1))
-    print(f"  Liste des fichiers illisible ({err}), sondage des parties")
+    print(f"  File list unreadable ({err}), probing the parts")
     return None
 
 
@@ -93,7 +93,7 @@ def download_listed(name, files, output_dir):
     for i, f in enumerate(files, 1):
         print(f"  [{i}/{len(files)}] {f}", flush=True)
         if not wget(f"{BASE}/download/BDORTHO/{name}/{f}", output_dir):
-            raise RuntimeError(f"Echec du telechargement de {f}")
+            raise RuntimeError(f"Download failed: {f}")
 
 
 def download_probed(name, output_dir):
@@ -124,11 +124,11 @@ def extract(archive, output_dir):
         return
     errors = [l for l in r.stdout.splitlines() if l.lstrip().startswith("ERROR")]
     if errors and all("Cannot set file attribute" in l for l in errors):
-        print(f"  {len(errors)} attributs de fichiers non appliques (volume), donnees extraites",
+        print(f"  {len(errors)} file attributes not applied (volume), data extracted",
               flush=True)
         return
     print(r.stdout[-4000:], flush=True)
-    raise RuntimeError(f"Extraction en erreur (7z code {r.returncode})")
+    raise RuntimeError(f"Extraction failed (7z exit code {r.returncode})")
 
 
 def download_and_extract_bdortho(dept: str, year: str):
@@ -147,7 +147,7 @@ def download_and_extract_bdortho(dept: str, year: str):
             name = candidate
             break
     if name is None:
-        raise RuntimeError(f"Aucune version trouvee pour D{dept}_{year}")
+        raise RuntimeError(f"No archive found for D{dept}_{year}")
 
     first = output_dir / f"{name}.7z.001"
     if not first.exists():
@@ -162,8 +162,8 @@ def download_and_extract_bdortho(dept: str, year: str):
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Telecharge et extrait la BD ORTHO RVB d'un departement.")
-    parser.add_argument("dept", help="Numero de departement sur 3 caracteres (ex: 017, 02A)")
-    parser.add_argument("year", help="Annee (ex: 2024)")
+    parser = argparse.ArgumentParser(description="Download and extract the BD ORTHO RVB of one department.")
+    parser.add_argument("dept", help="Department code, 3 characters (e.g. 017, 02A)")
+    parser.add_argument("year", help="Year (e.g. 2024)")
     args = parser.parse_args()
     download_and_extract_bdortho(dept=args.dept, year=args.year)

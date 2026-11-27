@@ -66,14 +66,14 @@ for arg in "$@"; do
             USE_TILES=1
             ;;
         *)
-            echo "Argument inconnu: $arg" >&2
+            echo "Unknown argument: $arg" >&2
             exit 1
             ;;
     esac
 done
 
 if [ "$USE_TILES" -eq 1 ] && [ ! -f "$TILES_JSON" ]; then
-    echo "ERREUR: --tiles demande mais ${TILES_JSON} introuvable." >&2
+    echo "ERROR: --tiles given but ${TILES_JSON} not found." >&2
     exit 1
 fi
 
@@ -82,17 +82,17 @@ PREFETCH_IMG_PID=""
 mkdir -p "$IMAGES_BASE" "$(dirname "$LOG_FILE")"
 
 if [ ! -f "$CONFIG_FILE" ]; then
-    echo "ERREUR: config introuvable: ${CONFIG_FILE}" >&2
+    echo "ERROR: config not found: ${CONFIG_FILE}" >&2
     exit 1
 fi
 
-echo "Pipeline demarre le $(date)" > $LOG_FILE
+echo "Pipeline started on $(date)" > $LOG_FILE
 
-# -------- Fonctions --------
+# -------- Functions --------
 
-# cle du json tiles_list.json : "D${dept}" avec dept tel qu'ecrit dans
-# DEPTS_YEARS (zero-pad-3, ex "008", "02A") -- coherent avec le reste du
-# pipeline, aucune conversion numerique ici, donc rien a adapter pour la Corse
+# key in tiles_list.json: "D${dept}" with dept as written in DEPTS_YEARS
+# (zero-padded to 3, e.g. "008", "02A") -- consistent with the rest of the
+# pipeline, no numeric conversion here, so Corsica needs nothing special
 update_tiles_list() {
     local dept=$1
     local key="D${dept}"
@@ -102,7 +102,7 @@ config_file, tiles_json, key = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(tiles_json) as f:
     data = json.load(f)
 if key not in data:
-    print(f"[TILES] ATTENTION: cle {key} absente de {tiles_json}, tiles_list laisse vide.", file=sys.stderr)
+    print(f"[TILES] WARNING: key {key} missing from {tiles_json}, tiles_list left empty.", file=sys.stderr)
     tiles = []
 else:
     tiles = data[key]
@@ -119,7 +119,7 @@ else:
     content = content.rstrip("\n") + "\n\n" + new_block + "\n"
 with open(config_file, "w") as f:
     f.write(content)
-print(f"[TILES] {len(tiles)} tuiles injectees pour {key}.")
+print(f"[TILES] {len(tiles)} tiles set for {key}.")
 PYEOF
 }
 
@@ -153,7 +153,7 @@ download_next() {
     local year=$2
 
     if [ -d "${IMAGES_BASE}/D${dept}_${year}" ]; then
-        echo "[PREFETCH] Images D${dept}_${year} deja presentes, skip."
+        echo "[PREFETCH] Images D${dept}_${year} already on disk, skipped."
         PREFETCH_IMG_PID=""
     else
         echo "[PREFETCH] Images D${dept}_${year}..."
@@ -170,7 +170,7 @@ wait_prefetch() {
     local dept=$1
     local year=$2
     if [ -n "$PREFETCH_IMG_PID" ]; then
-        echo "[PREFETCH] Attente fin telechargement images D${dept}..."
+        echo "[PREFETCH] Waiting for the D${dept} image download..."
         # progress: last line of the download log every PROGRESS_EVERY s
         # (file in progress, %, speed, ETA)
         local log="/tmp/prefetch_img_${dept}.log" last="" line
@@ -185,8 +185,8 @@ wait_prefetch() {
         if wait $PREFETCH_IMG_PID; then
             echo "[PREFETCH] Images D${dept} OK"
         else
-            echo "[PREFETCH] ERREUR images D${dept} - voir /tmp/prefetch_img_${dept}.log"
-            echo "FAIL D${dept} - download images erreur - $(date)" >> $LOG_FILE
+            echo "[PREFETCH] ERROR images D${dept} - see /tmp/prefetch_img_${dept}.log"
+            echo "FAIL D${dept} - image download error - $(date)" >> $LOG_FILE
             rm -rf "${IMAGES_BASE}/D${dept}_${year}"
             FAILED_DOWNLOADS="${FAILED_DOWNLOADS}${dept} "
         fi
@@ -201,12 +201,12 @@ download_failed() {
 cleanup() {
     local dept=$1
     local year=$2
-    echo "[CLEANUP] Suppression D${dept}..."
+    echo "[CLEANUP] Deleting the D${dept} images..."
     rm -rf "${IMAGES_BASE}/D${dept}_${year}" || true
 }
 
 remaining_downloads() {
-    echo "[KEEP] Donnees D${1} conservees : ${IMAGES_BASE}/D${1}_${2}"
+    echo "[KEEP] D${1} images kept: ${IMAGES_BASE}/D${1}_${2}"
 }
 
 # -------- Pipeline --------
@@ -236,15 +236,15 @@ for i in "${!DEPTS_YEARS[@]}"; do
     fi
 
     if download_failed "$DEPT"; then
-        echo "[SKIP] Telechargement D${DEPT} incomplet - main.py non lance."
-        echo "FAIL D${DEPT}_${YEAR} - non lance (telechargement incomplet) - $(date)" >> $LOG_FILE
+        echo "[SKIP] D${DEPT} download incomplete - main.py not started."
+        echo "FAIL D${DEPT}_${YEAR} - not started (incomplete download) - $(date)" >> $LOG_FILE
     else
         cd "$CODE_DIR"
         # passed as a plain string -- main.py normalizes zero-padding itself and
         # handles Corsica ("02A"/"02B") directly; no more base-10 bash arithmetic
         # (which broke on values like "02A": "value too great for base")
         if python main.py --dpt "$DEPT" --config "$CONFIG_FILE" ${MAX_TILES:+--max-tiles "$MAX_TILES"}; then
-            echo "[DONE] D${DEPT} termine."
+            echo "[DONE] D${DEPT} finished."
             echo "OK   D${DEPT}_${YEAR} - $(date)" >> $LOG_FILE
             if [ "$KEEP_DATA" = "1" ]; then
                 remaining_downloads "$DEPT" "$YEAR"
@@ -252,8 +252,8 @@ for i in "${!DEPTS_YEARS[@]}"; do
                 cleanup $DEPT $YEAR
             fi
         else
-            echo "[ERREUR] main.py a echoue sur D${DEPT} - donnees et temp conserves pour reprise, passage au suivant."
-            echo "FAIL D${DEPT}_${YEAR} - main.py erreur (donnees conservees, relancer pour reprendre) - $(date)" >> $LOG_FILE
+            echo "[ERROR] main.py failed on D${DEPT} - images and temp kept for resuming, moving on to the next department."
+            echo "FAIL D${DEPT}_${YEAR} - main.py error (data kept, rerun to resume) - $(date)" >> $LOG_FILE
             remaining_downloads "$DEPT" "$YEAR"
         fi
     fi
@@ -263,6 +263,6 @@ for i in "${!DEPTS_YEARS[@]}"; do
 done
 
 echo "========================"
-echo "Pipeline complet."
+echo "Pipeline complete."
 echo "========================"
-echo "Pipeline termine le $(date)" >> $LOG_FILE
+echo "Pipeline finished on $(date)" >> $LOG_FILE
