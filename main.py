@@ -6,11 +6,13 @@ DETECTION PIPELINE
 
 Single entry point. Runs in three stages for a given department:
 
-  1. Initialization  — build auxiliary files (buildings, plants, communes) into temp/
-                       Skipped if temp/ already contains them (allows resuming after crash)
-  2. Classification  — in-memory tile classification, positive patches saved to temp/segmentation/
-  3. Segmentation    — segment positive patches → LAMB93 polygons → temp/segmentation/ deleted
-  4. Aggregation     — pypvroof characteristics + building filter → outputs written to data/
+  1. Classification  — in-memory tile classification, positive patches saved to temp/segmentation/
+  2. Segmentation    — segment positive patches → LAMB93 polygons → temp/segmentation/ deleted
+  3. Aggregation     — pypvroof characteristics + BD TOPO building check (IGN WFS)
+                       → outputs written to data/
+
+Inputs: the BD ORTHO tiles only. BD TOPO buildings are queried on the fly from
+the IGN Geoplateforme; communes are attached downstream from the polygons.
 
 On success : temp/ is deleted.
 On crash   : temp/ is kept; rerun the same command to resume from where it stopped.
@@ -25,7 +27,6 @@ sys.path.append('scripts/src/')
 
 import warnings
 import argparse
-import json
 
 import yaml
 import torch
@@ -34,7 +35,6 @@ import preprocessing
 import detection
 import segmentation
 import aggregation
-import data_handlers
 from timing import TIMINGS
 from runtime import configure_threads
 
@@ -58,45 +58,6 @@ warnings.filterwarnings('ignore')
 def normalize_dpt(raw) -> str:
     dpt = str(raw).strip().upper()
     return dpt.lstrip('0') or '0'
-
-
-# ---------------------------------------------------------------------------
-# Auxiliary initialization (merged from auxiliary.py)
-# ---------------------------------------------------------------------------
-
-def _initialize_auxiliary(configuration, dpt):
-    """
-    Generates per-department auxiliary files into temp_dir if not already present.
-    Safe to call on every run — skips files that already exist.
-    """
-    temp_dir           = configuration.get('temp_dir')
-    source_topo_dir    = configuration.get('source_topo_dir')
-    source_commune_dir = configuration.get('source_commune_dir')
-
-    buildings_path = os.path.join(temp_dir, 'buildings_locations_{}.json'.format(dpt))
-    plants_path    = os.path.join(temp_dir, 'plants_locations_{}.json'.format(dpt))
-    communes_path  = os.path.join(temp_dir, 'communes_{}.json'.format(dpt))
-
-    if not os.path.exists(buildings_path):
-        print('Building auxiliary: building locations...')
-        with TIMINGS.stage('auxiliary/buildings'):
-            buildings = data_handlers.get_buildings_locations(source_topo_dir)
-            with open(buildings_path, 'w') as f:
-                json.dump(buildings, f, indent=2)
-
-    if not os.path.exists(plants_path):
-        print('Building auxiliary: power plant locations...')
-        with TIMINGS.stage('auxiliary/plants'):
-            plants = data_handlers.get_power_plants(source_topo_dir)
-            with open(plants_path, 'w') as f:
-                json.dump(plants, f, indent=2)
-
-    if not os.path.exists(communes_path):
-        print('Building auxiliary: communes...')
-        with TIMINGS.stage('auxiliary/communes'):
-            communes = data_handlers.get_communes(source_commune_dir, dpt)
-            with open(communes_path, 'w') as f:
-                json.dump(communes, f, indent=2)
 
 
 # ---------------------------------------------------------------------------
@@ -138,9 +99,6 @@ def main():
     temp_dir    = configuration.get('temp_dir', 'temp')
     outputs_dir = configuration.get('outputs_dir', 'data')
 
-    # Route aux file lookups to temp_dir so everything lives in one place
-    configuration['aux_dir'] = temp_dir
-
     # ── Setup ─────────────────────────────────────────────────────────────────
     if args.clean and os.path.isdir(temp_dir):
         print('--clean: removing {}/'.format(temp_dir))
@@ -161,14 +119,10 @@ def main():
         'config'        : {k: configuration.get(k) for k in (
             'cls_batch_size', 'seg_batch_size', 'decode_workers', 'amp',
             'decode_stagger_s', 'patch_size', 'device', 'temp_dir',
-            'tilt_method', 'ic_method', 'filter_building')},
+            'tilt_method', 'ic_method', 'building_filter', 'filter_building')},
         'status'        : 'failed',
     }
     try:
-
-        # Step 0 — auxiliary files (skipped if already in temp/)
-        with TIMINGS.stage('auxiliary/total'):
-            _initialize_auxiliary(configuration, dpt)
 
         # Step 1 — classification
         if run_classification:

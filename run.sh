@@ -11,7 +11,7 @@ set -uo pipefail
 #                               comma separated; zero-padded 3 chars, 02A/02B)
 #   MAX_TILES=10                profiling run: only the first N tiles of each
 #                               department (timings in OUTPUT_DIR/timings_*.json)
-#   KEEP_DATA=1                 never delete the downloaded BDORTHO/BDTOPO
+#   KEEP_DATA=1                 never delete the downloaded BD ORTHO
 #                               (default: 1 when MAX_TILES is set, so repeated
 #                               profiling runs reuse the same download)
 #   TEMP_DIR=/root/dpvm-temp    one sub-folder per department (TEMP_DIR/D017):
@@ -20,7 +20,10 @@ set -uo pipefail
 #
 # Cleanup policy: a department's downloads are deleted ONLY after main.py
 # succeeded (main.py itself deletes its temp folder on success). On failure,
-# images, topo and temp are kept: rerun with the same DEPTS to resume.
+# images and temp are kept: rerun with the same DEPTS to resume.
+#
+# Only the BD ORTHO is downloaded: BD TOPO buildings are queried from the IGN
+# WFS during aggregation, and communes are attached downstream.
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 CODE_DIR="${CODE_DIR:-$SCRIPT_DIR}"
 WORKSPACE="${WORKSPACE:-/workspace}"
@@ -34,11 +37,8 @@ else
     )
 fi
 
-TOPO_YEAR="${TOPO_YEAR:-2026}"
-TOPO_DATE="${TOPO_DATE:-2026-03-15}"
 CONFIG_FILE="${CONFIG_FILE:-${WORKSPACE}/deeppvmapper/config.yml}"
 IMAGES_BASE="${IMAGES_BASE:-${WORKSPACE}/images}"
-TOPO_BASE="${TOPO_BASE:-${WORKSPACE}/topo}"
 LOG_FILE="${LOG_FILE:-${WORKSPACE}/deeppvmapper/pipeline_log.txt}"
 MAX_TILES="${MAX_TILES:-}"
 if [ -n "$MAX_TILES" ]; then
@@ -50,7 +50,6 @@ FAILED_DOWNLOADS=" "
 
 # Optional overrides written into CONFIG_FILE (left untouched when unset).
 MODEL_DIR="${MODEL_DIR:-}"
-COMMUNES_DIR="${COMMUNES_DIR:-}"
 TEMP_DIR="${TEMP_DIR:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-}"
 
@@ -76,9 +75,8 @@ if [ "$USE_TILES" -eq 1 ] && [ ! -f "$TILES_JSON" ]; then
 fi
 
 PREFETCH_IMG_PID=""
-PREFETCH_TOPO_PID=""
 
-mkdir -p "$IMAGES_BASE" "$TOPO_BASE" "$(dirname "$LOG_FILE")" "$(dirname "$CONFIG_FILE")"
+mkdir -p "$IMAGES_BASE" "$(dirname "$LOG_FILE")" "$(dirname "$CONFIG_FILE")"
 
 # The config is edited in place below (per-department paths), so it must live
 # in a writable location: seed it from the template shipped with the code.
@@ -138,9 +136,7 @@ update_config() {
     local dept=$1
     local year=$2
     set_config_key source_images_dir "${IMAGES_BASE}/D${dept}_${year}"
-    set_config_key source_topo_dir   "${TOPO_BASE}/D${dept}_${TOPO_YEAR}"
     [ -n "$MODEL_DIR" ]    && set_config_key model_dir          "$MODEL_DIR"
-    [ -n "$COMMUNES_DIR" ] && set_config_key source_commune_dir "$COMMUNES_DIR"
     [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}"
     [ -n "$OUTPUT_DIR" ]   && set_config_key outputs_dir        "$OUTPUT_DIR"
     if [ "$USE_TILES" -eq 1 ]; then
@@ -160,15 +156,6 @@ download_next() {
         (cd "$IMAGES_BASE" && python "${CODE_DIR}/download_images.py" $dept $year) > /tmp/prefetch_img_${dept}.log 2>&1 &
         PREFETCH_IMG_PID=$!
     fi
-
-    if [ -d "${TOPO_BASE}/D${dept}_${TOPO_YEAR}" ]; then
-        echo "[PREFETCH] Topo D${dept} deja presente, skip."
-        PREFETCH_TOPO_PID=""
-    else
-        echo "[PREFETCH] Topo D${dept}..."
-        (cd "$TOPO_BASE" && python "${CODE_DIR}/download_topo.py" $dept $TOPO_YEAR $TOPO_DATE) > /tmp/prefetch_topo_${dept}.log 2>&1 &
-        PREFETCH_TOPO_PID=$!
-    fi
 }
 
 # A failed download leaves a partial folder behind, which the "already on
@@ -178,8 +165,6 @@ download_next() {
 wait_prefetch() {
     local dept=$1
     local year=$2
-    # images and topo are waited independently: either one may have been
-    # skipped (already on disk) while the other is still downloading.
     if [ -n "$PREFETCH_IMG_PID" ]; then
         echo "[PREFETCH] Attente fin telechargement images D${dept}..."
         if wait $PREFETCH_IMG_PID; then
@@ -192,18 +177,6 @@ wait_prefetch() {
         fi
         PREFETCH_IMG_PID=""
     fi
-    if [ -n "$PREFETCH_TOPO_PID" ]; then
-        echo "[PREFETCH] Attente fin telechargement topo D${dept}..."
-        if wait $PREFETCH_TOPO_PID; then
-            echo "[PREFETCH] Topo D${dept} OK"
-        else
-            echo "[PREFETCH] ERREUR topo D${dept} - voir /tmp/prefetch_topo_${dept}.log"
-            echo "FAIL D${dept} - download topo erreur - $(date)" >> $LOG_FILE
-            rm -rf "${TOPO_BASE}/D${dept}_${TOPO_YEAR}"
-            FAILED_DOWNLOADS="${FAILED_DOWNLOADS}${dept} "
-        fi
-        PREFETCH_TOPO_PID=""
-    fi
 }
 
 download_failed() {
@@ -215,11 +188,10 @@ cleanup() {
     local year=$2
     echo "[CLEANUP] Suppression D${dept}..."
     rm -rf "${IMAGES_BASE}/D${dept}_${year}" || true
-    rm -rf "${TOPO_BASE}/D${dept}_${TOPO_YEAR}" || true
 }
 
 remaining_downloads() {
-    echo "[KEEP] Donnees D${1} conservees : ${IMAGES_BASE}/D${1}_${2}, ${TOPO_BASE}/D${1}_${TOPO_YEAR}"
+    echo "[KEEP] Donnees D${1} conservees : ${IMAGES_BASE}/D${1}_${2}"
 }
 
 # -------- Pipeline --------

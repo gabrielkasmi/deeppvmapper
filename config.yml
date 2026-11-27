@@ -3,17 +3,12 @@
 # -------- Directories --------
 # source_images_dir : IGN JP2 tiles + dalles.shp
 # model_dir         : folder with model_bdappv_cls.pth and model_bdappv_seg.pth
-# source_commune_dir: folder with communes-20210101.shp
-# source_topo_dir   : BDTOPO folder (BATIMENT.shp, ZONE_D_ACTIVITE_OU_D_INTERET.shp)
 # temp_dir          : working directory (auxiliary + intermediate files).
 #                     Deleted automatically on successful run; kept on crash for resuming.
 # outputs_dir       : final outputs (geojson + csv)
 
 source_images_dir :
 model_dir :
-
-source_commune_dir :
-source_topo_dir :
 
 temp_dir    : 'temp'
 outputs_dir : 'data'
@@ -60,7 +55,23 @@ num_gpu        : 1
 seg_model      : 'model_bdappv_seg'
 
 # -------- Aggregation --------
-filter_building : True
+# kWp window: installations outside ]kwp_min, kwp_max[ are dropped.
+kwp_min : 1.7
+kwp_max : 36.1
+
+# building_filter : check of the detections against BD TOPO buildings, queried
+#   on the fly from the IGN Geoplateforme WFS (no BD TOPO download).
+#   'flag' = keep every installation, on_building True/False in the outputs
+#   'drop' = remove the installations that are off buildings
+#   'off'  = no check (on_building left empty)
+#   on_building is empty (unknown) when the service failed for that tile;
+#   such installations are never dropped.
+# building_buffer_m    : buildings grown by this margin (orthophoto / BD TOPO
+#                        misregistration)
+# building_min_overlap : share of the polygon area that must lie on buildings
+building_filter      : 'flag'
+building_buffer_m    : 1.0
+building_min_overlap : 0.5
 
 # tilt_method    : 'lut' (recommended, LUT-France embedded) | 'constant'
 # azimuth_method : 'bounding-box' (degrees, 0 = north, clockwise; in [90, 270])

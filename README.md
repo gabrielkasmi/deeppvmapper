@@ -70,8 +70,6 @@ Fill in the source paths in `config.yml` before running:
 | config key | what goes there |
 |---|---|
 | `source_images_dir` | IGN JP2 tiles + `dalles.shp` index shapefile |
-| `source_topo_dir` | BDTOPO folder (BATIMENT.shp, ZONE_D_ACTIVITE_OU_D_INTERET.shp) |
-| `source_commune_dir` | folder containing `communes-20210101.shp` |
 | `model_dir` | folder containing `model_bdappv_cls.pth` and `model_bdappv_seg.pth` |
 
 ---
@@ -112,14 +110,13 @@ python main.py --dpt 06 --clean
 
 ## Pipeline
 
-Four steps run sequentially inside `main.py`:
+Three steps run sequentially inside `main.py`. The only input data are the BD ORTHO tiles: BD TOPO buildings are queried on the fly from the IGN Géoplateforme WFS, and commune codes are left to downstream processing (spatial join on the polygons).
 
 | step | what happens |
 |---|---|
-| **Init** | Builds per-department auxiliary files (buildings, plants, communes) into `temp/`. Skipped if already present — safe to rerun after a crash. |
 | **Classification** | Tiles loaded fully in memory. InceptionV3 classifies 299×299 patches; positives saved as GeoTIFFs to `temp/segmentation/`. |
 | **Segmentation** | FCN/DeepLab segments each positive patch. LAMB93 polygons extracted, sorted by tile, merged into pseudo-arrays. |
-| **Aggregation** | pypvroof extracts tilt/azimuth/kWp per polygon. Building filter applied. Results written to `outputs_dir`. |
+| **Aggregation** | pypvroof extracts tilt/azimuth/kWp per polygon. kWp window, then BD TOPO building check (WFS). Results written to `outputs_dir`. |
 
 **On success**: `temp/` is deleted automatically.  
 **On crash**: `temp/` is kept. Rerun the same command to resume from where it stopped.
@@ -133,11 +130,10 @@ Written to `outputs_dir` (default: `data/`):
 | file | description |
 |---|---|
 | `arrays_{dpt}.geojson` | Detected PV polygons in WGS84 |
-| `characteristics_{dpt}.csv` | Per-installation registry: surface (m²), tilt (°), azimuth (°), kWp, city code, lat, lon |
-| `aggregated_characteristics_{dpt}.csv` | City-level aggregation: count, total kWp, avg surface, avg kWp |
-| `arrays_characteristics_{dpt}.geojson` | Polygons enriched with all characteristics |
+| `characteristics_{dpt}.csv` | One row per installation: installation_id, surface (m²), tilt (°), azimuth (°, 0 = north, clockwise), kWp, lat, lon, tile_name, on_building |
+| `arrays_characteristics_{dpt}.geojson` | Same installations with their polygons |
 
-Only residential-scale installations (1.7–36.1 kWp) located on buildings are retained.
+One row = one installation (one continuous set of modules): several installations on the same roof are separate rows. Only residential-scale installations (`kwp_min`–`kwp_max`, 1.7–36.1 kWp by default) are kept; `on_building` tells whether the polygon lies on a BD TOPO building (empty if the service was unavailable).
 
 ---
 
@@ -153,7 +149,8 @@ Only residential-scale installations (1.7–36.1 kWp) located on buildings are r
 | `decode_stagger_s` | 35 | Gap between initial decode submissions, to avoid lockstep bursty waits — rule of thumb: decode_time / decode_workers |
 | `seg_threshold` | 0.46 | Segmentation binarization threshold |
 | `seg_batch_size` | 64 | Images per GPU batch (segmentation) |
-| `filter_building` | True | Discard detections not on a building |
+| `building_filter` | `flag` | BD TOPO building check: `flag` (keep all, `on_building` column), `drop` (remove off-building installations) or `off` |
+| `kwp_min` / `kwp_max` | 1.7 / 36.1 | kWp window of the kept installations |
 | `tilt_method` | `lut` | pypvroof tilt method (`lut` or `constant`) |
 | `azimuth_method` | `bounding-box` | pypvroof azimuth method |
 | `ic_method` | `clustered` | pypvroof installed-capacity regression type |

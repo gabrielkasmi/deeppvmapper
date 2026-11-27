@@ -8,8 +8,8 @@
 #   /opt/deeppvmapper   code (this repo)                       -- in the image
 #   /workspace          mounted volume (RunPod pod volume):
 #     weights/          model_bdappv_cls.pth, model_bdappv_seg.pth
-#     communes/         communes-20210101.shp (until city geocoding is removed)
-#     images/, topo/    BDORTHO / BDTOPO downloads (deleted after each dept)
+#     images/           BD ORTHO downloads (deleted after each successful dept;
+#                       BD TOPO is queried from the IGN WFS, nothing to download)
 #     output/           outputs + timings_{dpt}.json
 #     dpvm-run/         config.yml (seeded from the template on first run,
 #                       then edited per department) + pipeline_log.txt. Kept
@@ -34,7 +34,7 @@ ENV NVIDIA_VISIBLE_DEVICES=all \
 # GDAL Python bindings from apt (python3-gdal) so they always match the system
 # GDAL -- no source build of the `GDAL` pip package. Ubuntu 24.04 ships GDAL
 # 3.8 built against numpy 1.26, which satisfies the numpy<2 pin.
-# wget + 7zip (7z/7zr) are used by download_images.py / download_topo.py.
+# wget + 7zip (7z/7zr) are used by download_images.py.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-venv python3-pip \
         python3-gdal python3-numpy gdal-bin libopenjp2-7 \
@@ -64,7 +64,6 @@ RUN chmod +x run.sh docker-entrypoint.sh
 ENV CODE_DIR=/opt/deeppvmapper \
     WORKSPACE=/workspace \
     MODEL_DIR=/workspace/weights \
-    COMMUNES_DIR=/workspace/communes \
     OUTPUT_DIR=/workspace/output \
     TEMP_DIR=/root/dpvm-temp \
     CONFIG_FILE=/workspace/dpvm-run/config.yml \

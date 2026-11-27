@@ -1,86 +1,11 @@
 # -*- coding: utf-8 -*-
 
-import glob
 import numpy as np
-import tqdm
 import cv2
 import geojson
 import os
 
-from fiona import collection
 from pyproj import Transformer
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def format_dpt(dpt):
-    """2-character INSEE code (e.g. 8 -> '08', 75 -> '75', '2A' -> '2A').
-    str.zfill() only pads, never truncates, and never touches letters -- this
-    subsumes the old int-only ('0' + str(dpt) if dpt < 10 else str(dpt)) logic
-    for every previously-valid numeric input while also handling Corsica."""
-    return str(dpt).zfill(2)
-
-
-# ---------------------------------------------------------------------------
-# BDTOPO readers
-# ---------------------------------------------------------------------------
-
-def get_buildings_locations(bd_topo_path):
-    """Returns {id: {coordinates: [...], building_type: str}} from BATIMENT.shp."""
-    dnsSHP = glob.glob(bd_topo_path + '/**/BATIMENT.shp', recursive=True)
-    items  = {}
-    i      = 0
-    with collection(dnsSHP[0], 'r') as shp:
-        for rec in tqdm.tqdm(shp):
-            for coord in rec['geometry']['coordinates']:
-                items[i] = {
-                    'coordinates'  : [c[:2] for c in coord],
-                    'building_type': rec['properties']['NATURE'],
-                }
-                i += 1
-    return items
-
-
-def get_power_plants(bd_topo_path):
-    """Returns {id: {coordinates: [...]}} from ZONE_D_ACTIVITE_OU_D_INTERET.shp."""
-    dnsSHP = glob.glob(
-        bd_topo_path + '/**/ZONE_D_ACTIVITE_OU_D_INTERET.shp', recursive=True
-    )
-    items = {}
-    i     = 0
-    with collection(dnsSHP[0], 'r') as shp:
-        for rec in tqdm.tqdm(shp):
-            if rec['properties']['NATURE'] == 'Centrale électrique':
-                for coords in rec['geometry']['coordinates']:
-                    items[i] = {'coordinates': list(coords)}
-                    i += 1
-    return items
-
-
-def get_communes(source_commune_dir, dpt):
-    """Returns commune polygons for the given department."""
-    dpt = str(dpt)  # never int() -- Corsica ('2A', '2B') is not numeric
-
-    dnsSHP = glob.glob(
-        source_commune_dir + '/**/communes-20210101.shp', recursive=True
-    )
-    commune = {}
-    with collection(dnsSHP[0], 'r') as shp:
-        for rec in tqdm.tqdm(shp):
-            code_insee = rec['properties']['insee']
-            if format_dpt(dpt) != code_insee[:2]:
-                continue
-            cid = rec['id']
-            commune[cid] = {
-                'coordinates': rec['geometry']['coordinates'],
-                'properties' : {
-                    'code_insee' : code_insee,
-                    'nom_commune': rec['properties']['nom'],
-                },
-            }
-    return commune
 
 
 # ---------------------------------------------------------------------------
@@ -149,8 +74,10 @@ def export_to_geojson(merged_coordinates, dpt, directory):
     features  = []
     for tile in converted:
         for inst in converted[tile]:
-            arr     = converted[tile][inst]
-            polygon = geojson.Polygon([[(c[0], c[1]) for c in arr]])
+            ring = [(c[0], c[1]) for c in converted[tile][inst]]
+            if ring and ring[0] != ring[-1]:
+                ring.append(ring[0])        # GeoJSON rings must be closed
+            polygon = geojson.Polygon([ring])
             features.append(geojson.Feature(geometry=polygon,
                                             properties={'tile': tile}))
     fc = geojson.FeatureCollection(features)

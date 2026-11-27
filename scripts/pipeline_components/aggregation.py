@@ -4,109 +4,95 @@
 AGGREGATION
 
 Takes arrays_{dpt}.geojson produced by segmentation, extracts panel
-characteristics via pypvroof MetadataExtraction, filters implausible
-detections, and writes the final CSV + enriched GeoJSON outputs.
+characteristics via pypvroof MetadataExtraction, checks the detections
+against BD TOPO buildings (queried from the IGN WFS, no download), and
+writes the outputs:
+
+  - characteristics_{dpt}.csv            one row per installation
+  - arrays_characteristics_{dpt}.geojson same rows, with the polygons
+
+One row = one installation = one continuous set of modules (one merged
+polygon). Several installations on the same roof stay separate rows; the
+link to the building (rnb_id) is made downstream. No commune geocoding here
+either: it is done downstream from the polygon.
 """
 
 import sys
 sys.path.append('../src')
 
 import os
-import json
-import numpy as np
-import geojson
-import pandas as pd
 
-import postprocessing_helpers
+import geojson
+import numpy as np
+import pandas as pd
+import shapely
+from pyproj import Transformer
+from shapely.geometry import Polygon
+
+import buildings
 from timing import TIMINGS
 
 from pypvroof import MetadataExtraction
 
 
-# ---------------------------------------------------------------------------
-# I/O helpers
-# ---------------------------------------------------------------------------
-
-def save(outputs, target_directory, file_name):
-    path = os.path.join(target_directory, file_name)
-    if not os.path.isfile(path):
-        with open(path, 'w') as f:
-            json.dump(outputs, f, indent=2)
-    else:
-        existing = json.load(open(path))
-        existing.update(outputs)
-        with open(path, 'w') as f:
-            json.dump(existing, f, indent=2)
+COLUMNS = ['installation_id', 'surface', 'tilt', 'azimuth', 'kWp',
+           'lat', 'lon', 'tile_name', 'on_building']
 
 
-def save_geojson(outputs, target_directory, file_name):
-    path = os.path.join(target_directory, file_name)
-    if not os.path.isfile(path):
-        with open(path, 'w') as f:
-            geojson.dump(outputs, f, indent=2)
-    else:
-        existing = geojson.load(open(path))
-        existing.update(outputs)
-        with open(path, 'w') as f:
-            geojson.dump(existing, f, indent=2)
+def _closed_ring(coords):
+    """GeoJSON rings must repeat their first point at the end."""
+    ring = [list(c[:2]) for c in coords]
+    if ring and ring[0] != ring[-1]:
+        ring.append(ring[0])
+    return ring
 
-
-# ---------------------------------------------------------------------------
-# Aggregation pipeline
-# ---------------------------------------------------------------------------
 
 class Aggregation:
     """
-    Characterizes detected PV installations and filters them.
-
     Steps:
-      1. initialize  — load arrays GeoJSON + communes lookup
-      2. characterize — run pypvroof MetadataExtraction; add city/tile metadata
-      3. filter_installations — remove implausible kWp; optionally filter to buildings
-      4. export — write CSV, aggregated CSV, and enriched GeoJSON
+      1. initialize   — load arrays GeoJSON
+      2. characterize — pypvroof tilt / azimuth / surface / kWp per polygon
+      3. filter       — kWp window, then BD TOPO building check
+                        (building_filter: 'drop' | 'flag' | 'off')
+      4. export       — characteristics CSV + enriched GeoJSON
     """
 
     def __init__(self, configuration, dpt):
-        self.temp_dir    = configuration.get('temp_dir')
-        self.aux_dir     = configuration.get('aux_dir')
-        self.outputs_dir = configuration.get('outputs_dir')
-        self.img_dir     = configuration.get('source_images_dir')
-        self.dpt         = dpt
+        self.temp_dir      = configuration.get('temp_dir')
+        self.outputs_dir   = configuration.get('outputs_dir')
+        self.dpt           = dpt
 
-        self.building      = configuration.get('filter_building', True)
         self.method_tilt   = configuration.get('tilt_method',    'lut')
         self.method_az     = configuration.get('azimuth_method', 'bounding-box')
         self.method_ic     = configuration.get('ic_method',      'clustered')
         self.ic_clusters   = configuration.get('ic_clusters',    4)
         self.constant_tilt = configuration.get('constant_tilt',  27.)
 
+        self.kwp_min = float(configuration.get('kwp_min', 1.7))
+        self.kwp_max = float(configuration.get('kwp_max', 36.1))
+
+        mode = configuration.get('building_filter', None)
+        if mode is None:   # legacy key: filter_building True/False
+            mode = 'drop' if configuration.get('filter_building', True) else 'off'
+        if mode not in ('drop', 'flag', 'off'):
+            raise ValueError("building_filter must be 'drop', 'flag' or 'off', got {!r}".format(mode))
+        self.building_mode    = mode
+        self.building_buffer  = float(configuration.get('building_buffer_m', 1.0))
+        self.building_overlap = float(configuration.get('building_min_overlap', 0.5))
+
     # ------------------------------------------------------------------
 
     def initialize(self):
-        """Loads arrays GeoJSON and communes lookup."""
         print('Loading data for department {}...'.format(self.dpt))
-
-        communes = json.load(
-            open(os.path.join(self.aux_dir, 'communes_{}.json'.format(self.dpt)))
-        )
-        arrays = geojson.load(
-            open(os.path.join(self.outputs_dir, 'arrays_{}.geojson'.format(self.dpt)))
-        )
-        return arrays, communes
+        with open(os.path.join(self.outputs_dir, 'arrays_{}.geojson'.format(self.dpt))) as f:
+            return geojson.load(f)
 
     # ------------------------------------------------------------------
 
-    def characterize(self, arrays, communes):
-        """
-        Runs pypvroof MetadataExtraction over the arrays GeoJSON, then
-        appends city code, tile name, and installation_id.
-
-        Returns a DataFrame with columns:
-          surface, tilt, azimuth, kWp, city, lat, lon, tile_name, installation_id
-        """
+    def characterize(self, arrays):
+        """pypvroof characteristics, one row per polygon of arrays_{dpt}.geojson."""
         print('Extracting characteristics (tilt={}, azimuth={}, ic={})...'.format(
             self.method_tilt, self.method_az, self.method_ic))
-
         p = {
             'tilt-method'        : self.method_tilt,
             'azimuth-method'     : self.method_az,
@@ -115,114 +101,93 @@ class Aggregation:
             'constant-tilt'      : self.constant_tilt,
         }
         with TIMINGS.stage('aggregation/pypvroof'):
-            extractor = MetadataExtraction(p=p)
-            df = extractor.extract_all_characteristics(arrays)
+            df = MetadataExtraction(p=p).extract_all_characteristics(arrays)
 
         # pypvroof returns: lon, lat, tilt, azimuth, installed_capacity, surface
         df = df.rename(columns={'installed_capacity': 'kWp'})
-
-        # Add per-installation metadata from the source GeoJSON
-        cities, tile_names, inst_ids = [], [], []
-        with TIMINGS.stage('aggregation/city_codes'):
-            for i, feature in enumerate(arrays['features']):
-                coords = np.array(feature['geometry']['coordinates']).squeeze(0)
-                center = np.mean(coords, axis=0)          # (lon, lat) in WGS84
-                cities.append(postprocessing_helpers.retrieve_city_code(center, communes))
-                tile_names.append(feature['properties'].get('tile', ''))
-                inst_ids.append(i)
-
-        df['city']            = cities
-        df['tile_name']       = tile_names
-        df['installation_id'] = inst_ids
-
-        # Guarantee expected column order; create missing ones with NaN
-        expected = ['surface', 'tilt', 'azimuth', 'kWp', 'city', 'lat', 'lon',
-                    'tile_name', 'installation_id']
-        for col in expected:
-            if col not in df.columns:
-                df[col] = np.nan
-
+        df['tile_name']       = [f['properties'].get('tile', '') for f in arrays['features']]
+        df['installation_id'] = np.arange(len(df))
+        df['on_building']     = None
         print('Characteristics extraction complete ({} installations).'.format(len(df)))
-        return df[expected]
+        return df[COLUMNS]
 
     # ------------------------------------------------------------------
 
-    def filter_installations(self, df, communes):
-        """
-        1. Drops implausible kWp values (< 1.7 or > 36.1).
-        2. Optionally filters to detections that fall on a building and
-           merges multiple installations on the same building.
-        """
-        print('Filtering installations...')
+    def filter(self, df, arrays):
+        """kWp window, then the BD TOPO building check."""
+        n0 = len(df)
+        df = df[(df['kWp'] > self.kwp_min) & (df['kWp'] < self.kwp_max)].copy()
+        print('kWp window ]{}, {}[: {} / {} installations kept.'.format(
+            self.kwp_min, self.kwp_max, len(df), n0))
 
-        df = df[(df['kWp'] > 1.7) & (df['kWp'] < 36.1)].copy()
-
-        if not self.building:
-            print('Building filter disabled. {} installations kept.'.format(len(df)))
+        if self.building_mode == 'off' or df.empty:
+            print('Building check disabled.')
             return df
 
-        with TIMINGS.stage('aggregation/reshape_dataframe'):
-            annotations = postprocessing_helpers.reshape_dataframe(df)
-        tiles_list = list(annotations.keys())
-        with TIMINGS.stage('aggregation/load_buildings_json'):
-            buildings = json.load(
-                open(os.path.join(self.aux_dir, 'buildings_locations_{}.json'.format(self.dpt)))
-            )
-        with TIMINGS.stage('aggregation/assign_building_to_tiles'):
-            sorted_buildings = postprocessing_helpers.assign_building_to_tiles(
-                tiles_list, buildings, self.img_dir, self.temp_dir, self.dpt
-            )
-        with TIMINGS.stage('aggregation/filter_installations'):
-            df_out = postprocessing_helpers.filter_installations(
-                df, annotations, sorted_buildings, communes
-            )
-        print('Filtering complete. {} installations kept.'.format(len(df_out)))
-        return df_out
+        # polygons of the remaining rows, in Lambert 93, grouped by tile
+        to_l93 = Transformer.from_crs(4326, 2154, always_xy=True)
+        by_tile = {}
+        for iid, tile in zip(df['installation_id'], df['tile_name']):
+            ring = np.asarray(arrays['features'][iid]['geometry']['coordinates'][0], dtype=float)
+            x, y = to_l93.transform(ring[:, 0], ring[:, 1])
+            poly = Polygon(np.column_stack([x, y])) if len(ring) >= 3 else None
+            if poly is not None and not poly.is_valid:
+                poly = shapely.make_valid(poly)
+            by_tile.setdefault(tile, []).append((iid, poly))
+
+        print('Checking {} installations against BD TOPO buildings (WFS, {} tiles)...'.format(
+            len(df), len(by_tile)))
+        with TIMINGS.stage('aggregation/building_check'):
+            flags, stats = buildings.flag_on_building(
+                by_tile, os.path.join(self.temp_dir, 'buildings_wfs'),
+                buffer_m=self.building_buffer, min_overlap=self.building_overlap)
+        df['on_building'] = df['installation_id'].map(flags)
+
+        n_on  = int((df['on_building'] == True).sum())    # noqa: E712 (object column)
+        n_off = int((df['on_building'] == False).sum())   # noqa: E712
+        n_unk = int(df['on_building'].isna().sum())
+        print('Building check: {} on a building, {} off, {} unknown '
+              '({} tiles failed, {} buildings fetched).'.format(
+                  n_on, n_off, n_unk, len(stats['tiles_failed']), stats['buildings_fetched']))
+
+        if self.building_mode == 'drop':
+            # unknown (service down) is kept: better a flagged row than a lost one
+            df = df[df['on_building'] != False]           # noqa: E712
+            print('Off-building installations dropped: {} kept.'.format(len(df)))
+        return df
 
     # ------------------------------------------------------------------
 
-    def export(self, filtered_installations):
-        """
-        Writes:
-          - characteristics_{dpt}.csv       — full per-installation registry
-          - aggregated_characteristics_{dpt}.csv — city-level aggregation
-          - arrays_characteristics_{dpt}.geojson — enriched polygons
-        """
-        # De-duplicate and write registry
-        out = postprocessing_helpers.merge_duplicates(filtered_installations)
-        out.to_csv(
-            os.path.join(self.outputs_dir, 'characteristics_{}.csv'.format(self.dpt)),
-            index=False,
-        )
+    def export(self, df, arrays):
+        df = df.sort_values('installation_id')
+        df.to_csv(os.path.join(self.outputs_dir, 'characteristics_{}.csv'.format(self.dpt)),
+                  index=False)
 
-        # City-level aggregation
-        agg_cap   = out[['kWp', 'city']].groupby('city').sum()
-        count     = out[['city', 'kWp']].groupby('city').count().rename(columns={'kWp': 'count'})
-        means     = out[['surface', 'city', 'lat', 'lon', 'kWp']].groupby('city').mean()
-        means.columns = ['avg_surface', 'lat', 'lon', 'avg_kWp']
-        aggregated = pd.concat([agg_cap, count, means], axis=1)
-        aggregated = aggregated[['count', 'kWp', 'avg_surface', 'avg_kWp', 'lat', 'lon']]
-        aggregated.to_csv(
-            os.path.join(self.outputs_dir, 'aggregated_characteristics_{}.csv'.format(self.dpt))
-        )
-
-        # Enriched GeoJSON
-        characteristics = pd.read_csv(
-            os.path.join(self.outputs_dir, 'characteristics_{}.csv'.format(self.dpt))
-        )
-        arrays = geojson.load(
-            open(os.path.join(self.outputs_dir, 'arrays_{}.geojson'.format(self.dpt)))
-        )
-        postprocessing_helpers.associate_characteristics_to_pv_polygons(
-            characteristics, arrays, self.outputs_dir, self.dpt
-        )
+        features = []
+        for row in df.itertuples(index=False):
+            ring = arrays['features'][row.installation_id]['geometry']['coordinates'][0]
+            features.append(geojson.Feature(
+                geometry=geojson.Polygon([_closed_ring(ring)]),
+                properties={
+                    'installation_id': int(row.installation_id),
+                    'surface'        : float(row.surface),
+                    'tilt'           : float(row.tilt),
+                    'azimuth'        : float(row.azimuth),
+                    'kWp'            : float(row.kWp),
+                    'on_building'    : None if pd.isna(row.on_building) else bool(row.on_building),
+                },
+            ))
+        path = os.path.join(self.outputs_dir, 'arrays_characteristics_{}.geojson'.format(self.dpt))
+        with open(path, 'w') as f:
+            geojson.dump(geojson.FeatureCollection(features), f)
+        print('Exported {} installations.'.format(len(df)))
 
     # ------------------------------------------------------------------
 
     def run(self):
         with TIMINGS.stage('aggregation/initialize'):
-            arrays, communes = self.initialize()
-        characteristics = self.characterize(arrays, communes)
-        filtered        = self.filter_installations(characteristics, communes)
+            arrays = self.initialize()
+        df = self.characterize(arrays)
+        df = self.filter(df, arrays)
         with TIMINGS.stage('aggregation/export'):
-            self.export(filtered)
+            self.export(df, arrays)
