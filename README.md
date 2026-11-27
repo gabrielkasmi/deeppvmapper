@@ -37,9 +37,9 @@ A CUDA GPU is required (8 GB of VRAM or more).
 The image ships the code and all its dependencies.
 
 ```bash
-docker pull ghcr.io/gabrielkasmi/deeppvmapper:2.0.0-rc1
+docker pull ghcr.io/gabrielkasmi/deeppvmapper:latest
 docker run --gpus all -v /path/to/workspace:/workspace \
-    -e DEPTS="003:2025" ghcr.io/gabrielkasmi/deeppvmapper:2.0.0-rc1
+    -e DEPTS="003:2025" ghcr.io/gabrielkasmi/deeppvmapper:latest
 ```
 
 With `DEPTS` set, the container runs the whole chain for each department: download of the tiles, detection, characterization, and deletion of the tiles once the department succeeded. Outputs, per-stage timings and `pipeline_log.txt` are written to `/workspace/output`. Without `DEPTS`, the container stays idle so that you can open a shell. On RunPod, use the image as the pod's container image, mount the volume on `/workspace` and set the variables below in the pod settings.

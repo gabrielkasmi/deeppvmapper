@@ -1,16 +1,38 @@
 name: Docker image
 
-# Builds the pipeline image and pushes it to GHCR
-# (ghcr.io/<owner>/deeppvmapper). Runs on version tags and on demand only --
-# not on every push: the image is ~8 GB (torch + CUDA libraries).
+# Builds the pipeline image and pushes it to GHCR (ghcr.io/<owner>/deeppvmapper).
+#
+#   push to a branch (code changes)  -> :latest, overwritten at each build
+#   version tag v2.0.0                -> :2.0.0, :2.0 and :latest
+#   (pre-release tags v2.0.0-rc1 get their own tag, never latest)
+#
+# After each build the untagged versions left behind (previous :latest) are
+# deleted, so GHCR only keeps the tagged images. Docs-only pushes do not
+# rebuild (the image is ~8 GB: torch + CUDA libraries).
 on:
   push:
+    branches: ['pipeline-refactor', 'main']
     tags: ['v*']
+    paths-ignore:          # not evaluated for tag pushes
+      - '**.md'
+      - 'docs/**'
+      - '_site/**'
+      - 'static/**'
+      - 'assets/**'
+      - 'game/**'
+      - 'supabase/**'
+      - 'training/**'
+      - 'scripts/bluesky-bot/**'
   workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
+
+# a newer push supersedes a build still running on the same ref
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -37,15 +59,12 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/deeppvmapper
-          # v1.1.0 -> 1.1.0, 1.1 and latest; a pre-release (v1.2.0-rc1) gets
-          # its own tag but never latest (flavor latest=auto). Tags must be
-          # full semver (v1.1.0, not v1.1).
           flavor: |
-            latest=auto
+            latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/heads/') || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')) }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -54,5 +73,17 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # single manifest per image (no attestation index), so that deleting
+          # untagged versions below can never break a tagged image
+          provenance: false
+          sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Delete untagged image versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: deeppvmapper
+          package-type: container
+          delete-only-untagged-versions: 'true'
+          min-versions-to-keep: 0
