@@ -32,11 +32,16 @@ ENV NVIDIA_VISIBLE_DEVICES=all \
 # GDAL -- no source build of the `GDAL` pip package. Ubuntu 24.04 ships GDAL
 # 3.8 built against numpy 1.26, which satisfies the numpy<2 pin.
 # wget + 7zip (7z/7zr) are used by download_images.py.
+# openssh-server + tmux: shell access on RunPod (see docker-entrypoint.sh) and
+# runs that survive a disconnect.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-venv python3-pip \
         python3-gdal python3-numpy gdal-bin libopenjp2-7 \
         wget ca-certificates 7zip \
-    && rm -rf /var/lib/apt/lists/*
+        openssh-server tmux nano \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/sshd \
+    && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/; s/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
 
 # venv that still sees the apt-installed osgeo + numpy
 RUN python3 -m venv --system-site-packages /opt/venv
@@ -63,5 +68,7 @@ ENV CODE_DIR=/opt/deeppvmapper \
     OUTPUT_DIR=/workspace/output \
     TEMP_DIR=/root/dpvm-temp \
     LOG_FILE=/workspace/output/pipeline_log.txt
+
+EXPOSE 22
 
 ENTRYPOINT ["/opt/deeppvmapper/docker-entrypoint.sh"]
