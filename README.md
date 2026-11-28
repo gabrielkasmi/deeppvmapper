@@ -88,15 +88,15 @@ python main.py --dpt 3 --max-tiles 10   # first 10 tiles only
 python main.py --dpt 3 --clean          # discard previous progress
 ```
 
-Every run writes per-stage timings to `{outputs_dir}/timings_{dpt}.json`.
+Every run writes per-stage timings to `{outputs_dir}/timings_{dpt}_{year}.json`.
 
 ### Outputs
 
 | file | content |
 |---|---|
-| `arrays_{dpt}.geojson` | every detected polygon (WGS84), before characterization |
-| `characteristics_{dpt}.csv` | one row per installation: `installation_id`, `surface` (m²), `tilt` (°), `azimuth` (°, 0 = north, clockwise), `kWp`, `lat`, `lon`, `tile_name`, `on_building`, `dsm_status`, `lidar_date` |
-| `arrays_characteristics_{dpt}.geojson` | the same installations with their polygons |
+| `arrays_{dpt}_{year}.geojson` | every detected polygon (WGS84), before characterization |
+| `characteristics_{dpt}_{year}.csv` | one row per installation: `installation_id`, `surface` (m²), `tilt` (°), `azimuth` (°, 0 = north, clockwise), `kWp`, `lat`, `lon`, `tile_name`, `on_building`, `dsm_status`, `lidar_date` |
+| `arrays_characteristics_{dpt}_{year}.geojson` | the same installations with their polygons |
 
 One row is one installation: a continuous set of modules on one roof plane. Several installations on the same roof are separate rows, and a polygon covering several roof planes becomes one row per plane. Installations outside the 1.7–36.1 kWp window are dropped. Where the LiDAR gives no estimate, tilt, azimuth, surface and kWp are left empty and `dsm_status` says why; on a flat plane the azimuth is empty. `on_building` tells whether the installation lies on a BD TOPO building. Commune codes and building identifiers (RNB) are not attached here; they come from a spatial join on the polygons.
 

@@ -4,7 +4,7 @@
 Lightweight run profiling.
 
 Every pipeline stage records its wall-clock duration into a process-wide
-TIMINGS object; main.py dumps it to {outputs_dir}/timings_{dpt}.json at the
+TIMINGS object; main.py dumps it to {outputs_dir}/timings_{dpt}_{year}.json at the
 end of the run (also on failure). Combined with `--max-tiles N`, this gives a
 cheap per-stage profile of a department on whatever machine the run lands on
 (the host/GPU/CPU-quota description is stored alongside the numbers so runs

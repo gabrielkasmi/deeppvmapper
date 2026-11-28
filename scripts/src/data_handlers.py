@@ -68,8 +68,8 @@ def convert_polygon_coordinates(merged_coordinates):
     return converted
 
 
-def export_to_geojson(merged_coordinates, dpt, directory):
-    """Exports merged polygon dict as arrays_{dpt}.geojson."""
+def export_to_geojson(merged_coordinates, tag, directory):
+    """Exports merged polygon dict as arrays_{tag}.geojson (tag = '{dpt}_{year}')."""
     converted = convert_polygon_coordinates(merged_coordinates)
     features  = []
     for tile in converted:
@@ -81,5 +81,5 @@ def export_to_geojson(merged_coordinates, dpt, directory):
             features.append(geojson.Feature(geometry=polygon,
                                             properties={'tile': tile}))
     fc = geojson.FeatureCollection(features)
-    with open(os.path.join(directory, 'arrays_{}.geojson'.format(dpt)), 'w') as f:
+    with open(os.path.join(directory, 'arrays_{}.geojson'.format(tag)), 'w') as f:
         geojson.dump(fc, f)

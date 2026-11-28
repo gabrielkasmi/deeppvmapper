@@ -3,12 +3,12 @@
 """
 AGGREGATION
 
-Takes arrays_{dpt}.geojson produced by segmentation, characterizes every
+Takes arrays_{dpt}_{year}.geojson produced by segmentation, characterizes every
 installation with pypvroof, checks the detections against BD TOPO buildings
 (queried from the IGN WFS, no download), and writes the outputs:
 
-  - characteristics_{dpt}.csv            one row per installation
-  - arrays_characteristics_{dpt}.geojson same rows, with their polygons
+  - characteristics_{dpt}_{year}.csv            one row per installation
+  - arrays_characteristics_{dpt}_{year}.geojson same rows, with their polygons
 
 One row = one installation = one continuous set of modules lying on one roof
 plane. Several installations on the same roof are separate rows; with
@@ -83,6 +83,7 @@ class Aggregation:
         self.temp_dir      = configuration.get('temp_dir')
         self.outputs_dir   = configuration.get('outputs_dir')
         self.dpt           = dpt
+        self.output_tag    = configuration.get('output_tag') or dpt   # '{dpt}_{year}'
 
         self.dsm_service   = configuration.get('dsm_service', 'fr-lidar')
         self.dsm_workers   = int(configuration.get('dsm_workers', 8))
@@ -105,9 +106,9 @@ class Aggregation:
     # ------------------------------------------------------------------
 
     def initialize(self):
-        """arrays_{dpt}.geojson as a GeoDataFrame in Lambert 93 (+ tile_name)."""
+        """arrays_{dpt}_{year}.geojson as a GeoDataFrame in Lambert 93 (+ tile_name)."""
         print('Loading data for department {}...'.format(self.dpt))
-        with open(os.path.join(self.outputs_dir, 'arrays_{}.geojson'.format(self.dpt))) as f:
+        with open(os.path.join(self.outputs_dir, 'arrays_{}.geojson'.format(self.output_tag))) as f:
             arrays = geojson.load(f)
         geoms, tiles = [], []
         for feat in arrays['features']:
@@ -218,7 +219,7 @@ class Aggregation:
     def export(self, df):
         df = df.sort_values('installation_id')
         pd.DataFrame(df[COLUMNS]).to_csv(
-            os.path.join(self.outputs_dir, 'characteristics_{}.csv'.format(self.dpt)), index=False)
+            os.path.join(self.outputs_dir, 'characteristics_{}.csv'.format(self.output_tag)), index=False)
 
         def num(v):
             return None if v is None or pd.isna(v) else float(v)
@@ -239,7 +240,7 @@ class Aggregation:
                     'dsm_status'     : row.dsm_status,
                 },
             })
-        path = os.path.join(self.outputs_dir, 'arrays_characteristics_{}.geojson'.format(self.dpt))
+        path = os.path.join(self.outputs_dir, 'arrays_characteristics_{}.geojson'.format(self.output_tag))
         with open(path, 'w') as f:
             geojson.dump(geojson.FeatureCollection(features), f)
         print('Exported {} installations.'.format(len(df)))

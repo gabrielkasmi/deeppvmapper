@@ -5,7 +5,7 @@ SEGMENTATION
 
 Runs the segmentation model on positive classification patches stored in
 temp/segmentation/, converts binary masks to LAMB93 polygon coordinates,
-merges adjacent polygons into pseudo-arrays, and exports arrays_{dpt}.geojson.
+merges adjacent polygons into pseudo-arrays, and exports arrays_{dpt}_{year}.geojson.
 """
 
 import sys
@@ -49,6 +49,7 @@ class Segmentation:
         self.model_name        = configuration.get('seg_model')
         self.amp               = bool(configuration.get('amp', True))
         self.dpt               = dpt
+        self.output_tag        = configuration.get('output_tag') or dpt   # '{dpt}_{year}'
 
     # ------------------------------------------------------------------
 
@@ -150,7 +151,7 @@ class Segmentation:
     # ------------------------------------------------------------------
 
     def generate_pseudo_arrays(self, coordinates):
-        """Merges adjacent detection polygons and exports arrays_{dpt}.geojson."""
+        """Merges adjacent detection polygons and exports arrays_{dpt}_{year}.geojson."""
         print('Merging detection polygons...')
         merged = {}
         jp2_paths = getattr(self, '_jp2_paths', None) or \
@@ -168,7 +169,7 @@ class Segmentation:
             for idx, poly in enumerate(merged_polys):
                 merged[tile][idx] = poly
 
-        data_handlers.export_to_geojson(merged, self.dpt, self.outputs_dir)
+        data_handlers.export_to_geojson(merged, self.output_tag, self.outputs_dir)
 
     # ------------------------------------------------------------------
 

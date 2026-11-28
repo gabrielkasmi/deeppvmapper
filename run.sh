@@ -10,11 +10,11 @@ set -uo pipefail
 #   DEPTS="017:2024 02A:2024"   departments to process (dept:year, space or
 #                               comma separated; zero-padded 3 chars, 02A/02B)
 #   MAX_TILES=10                profiling run: only the first N tiles of each
-#                               department (timings in OUTPUT_DIR/timings_*.json)
+#                               department (timings in OUTPUT_DIR/timings_{dpt}_{year}.json)
 #   KEEP_DATA=1                 never delete the downloaded BD ORTHO
 #                               (default: 1 when MAX_TILES is set, so repeated
 #                               profiling runs reuse the same download)
-#   TEMP_DIR=/root/dpvm-temp    one sub-folder per department (TEMP_DIR/D017):
+#   TEMP_DIR=/root/dpvm-temp    one sub-folder per department and year (TEMP_DIR/D017_2024):
 #                               a failed department keeps its own state for
 #                               resuming without polluting the next one
 #
@@ -141,7 +141,7 @@ update_config() {
         set_config_key model_dir "$MODEL_DIR"
         sed -i.bak "s|^local_model[[:space:]]*:.*$|local_model  : True|" "$CONFIG_FILE" && rm -f "${CONFIG_FILE}.bak"
     fi
-    [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}"
+    [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}_${year}"
     [ -n "$OUTPUT_DIR" ]   && set_config_key outputs_dir        "$OUTPUT_DIR"
     if [ "$USE_TILES" -eq 1 ]; then
         update_tiles_list "$dept"
@@ -243,7 +243,7 @@ for i in "${!DEPTS_YEARS[@]}"; do
         # passed as a plain string -- main.py normalizes zero-padding itself and
         # handles Corsica ("02A"/"02B") directly; no more base-10 bash arithmetic
         # (which broke on values like "02A": "value too great for base")
-        if python main.py --dpt "$DEPT" --config "$CONFIG_FILE" ${MAX_TILES:+--max-tiles "$MAX_TILES"}; then
+        if python main.py --dpt "$DEPT" --year "$YEAR" --config "$CONFIG_FILE" ${MAX_TILES:+--max-tiles "$MAX_TILES"}; then
             echo "[DONE] D${DEPT} finished."
             echo "OK   D${DEPT}_${YEAR} - $(date)" >> $LOG_FILE
             if [ "$KEEP_DATA" = "1" ]; then

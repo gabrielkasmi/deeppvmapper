@@ -23,6 +23,7 @@ Force full rerun : pass --clean to wipe temp/ before starting.
 
 import sys
 import os
+import re
 import shutil
 sys.path.append('scripts/pipeline_components/')
 sys.path.append('scripts/src/')
@@ -62,6 +63,19 @@ def normalize_dpt(raw) -> str:
     return dpt.lstrip('0') or '0'
 
 
+def output_tag(dpt, year, source_images_dir):
+    """
+    Suffix of the output files: '{dpt}_{year}' (e.g. 'characteristics_26_2026.csv'),
+    so that two vintages of a department do not overwrite each other. The
+    year comes from --year, else from the image folder name (D026_2026, as
+    laid out by run.sh); without either, the historical '{dpt}' alone.
+    """
+    if not year and source_images_dir:
+        m = re.search(r'_(\d{4})$', os.path.basename(os.path.normpath(str(source_images_dir))))
+        year = m.group(1) if m else None
+    return '{}_{}'.format(dpt, year) if year else dpt
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -72,6 +86,9 @@ def main():
     parser = argparse.ArgumentParser(description='Large-scale PV detection pipeline')
     parser.add_argument('--dpt',   required=True, type=str,
                         help="Department to process: number (e.g. 6, 06, 75) or Corsica code (2A, 2B)")
+    parser.add_argument('--year', default=None, type=str,
+                        help='Vintage of the images (e.g. 2026), appended to the output '
+                             'file names. Default: read from source_images_dir (D026_2026).')
     parser.add_argument('--count', default=None, type=int,
                         help='Tiles per classification batch (default: all tiles '
                              'of the department in one batch; progress is saved '
@@ -83,7 +100,7 @@ def main():
     parser.add_argument('--max-tiles', default=None, type=int,
                         help='Only process the first N tiles of the department '
                              '(profiling run, e.g. --max-tiles 10). Per-stage '
-                             'timings are written to {outputs_dir}/timings_{dpt}.json '
+                             'timings are written to {outputs_dir}/timings_{dpt}_{year}.json '
                              'on every run. Use with --clean: the subset is '
                              'persisted in temp/ for resuming.')
     args = parser.parse_args()
@@ -100,6 +117,9 @@ def main():
 
     temp_dir    = configuration.get('temp_dir', 'temp')
     outputs_dir = configuration.get('outputs_dir', 'data')
+    tag = output_tag(dpt, args.year, configuration.get('source_images_dir'))
+    configuration['output_tag'] = tag   # read by segmentation / aggregation
+    print('Outputs: {}/*_{}.*'.format(outputs_dir, tag))
 
     # ── Setup ─────────────────────────────────────────────────────────────────
     if args.clean and os.path.isdir(temp_dir):
@@ -116,6 +136,7 @@ def main():
     # ── Run ───────────────────────────────────────────────────────────────────
     run_meta = {
         'dpt'           : dpt,
+        'output_tag'    : tag,
         'max_tiles'     : args.max_tiles,
         'count'         : args.count,
         'config'        : {k: configuration.get(k) for k in (
@@ -175,7 +196,7 @@ def main():
     finally:
         # Written on success AND failure: a crashed run still tells where the
         # time went up to the crash.
-        TIMINGS.dump(os.path.join(outputs_dir, 'timings_{}.json'.format(dpt)), **run_meta)
+        TIMINGS.dump(os.path.join(outputs_dir, 'timings_{}.json'.format(tag)), **run_meta)
 
 
 if __name__ == '__main__':
