@@ -30,7 +30,14 @@ For one department, `main.py` runs three steps:
 
 The only data to download are the BD ORTHO tiles, which `run.sh` does for you. Everything else is fetched online at run time: model weights from [Hugging Face](https://huggingface.co/gabrielkasmi/bdappv-models) (pinned revision), the LiDAR surface model and BD TOPO buildings from the IGN Géoplateforme. A run can be interrupted and resumed: rerun the same command.
 
-A CUDA GPU is required (8 GB of VRAM or more).
+An NVIDIA GPU with **24 GB of VRAM** is recommended (tested on an RTX PRO 4000 Blackwell, 24 GB; any CUDA GPU from Turing onwards works with the image). The peak is about 23 GB, reached while the next tile is decoded during the classification of the current one:
+
+| | VRAM |
+|---|---|
+| JP2 decoding of one 25,000 × 25,000 tile (nvJPEG2000 working buffers + decoded image) | ~14 GB |
+| Classification model and inference (`cls_batch_size: 512`, fp16) | ~8 GB |
+
+With less memory, set `decoder: cpu` (OpenJPEG on the CPU, ~6 min of CPU per tile instead of ~2–4 s) and/or lower `cls_batch_size`.
 
 ### Run with Docker (recommended)
 
@@ -49,7 +56,7 @@ With `DEPTS` set, the container runs the whole chain for each department: downlo
 | `DEPTS` | `dept:year` pairs, space or comma separated; 3-character codes (`003`, `069`, `02A`/`02B` for Corsica) |
 | `MAX_TILES` | process only the first N tiles of each department (test or profiling run); downloads are then kept |
 | `KEEP_DATA=1` | never delete the downloaded tiles |
-| `TEMP_DIR` | working directory (default `/root/dpvm-temp`, on the container disk: it holds ~2 GB per decoded tile) |
+| `TEMP_DIR` | working directory (default `/root/dpvm-temp`, on the container disk; with `decoder: cpu` it also holds ~2 GB per tile being decoded) |
 | `OUTPUT_DIR` | outputs directory (default `/workspace/output`) |
 
 The run settings are those of the repository's [`config.yml`](config.yml), which `run.sh` updates for each department (paths only).
