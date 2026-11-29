@@ -49,12 +49,13 @@ docker run --gpus all -v /path/to/workspace:/workspace \
     -e DEPTS="003:2025" ghcr.io/gabrielkasmi/deeppvmapper:latest
 ```
 
-With `DEPTS` set, the container runs the whole chain for each department: download of the tiles, detection, characterization, and deletion of the tiles once the department succeeded. Outputs, per-stage timings and `pipeline_log.txt` are written to `/workspace/output`. Without `DEPTS`, the container stays idle so that you can open a shell. On RunPod, use the image as the pod's container image, mount the volume on `/workspace` and set the variables below in the pod settings.
+With `DEPTS` set, the container runs the whole chain for each department: download of the tiles, detection, characterization, and deletion of the tiles once the department succeeded. Outputs and `pipeline_log.txt` are written to `/workspace/output`. Without `DEPTS`, the container stays idle so that you can open a shell. On RunPod, use the image as the pod's container image, mount the volume on `/workspace` and set the variables below in the pod settings.
 
 | variable | meaning |
 |---|---|
 | `DEPTS` | `dept:year` pairs, space or comma separated; 3-character codes (`003`, `069`, `02A`/`02B` for Corsica) |
 | `MAX_TILES` | process only the first N tiles of each department (test or profiling run); downloads are then kept |
+| `PROFILE=1` | also write the per-stage timings (`timings_{dpt}_{year}.json`); on by default with `MAX_TILES` |
 | `KEEP_DATA=1` | never delete the downloaded tiles |
 | `TEMP_DIR` | working directory (default `/root/dpvm-temp`, on the container disk; with `decoder: cpu` it also holds ~2 GB per tile being decoded) |
 | `OUTPUT_DIR` | outputs directory (default `/workspace/output`) |
@@ -86,9 +87,10 @@ or, with tiles already on disk, set `source_images_dir` in `config.yml` (folder 
 python main.py --dpt 3                  # whole department, resumes if interrupted
 python main.py --dpt 3 --max-tiles 10   # first 10 tiles only
 python main.py --dpt 3 --clean          # discard previous progress
+python main.py --dpt 3 --profile        # also write the per-stage timings
 ```
 
-Every run writes per-stage timings to `{outputs_dir}/timings_{dpt}_{year}.json`.
+With `--profile`, the per-stage timings are written to `{outputs_dir}/timings_{dpt}_{year}.json`, also when the run fails.
 
 ### Outputs
 

@@ -99,10 +99,12 @@ def main():
                         help='Path to config file (default: config.yml)')
     parser.add_argument('--max-tiles', default=None, type=int,
                         help='Only process the first N tiles of the department '
-                             '(profiling run, e.g. --max-tiles 10). Per-stage '
-                             'timings are written to {outputs_dir}/timings_{dpt}_{year}.json '
-                             'on every run. Use with --clean: the subset is '
-                             'persisted in temp/ for resuming.')
+                             '(test or profiling run, e.g. --max-tiles 10). Use '
+                             'with --clean: the subset is persisted in temp/ for '
+                             'resuming.')
+    parser.add_argument('--profile', action='store_true',
+                        help='Write the per-stage timings to '
+                             '{outputs_dir}/timings_{dpt}_{year}.json (also on failure)')
     args = parser.parse_args()
 
     dpt = normalize_dpt(args.dpt)
@@ -194,9 +196,10 @@ def main():
         raise
 
     finally:
-        # Written on success AND failure: a crashed run still tells where the
-        # time went up to the crash.
-        TIMINGS.dump(os.path.join(outputs_dir, 'timings_{}.json'.format(tag)), **run_meta)
+        # Only with --profile; then written on success AND failure, so a crashed
+        # run still tells where the time went up to the crash.
+        if args.profile:
+            TIMINGS.dump(os.path.join(outputs_dir, 'timings_{}.json'.format(tag)), **run_meta)
 
 
 if __name__ == '__main__':
