@@ -92,8 +92,8 @@ building_min_overlap : 0.5
 
 # Characterization: tilt and azimuth measured on the IGN LiDAR HD surface model
 #   (pypvroof Theil-Sen, queried online, no download). Azimuth in degrees,
-#   0 = north, clockwise. No LUT: where the LiDAR gives no estimate, the
-#   characteristics are left empty (reason in dsm_status).
+#   0 = north, clockwise. Where the LiDAR gives no estimate, the reason is in
+#   dsm_status and the characteristics are empty unless a fallback is set.
 # dsm_service  : pypvroof DSM service ('fr-lidar' = IGN LiDAR HD MNS)
 # dsm_workers  : concurrent LiDAR queries (mind the Geoplateforme rate limits)
 # enable_split : split a polygon that covers several roof planes; each plane
@@ -104,3 +104,19 @@ dsm_workers  : 8
 enable_split : True
 ic_method    : 'clustered'
 ic_clusters  : 4
+
+# Fallbacks for the installations without a LiDAR estimate (scripts/src/fallback.py).
+#   tilt_method / azimuth_method in the outputs: 'lidar' or the fallback used.
+# tilt_fallback       : 'none' (empty tilt, surface, kWp; the kWp window does
+#                       not judge these rows) | 'dpt_size_median' (median LiDAR
+#                       tilt of the department in the same class of projected
+#                       area, else the department median; the kWp window then
+#                       applies to every row)
+# fallback_min_group  : min LiDAR tilts in a class to use its median
+# azimuth_fallback    : 'none' | 'bbox' (normal to the long side of the rotated
+#                       bounding box, south-facing side)
+# bbox_min_elongation : bbox azimuth only when long / short side >= this
+tilt_fallback       : 'none'
+fallback_min_group  : 30
+azimuth_fallback    : 'none'
+bbox_min_elongation : 1.3

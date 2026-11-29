@@ -18,11 +18,15 @@ building (rnb_id) and the commune are attached downstream.
 
 Characterization: tilt and azimuth are measured on the IGN LiDAR HD surface
 model (pypvroof Theil-Sen, queried online, nothing to download); surface =
-projected area / cos(tilt), kWp from pypvroof's surface regression. No LUT.
+projected area / cos(tilt), kWp from pypvroof's surface regression.
 Where the LiDAR gives no estimate (no coverage, service error, too few
-points...), tilt / azimuth / surface / kWp are left empty with the reason
-in dsm_status; on a flat plane the azimuth is empty (undefined). Such rows
-are kept for a later post-processing step.
+points...), the reason is in dsm_status and, by default, tilt / azimuth /
+surface / kWp are left empty; on a flat plane the azimuth is empty
+(undefined). Optional fallbacks (see fallback.py) fill them instead:
+tilt_fallback 'dpt_size_median' (median LiDAR tilt of the run in the same
+class of projected area) and azimuth_fallback 'bbox' (normal to the long side
+of the polygon's rotated bounding box). tilt_method / azimuth_method tell
+'lidar' measurements from estimates.
 """
 
 import sys
@@ -38,6 +42,7 @@ import shapely
 from shapely.geometry import mapping, shape
 
 import buildings
+import fallback
 from timing import TIMINGS
 
 from pypvroof import MetadataExtraction
@@ -45,7 +50,8 @@ from pypvroof.bulk import characterize_roofs
 
 
 COLUMNS = ['installation_id', 'surface', 'tilt', 'azimuth', 'kWp', 'lat', 'lon',
-           'tile_name', 'on_building', 'dsm_status', 'lidar_date']
+           'tile_name', 'on_building', 'dsm_status', 'lidar_date',
+           'tilt_method', 'azimuth_method']
 
 # Theil-Sen statuses that come with a tilt (azimuth undefined when flat)
 ESTIMATED = ('ok', 'flat')
@@ -90,6 +96,15 @@ class Aggregation:
         self.enable_split  = bool(configuration.get('enable_split', True))
         self.method_ic     = configuration.get('ic_method',      'clustered')
         self.ic_clusters   = configuration.get('ic_clusters',    4)
+
+        self.tilt_fallback    = configuration.get('tilt_fallback') or 'none'
+        self.azimuth_fallback = configuration.get('azimuth_fallback') or 'none'
+        if self.tilt_fallback not in ('none', 'dpt_size_median'):
+            raise ValueError("tilt_fallback must be 'none' or 'dpt_size_median', got {!r}".format(self.tilt_fallback))
+        if self.azimuth_fallback not in ('none', 'bbox'):
+            raise ValueError("azimuth_fallback must be 'none' or 'bbox', got {!r}".format(self.azimuth_fallback))
+        self.fallback_min_group  = int(configuration.get('fallback_min_group', 30))
+        self.bbox_min_elongation = float(configuration.get('bbox_min_elongation', 1.3))
 
         self.kwp_min = float(configuration.get('kwp_min', 1.7))
         self.kwp_max = float(configuration.get('kwp_max', 36.1))
@@ -139,9 +154,27 @@ class Aggregation:
         ts = ts[ts.geometry.notna()].reset_index(drop=True)
 
         estimated = ts['status'].isin(ESTIMATED) & np.isfinite(ts['tilt'].astype(float))
-        tilt    = ts['tilt'].astype(float).where(estimated)
-        azimuth = ts['azimuth'].astype(float).where(ts['status'] == 'ok')
-        surface = (ts.geometry.area / np.cos(np.radians(tilt))).where(estimated)
+        area    = ts.geometry.area.values                      # projected, m2
+        tilt    = ts['tilt'].astype(float).where(estimated).values
+        azimuth = ts['azimuth'].astype(float).where(ts['status'] == 'ok').values
+        tilt_method    = np.where(estimated, fallback.LIDAR, None).astype(object)
+        azimuth_method = np.where(np.isfinite(azimuth), fallback.LIDAR, None).astype(object)
+
+        # Optional fallbacks for the installations without a LiDAR estimate
+        if self.tilt_fallback == 'dpt_size_median':
+            tilt, tilt_method = fallback.fill_tilt(area, tilt, self.fallback_min_group)
+        if self.azimuth_fallback == 'bbox':
+            # flat planes keep an empty azimuth: undefined, not missing
+            azimuth, azimuth_method = fallback.fill_azimuth(
+                ts.geometry.values, azimuth, ~estimated.values, self.bbox_min_elongation)
+        n_fill = int(np.isin(tilt_method, [fallback.DPT_SIZE_MEDIAN, fallback.DPT_MEDIAN]).sum())
+        if self.tilt_fallback != 'none' or self.azimuth_fallback != 'none':
+            print('Fallbacks: {} tilts ({}), {} azimuths ({}).'.format(
+                n_fill, self.tilt_fallback, int((azimuth_method == fallback.BBOX).sum()),
+                self.azimuth_fallback))
+
+        tilt    = pd.Series(tilt, index=ts.index)
+        surface = area / np.cos(np.radians(tilt))              # NaN where no tilt
 
         # kWp from the surface with pypvroof's regression (fitted once on the
         # BDAPPV metadata; no tilt method involved since the tilt is given)
@@ -155,11 +188,13 @@ class Aggregation:
         out = gpd.GeoDataFrame({
             'tile_name' : ts['tile_name'].values,
             'tilt'      : tilt.values,
-            'azimuth'   : azimuth.values,
+            'azimuth'   : azimuth,
             'surface'   : surface.values,
             'kWp'       : kwp,
             'dsm_status': ts['status'].values,
             'lidar_date': ts[date_col].values if date_col in ts.columns else None,
+            'tilt_method'   : tilt_method,
+            'azimuth_method': azimuth_method,
         }, geometry=ts.geometry.values, crs=2154)
 
         c = out.to_crs(4326).geometry.centroid
@@ -175,8 +210,9 @@ class Aggregation:
     def filter(self, df):
         """
         kWp window, then the BD TOPO building check. Rows without a kWp
-        (no LiDAR estimate) are not judged by the window: kept for the
-        post-processing.
+        (no LiDAR estimate and no tilt fallback) are not judged by the
+        window: kept for the post-processing. With tilt_fallback, every row
+        has a kWp and the window applies to all of them.
         """
         n0 = len(df)
         known = df['kWp'].notna()
@@ -238,6 +274,8 @@ class Aggregation:
                     'kWp'            : num(row.kWp),
                     'on_building'    : None if pd.isna(row.on_building) else bool(row.on_building),
                     'dsm_status'     : row.dsm_status,
+                    'tilt_method'    : row.tilt_method,
+                    'azimuth_method' : row.azimuth_method,
                 },
             })
         path = os.path.join(self.outputs_dir, 'arrays_characteristics_{}.geojson'.format(self.output_tag))
