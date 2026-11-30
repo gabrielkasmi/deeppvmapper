@@ -27,7 +27,7 @@ For one department, `main.py` runs three steps:
 | **Classification** | IGN BD ORTHO tiles (20 cm) are decoded on the GPU (nvJPEG2000, a few seconds per tile; OpenJPEG on CPU as fallback), cut into 299×299 patches, and an InceptionV3 classifier flags the patches that contain panels. |
 | **Segmentation** | A DeepLabV3 model segments the positive patches; masks become polygons, and adjacent polygons are merged into arrays, within a tile and across tile borders. |
 | **Characterization** | [pypvroof](https://pypi.org/project/pypvroof/) measures tilt and azimuth on the IGN LiDAR HD surface model (Theil-Sen) and splits polygons covering several roof planes: two opposite or two flat planes stay split, the other split polygons are merged back (and flagged for review when the split is ambiguous). Polygons without a LiDAR estimate are measured on the IGN MNS Correl (computed from the BD ORTHO images); the rest is imputed (department median tilt by size class, bounding-box azimuth). Surface and kWp follow. |
-| **Post-processing** | Installations below 1 kWp are dropped, as are those in a ground-mounted or floating PV plant (BD TOPO) and the polygons split into the maximum number of planes (mostly ground-mounted plants) unless they lie in a BD TOPO rooftop plant. An installation is kept when it lies on a BD TOPO building or on an OpenStreetMap car park (solar carports). |
+| **Post-processing** | Installations below 1 kWp are dropped, as are those in a ground-mounted or floating PV plant (BD TOPO) and the polygons split into the maximum number of planes (mostly ground-mounted plants) unless they lie on a BD TOPO building, on an OSM car park or in a BD TOPO rooftop plant. An installation is kept when it lies on a BD TOPO building or on an OpenStreetMap car park (solar carports). |
 
 The pipeline input is the BD ORTHO tiles, which `run.sh` downloads for you, together with the OpenStreetMap extract of the region (car parks, [Geofabrik](https://download.geofabrik.de/europe/france.html)). Everything else is fetched online at run time: model weights from [Hugging Face](https://huggingface.co/gabrielkasmi/bdappv-models) (pinned revision), the LiDAR HD and MNS Correl surface models and BD TOPO from the IGN Géoplateforme. A run can be interrupted and resumed: rerun the same command.
 
@@ -111,7 +111,7 @@ One row is one installation: a continuous set of modules on one roof plane. Seve
 | `tilt_method`, `azimuth_method` | where the value comes from: `lidar`, `correl`, `dpt_size_median` / `dpt_median` (tilt), `bbox` (azimuth) |
 | `dsm_status`, `correl_status`, `lidar_date` | LiDAR status (why there is no LiDAR value), status of the Correl pass, date of the LiDAR acquisition |
 | `on_building`, `on_parking`, `in_solar_farm` | on a BD TOPO building, on an OSM car park, in a BD TOPO ground-mounted / floating PV plant |
-| `split_category`, `review` | how a split polygon was handled (`opposite`, `flat`: kept split; `same`, `other`, `multi`, `max`: merged back), and whether the row should be reviewed first |
+| `review` | True for the rows to review first (ambiguous roof-plane splits, merged back) |
 
 Commune codes and building identifiers (RNB) are not attached here; they come from a spatial join on the polygons.
 

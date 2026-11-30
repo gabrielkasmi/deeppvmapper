@@ -111,8 +111,10 @@ ic_clusters          : 4
 #   tilt / azimuth of its largest measured plane; its surface sums the planes.
 #   False = every plane stays its own row.
 # max_split_filter : polygons at the plane cap are mostly ground-mounted
-#   plants. 'drop' = removed unless in a BD TOPO rooftop PV plant (WFS)
-#   | 'flag' = kept (review = True)
+#   plants. 'drop' = kept only on a BD TOPO building, on an OSM car park or
+#   in a BD TOPO rooftop PV plant, even with building_filter flag / off (a few
+#   rooftop plants are lost, which minimizes the error overall) | 'flag' = no
+#   extra check (review = True, usual building / car park check)
 split_rules        : True
 split_opposite_deg : 150
 split_same_deg     : 30

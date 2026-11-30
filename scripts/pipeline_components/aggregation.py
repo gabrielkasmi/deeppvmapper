@@ -43,17 +43,19 @@ Correl pass, empty when not queried), lidar_date.
 Split polygons (split_rules, scripts/src/splits.py): two opposite or two flat
 planes stay split; two planes of the same orientation are merged back; other
 pairs, 3+ planes and polygons at the plane cap (split_max_planes) are merged
-back and flagged review=True. split_category records the category.
+back and flagged review=True. The category (working column split_category)
+is not exported: n_parts > 1 marks a kept split, review the rows to check.
 
 Post-processing, on each output row (plane):
   1. kWp window: rows with kWp <= kwp_min (or >= kwp_max when set) are dropped.
   2. Solar farms: rows on a BD TOPO ground-mounted / agrivoltaic or floating
      PV plant are dropped (in_solar_farm). Rooftop plants are kept.
-     Polygons at the plane cap (split_category 'max', mostly ground plants)
-     are dropped unless in a BD TOPO rooftop plant (max_split_filter).
   3. Buildings: a row is kept when it lies on a BD TOPO building
      (on_building) or on an OSM car park (on_parking, solar carports, which
      BD TOPO does not map as buildings). Unknown (service down) is kept.
+     Polygons at the plane cap (split_category 'max', mostly ground plants)
+     are kept only on a BD TOPO building, on an OSM car park or in a BD TOPO
+     rooftop PV plant (max_split_filter), even with building_filter flag/off.
 BD TOPO is queried on the WFS per tile (cached in temp_dir); the OSM car parks
 come from the Geofabrik regional extract (downloaded into temp_dir).
 Sources: IGN (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO), (c) OpenStreetMap
@@ -85,7 +87,9 @@ from pypvroof.bulk import characterize_roofs
 COLUMNS = ['installation_id', 'polygon_id', 'part', 'n_parts',
            'surface', 'tilt', 'azimuth', 'kWp', 'lat', 'lon', 'tile_name',
            'tilt_method', 'azimuth_method', 'dsm_status', 'correl_status', 'lidar_date',
-           'on_building', 'on_parking', 'in_solar_farm', 'split_category', 'review']
+           'on_building', 'on_parking', 'in_solar_farm', 'review']
+# working columns (e.g. split_category, used by the post-processing) are
+# left out of the outputs: export writes COLUMNS only
 
 # Theil-Sen statuses that come with a tilt (azimuth undefined when flat)
 ESTIMATED = ('ok', 'flat')
@@ -405,12 +409,9 @@ class Aggregation:
                 df = df[df['in_solar_farm'] != True]           # noqa: E712
                 print('Solar farm installations dropped: {} kept.'.format(len(df)))
 
-        if self.split_rules and self.max_split_mode == 'drop' and not df.empty:
-            df = self._drop_max_splits(df)
-
         if self.building_mode == 'off' or df.empty:
             print('Building check disabled.')
-            return df
+            return self._drop_max_splits(df)
 
         print('Checking {} installations against BD TOPO buildings (WFS)...'.format(len(df)))
         with TIMINGS.stage('aggregation/building_check'):
@@ -430,9 +431,11 @@ class Aggregation:
                                       int(((df['on_parking'] == True) &              # noqa: E712
                                            (df['on_building'] == False)).sum())))     # noqa: E712
 
+        df = self._drop_max_splits(df)
         if self.building_mode == 'drop':
             # kept: on a building, or on a car park (carports), or unknown
             off = (df['on_building'] == False) & (df['on_parking'] != True)   # noqa: E712
+            off &= ~df['installation_id'].isin(self._rooftop_ids)   # in a BD TOPO rooftop plant
             if self.parking_check:
                 off &= df['on_parking'].notna()     # car parks unknown -> kept
             df = df[~off]
@@ -442,9 +445,14 @@ class Aggregation:
     def _drop_max_splits(self, df):
         """
         Polygons split into the maximum number of planes are mostly
-        ground-mounted plants: dropped unless they lie in a BD TOPO rooftop
-        PV plant (or the check failed: kept, still flagged for review).
+        ground-mounted plants: kept only when on a BD TOPO building, on an
+        OSM car park (carports) or in a BD TOPO rooftop PV plant, whatever
+        building_filter says. A few rooftop plants are lost; that minimizes
+        the error overall. Kept when the rooftop-plant check failed.
         """
+        self._rooftop_ids = set()
+        if not self.split_rules or self.max_split_mode != 'drop' or df.empty:
+            return df
         is_max = (df['split_category'] == 'max').values
         if not is_max.any():
             return df
@@ -453,13 +461,16 @@ class Aggregation:
                 self._by_tile(df[is_max]), os.path.join(self.temp_dir, 'rooftop_plants_wfs'),
                 min_overlap=self.building_overlap)
         in_plant = df['installation_id'].map(flags)
-        drop = is_max & (in_plant == False).values            # noqa: E712 (object column)
-        print('Polygons split into {} planes: {}, {} in a BD TOPO rooftop plant (kept), '
-              '{} dropped ({} tiles failed).'.format(
+        on_site = ((df['on_building'] == True) | (df['on_parking'] == True)).values  # noqa: E712
+        drop = is_max & ~on_site & (in_plant == False).values      # noqa: E712
+        print('Polygons split into {} planes: {}, {} on a building or car park, {} in a BD TOPO rooftop '
+              'plant, {} dropped ({} tiles failed).'.format(
                   self.split_params['max_planes'], int(is_max.sum()),
-                  int((in_plant == True).sum()), int(drop.sum()),    # noqa: E712
-                  len(stats['tiles_failed'])))
-        return df[~drop]
+                  int((is_max & on_site).sum()), int((in_plant == True).sum()),  # noqa: E712
+                  int(drop.sum()), len(stats['tiles_failed'])))
+        df = df[~drop].copy()
+        self._rooftop_ids = set(df.loc[(in_plant[~drop] == True).values, 'installation_id'])  # noqa: E712
+        return df
 
     def _on_parking(self, df):
         """on_parking per row (True / False; None when the OSM extract is unavailable)."""

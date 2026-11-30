@@ -194,16 +194,20 @@ def test_split_with_an_unmeasured_plane_merged_and_flagged(characterized):
     assert one(out, 0).review == False and pd.isna(one(out, 0).split_category)  # noqa: E712
 
 
-def test_max_split_dropped_unless_rooftop_plant(characterized, checks, monkeypatch):
+def test_max_split_kept_on_building_car_park_or_rooftop_plant(characterized, checks, monkeypatch):
     agg, out, _ = characterized
-    out.loc[out.polygon_id.isin([1, 2]), 'split_category'] = 'max'
-    rooftop = {int(out.loc[out.polygon_id == 2, 'installation_id'].iloc[0])}
+    out.loc[out.polygon_id.isin([1, 2, 3, 4]), 'split_category'] = 'max'
+    iid = {p: int(out.loc[out.polygon_id == p, 'installation_id'].iloc[0]) for p in (1, 2, 3, 4)}
+    checks['off_building'] |= {iid[1], iid[2], iid[4]}      # 3 stays on a building
+    checks['parking'] |= {iid[4]}                           # carport
+    rooftop = {iid[2]}
     monkeypatch.setattr(aggregation.buildings, 'flag_in_rooftop_plant',
                         lambda by_tile, cache_dir, **kw: (
                             {k: k in rooftop for e in by_tile.values() for k, _ in e},
                             {'tiles_failed': []}))
-    kept = agg.postprocess(out)
-    assert 1 not in kept.polygon_id.values and 2 in kept.polygon_id.values
+    kept = set(agg.postprocess(out).polygon_id)
+    assert 1 not in kept                                    # off building / car park, no rooftop plant
+    assert {2, 3, 4} <= kept                                # rooftop plant / building / car park
 
 
 # ------------------------------------------------------------ post-processing

@@ -21,8 +21,8 @@ All notable changes to this project will be documented in this file.
   opposite or two flat planes stay split; two planes of the same orientation
   are merged back; other pairs, 3+ planes and polygons at the plane cap are
   merged back and flagged `review`. Polygons at the plane cap (mostly
-  ground-mounted plants) are dropped unless in a BD TOPO rooftop PV plant
-  (`max_split_filter`). New columns `split_category`, `review`.
+  ground-mounted plants) are kept only on a BD TOPO building, on an OSM car
+  park or in a BD TOPO rooftop PV plant (`max_split_filter`). New column `review`.
 - Tests (`tests/`, no network or GPU).
 
 ### Changed
