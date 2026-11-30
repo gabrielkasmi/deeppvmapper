@@ -138,7 +138,11 @@ def overlap_share(polygons, buildings, buffer_m):
             continue
         idx = tree.query(poly, predicate='intersects')
         if len(idx):
-            covered = shapely.union_all(grown[idx]).intersection(poly).area
+            try:
+                covered = shapely.union_all(grown[idx]).intersection(poly).area
+            except shapely.errors.GEOSException:      # invalid input: repair and retry
+                covered = shapely.make_valid(shapely.union_all(shapely.make_valid(grown[idx]))) \
+                    .intersection(shapely.make_valid(poly)).area
             shares[i] = covered / poly.area
     return shares
 
