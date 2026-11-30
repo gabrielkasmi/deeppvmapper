@@ -50,7 +50,7 @@ docker run --gpus all -v /path/to/workspace:/workspace \
     -e DEPTS="003:2025" ghcr.io/gabrielkasmi/deeppvmapper:latest
 ```
 
-With `DEPTS` set, the container runs the whole chain for each department: download of the tiles, detection, characterization, and deletion of the tiles once the department succeeded. Outputs and `pipeline_log.txt` are written to `/workspace/output`. Without `DEPTS`, the container stays idle so that you can open a shell. On RunPod, use the image as the pod's container image, mount the volume on `/workspace` and set the variables below in the pod settings.
+With `DEPTS` set, the container runs the whole chain for each department: download of the tiles, detection, characterization, and deletion of the tiles once the department succeeded. Outputs and `pipeline_log.txt` are written to `/workspace/output`. Without `DEPTS`, the container stays idle so that you can open a shell. On RunPod, use the image as the pod's container image, mount the volume on `/workspace` and set the variables below in the pod settings. For SSH, expose TCP port 22 and set `PUBLIC_KEY` (your public key) in the template: sshd is started only when it is set. A step-3-only run outside the image (generic pod) is described in the documentation (*Running*, "Without the image").
 
 | variable | meaning |
 |---|---|
