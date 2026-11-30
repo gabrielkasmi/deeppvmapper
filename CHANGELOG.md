@@ -30,8 +30,8 @@ All notable changes to this project will be documented in this file.
 - Tests (`tests/`, no network or GPU).
 
 ### Changed
-- kWp = 0.132 x surface: linear regression through the origin on BDAPPV
-  (`kwp_per_m2`), instead of pypvroof's `clustered` regression (still in
+- kWp = 0.1319 x surface (`capacity_method: linear`, `kwp_per_m2` in
+  config.yml: slope through the origin of kWp on surface over BDAPPV), instead of pypvroof's `clustered` regression (still in
   pypvroof, no longer used by DPVM). `ic_method` / `ic_clusters` removed.
 - kWp window `]1.0, +inf[` (was `]1.7, 36.1[`), applied to each roof plane.
 - `building_filter: drop` by default: an installation is kept when it lies on

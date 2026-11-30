@@ -92,17 +92,18 @@ seg_model      : 'model_bdappv_seg'
 # enable_split         : split a polygon that covers several roof planes (LiDAR
 #                        only); each plane becomes its own installation
 # fallback_min_area    : min projected area (m2) to query the Correl
-# kwp_per_m2           : kWp per m2 of panel surface (kWp = kwp_per_m2 x surface).
-#                        null = linear regression through the origin fitted at
-#                        start-up on the BDAPPV metadata bundled with pypvroof
-#                        (0.1319); a number overrides it
+# capacity_method      : 'linear': kWp = kwp_per_m2 x surface (panel surface)
+# kwp_per_m2           : kWp per m2 of panel surface: least-squares slope
+#                        through the origin of kWp on surface over the 17,365
+#                        BDAPPV installations bundled with pypvroof
 dsm_service          : 'fr-lidar'
 dsm_fallback_service : 'fr-correl'
 dsm_workers          : 8
 dsm_retries          : 1
 enable_split         : True
 fallback_min_area    : 4.0
-kwp_per_m2           : null
+capacity_method      : 'linear'
+kwp_per_m2           : 0.1319
 
 # split_rules : what to do with the polygons the LiDAR split into planes
 #   (scripts/src/splits.py, from a visual review of the split polygons):

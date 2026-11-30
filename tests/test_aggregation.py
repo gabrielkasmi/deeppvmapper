@@ -328,11 +328,9 @@ def test_car_parks_osm_or_bdtopo(characterized, monkeypatch):
     assert flags[2] is False
 
 
-def test_kwp_linear_through_origin(tmp_path):
-    p = tmp_path / 'm.csv'
-    p.write_text('surface,kWp\n10,1.5\n20,3.0\n0,1\n')
-    assert aggregation.kwp_coefficient(str(p)) == pytest.approx(0.15)
-    k = aggregation.kwp_coefficient()                        # BDAPPV bundled with pypvroof
-    assert 0.12 < k < 0.15
+def test_kwp_linear():
+    assert aggregation.Aggregation(config(), '0').kwp_per_m2 == pytest.approx(0.1319)
     agg = aggregation.Aggregation(config(kwp_per_m2=0.2), '0')
     assert agg._kwp([30, 30], [10, np.nan])[0] == pytest.approx(2.0)
+    with pytest.raises(ValueError):
+        aggregation.Aggregation(config(capacity_method='clustered'), '0')

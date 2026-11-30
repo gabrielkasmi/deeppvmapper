@@ -34,8 +34,8 @@ polygons of arrays, each step only on what the previous one left empty:
 Both surface models use the same estimator and the same threshold: a plane
 below 5 deg is 'flat', with an empty azimuth (undefined, not missing, never
 imputed). Then surface = projected area / cos(tilt), and kWp = kwp_per_m2 x
-surface: a linear regression through the origin of the capacity on the
-surface, fitted on the BDAPPV metadata bundled with pypvroof (0.132 kWp/m2).
+surface (capacity_method 'linear'; kwp_per_m2 = 0.1319 in config.yml, the
+slope through the origin of the capacity on the surface on BDAPPV).
 pypvroof's 'clustered' regression is not used.
 Traceability: tilt_method ('lidar' | 'correl' | 'dpt_size_median' |
 'dpt_median'), azimuth_method ('lidar' | 'correl' | 'bbox'), dsm_status
@@ -89,7 +89,6 @@ import osm
 import splits
 from timing import TIMINGS
 
-import pypvroof
 from pypvroof.bulk import characterize_roofs
 
 
@@ -125,20 +124,6 @@ def _polygonal(geom):
     if geom is None or geom.is_empty or geom.geom_type not in ('Polygon', 'MultiPolygon'):
         return None
     return geom
-
-
-def kwp_coefficient(path=None):
-    """
-    Installed capacity per m2 of panel surface: least-squares slope of kWp on
-    surface through the origin (kWp = k x surface, no intercept), on the
-    BDAPPV metadata bundled with pypvroof (17,365 installations: 0.1319).
-    """
-    path = path or os.path.join(os.path.dirname(pypvroof.__file__), 'data', 'bdappv-metadata.csv')
-    d = pd.read_csv(path, usecols=['surface', 'kWp'])
-    x, y = d['surface'].to_numpy(float), d['kWp'].to_numpy(float)
-    ok = np.isfinite(x) & np.isfinite(y) & (x > 0) & (y > 0)
-    x, y = x[ok], y[ok]
-    return float((x * y).sum() / (x * x).sum())
 
 
 def _choice(configuration, key, default, allowed):
@@ -270,8 +255,8 @@ class Aggregation:
         self.dsm_retries   = int(configuration.get('dsm_retries', 1))
         self.enable_split  = bool(configuration.get('enable_split', True))
         self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))
-        kpm = configuration.get('kwp_per_m2')
-        self.kwp_per_m2    = None if kpm in (None, '', 'fit') else float(kpm)
+        self.capacity_method = _choice(configuration, 'capacity_method', 'linear', ('linear',))
+        self.kwp_per_m2    = float(configuration.get('kwp_per_m2', 0.1319))
 
         self.tilt_fallback    = _choice(configuration, 'tilt_fallback', 'dpt_size_median',
                                         ('none', 'dpt_size_median'))
@@ -463,11 +448,7 @@ class Aggregation:
         return self._merge_carports(df)
 
     def _kwp(self, tilt, surface):
-        """kWp = kwp_per_m2 x surface (NaN where no surface)."""
-        if self.kwp_per_m2 is None:
-            self.kwp_per_m2 = kwp_coefficient()
-            print('kWp per m2 of panel surface: {:.4f} (linear regression through the origin '
-                  'on BDAPPV).'.format(self.kwp_per_m2))
+        """kWp = kwp_per_m2 x surface (capacity_method 'linear'; NaN where no surface)."""
         return (self.kwp_per_m2 * np.asarray(surface, dtype=float)).tolist()
 
     @staticmethod
