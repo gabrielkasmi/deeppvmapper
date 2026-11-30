@@ -151,7 +151,8 @@ solar_farm_filter : 'drop'
 # building_filter : check of the installations against BD TOPO buildings
 #   (IGN Geoplateforme WFS, queried per tile, cached in temp_dir) and OSM car
 #   parks (parking_check: Geofabrik regional extract, downloaded into temp_dir;
-#   keeps the solar carports, which BD TOPO does not map as buildings).
+#   keeps the solar carports, which BD TOPO does not map as buildings; when
+#   the OSM extract is unavailable, the BD TOPO car parks, less complete).
 #   'drop' = keep the installations on a building OR on a car park
 #   'flag' = keep everything, on_building / on_parking in the outputs
 #   'off'  = no check

@@ -298,3 +298,17 @@ def test_csv_and_geojson_have_the_same_columns(characterized, checks, tmp_path):
     assert list(csv.columns) == aggregation.COLUMNS
     assert list(gj['features'][0]['properties']) == aggregation.COLUMNS
     assert len(gj['features']) == len(csv)
+
+
+def test_bdtopo_car_parks_when_osm_unavailable(characterized, monkeypatch):
+    agg, out, _ = characterized
+    def no_osm(*a, **kw):
+        raise RuntimeError('Geofabrik down')
+    monkeypatch.setattr(aggregation.osm, 'parkings', no_osm)
+    first = int(out['installation_id'].iloc[0])
+    monkeypatch.setattr(aggregation.buildings, 'flag_on_parking',
+                        lambda by_tile, cache_dir, **kw: (
+                            {k: k == first for e in by_tile.values() for k, _ in e},
+                            {'tiles_failed': []}))
+    flags = agg._on_parking(out)
+    assert flags[0] is True and not any(flags[1:])

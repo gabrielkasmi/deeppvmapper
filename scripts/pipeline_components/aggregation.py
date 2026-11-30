@@ -482,12 +482,20 @@ class Aggregation:
         return df
 
     def _on_parking(self, df):
-        """on_parking per row (True / False; None when the OSM extract is unavailable)."""
+        """
+        on_parking per row: OSM car parks (Geofabrik extract); when the extract
+        is unavailable, the BD TOPO car parks (WFS, per tile; fewer, but they
+        still catch some carports). None where both failed.
+        """
         try:
             parks = osm.parkings(self.dpt, os.path.join(self.temp_dir, 'osm'))
         except Exception as e:
-            print('[osm] car parks unavailable ({}), on_parking left empty.'.format(e))
-            return [None] * len(df)
+            print('[osm] WARNING: OSM car parks unavailable ({}); falling back to the BD TOPO '
+                  'car parks (less complete).'.format(e))
+            flags, stats = buildings.flag_on_parking(
+                self._by_tile(df), os.path.join(self.temp_dir, 'parkings_wfs'),
+                buffer_m=self.building_buffer, min_overlap=self.building_overlap)
+            return list(df['installation_id'].map(flags))
         if parks:
             minx, miny, maxx, maxy = df.total_bounds
             parks = np.asarray(parks, dtype=object)

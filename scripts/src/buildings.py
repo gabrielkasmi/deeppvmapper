@@ -40,6 +40,7 @@ ZONES      = 'BDTOPO_V3:zone_d_activite_ou_d_interet'
 # BD TOPO nature_detaillee of the PV plants that are NOT on buildings
 SOLAR_FARMS = ('Centrale photovolta\u00efque sol ou agrivolta\u00efque',
                'Centrale photovolta\u00efque flottante')
+TRANSPORT  = 'BDTOPO_V3:equipement_de_transport'   # car parks: nature 'Parking'
 ROOFTOP_PLANTS = ('Centrale photovolta\u00efque sur b\u00e2ti',)
 PAGE_SIZE  = 5000          # server-side cap of the Geoplateforme WFS
 USER_AGENT = 'deeppvmapper'
@@ -112,6 +113,12 @@ def fetch_pv_plants(bbox, natures, session=None, **kw):
 def fetch_solar_farms(bbox, session=None, **kw):
     """BD TOPO ground-mounted / agrivoltaic and floating PV plants intersecting bbox."""
     return fetch_pv_plants(bbox, SOLAR_FARMS, session=session, **kw)
+
+
+def fetch_parkings(bbox, session=None, **kw):
+    """BD TOPO car parks (polygons) intersecting bbox: fallback when OSM is unavailable."""
+    feats = fetch_features(bbox, TRANSPORT, session=session, cql="nature='Parking'", **kw)
+    return [g for g, _ in feats if g.geom_type in ('Polygon', 'MultiPolygon')]
 
 
 def fetch_rooftop_plants(bbox, session=None, **kw):
@@ -203,3 +210,10 @@ def flag_in_rooftop_plant(polygons_by_tile, cache_dir, buffer_m=0.0, min_overlap
     """In a BD TOPO rooftop PV plant (see flag_overlap)."""
     return flag_overlap(polygons_by_tile, fetch_rooftop_plants, cache_dir, buffer_m,
                         min_overlap, margin_m, workers, 'rooftop plants')
+
+
+def flag_on_parking(polygons_by_tile, cache_dir, buffer_m=1.0, min_overlap=0.5,
+                    margin_m=50.0, workers=4):
+    """On a BD TOPO car park (see flag_overlap); fallback of the OSM car parks."""
+    return flag_overlap(polygons_by_tile, fetch_parkings, cache_dir, buffer_m,
+                        min_overlap, margin_m, workers, 'BD TOPO car parks')

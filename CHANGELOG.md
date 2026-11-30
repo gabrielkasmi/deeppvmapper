@@ -16,7 +16,8 @@ All notable changes to this project will be documented in this file.
   `azimuth_method`, `correl_status`, `on_parking`, `in_solar_farm`.
 - Post-processing checks: BD TOPO ground-mounted / agrivoltaic and floating PV
   plants (`solar_farm_filter`), OSM car parks from the Geofabrik regional
-  extract (`parking_check`, keeps solar carports).
+  extract (`parking_check`, keeps solar carports; BD TOPO car parks when the
+  extract is unavailable).
 - Rules for the split polygons (`split_rules`, `scripts/src/splits.py`): two
   opposite or two flat planes stay split; two planes of the same orientation
   are merged back; other pairs and 3+ planes are merged back and flagged
