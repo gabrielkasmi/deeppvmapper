@@ -15,9 +15,8 @@ All notable changes to this project will be documented in this file.
 - Traceability columns: `polygon_id`, `part`, `n_parts`, `tilt_method`,
   `azimuth_method`, `correl_status`, `on_parking`, `in_solar_farm`.
 - Post-processing checks: BD TOPO ground-mounted / agrivoltaic and floating PV
-  plants (`solar_farm_filter`), OSM car parks from the Geofabrik regional
-  extract (`parking_check`, keeps solar carports; BD TOPO car parks when the
-  extract is unavailable).
+  plants (`solar_farm_filter`), car parks from OSM (Geofabrik regional
+  extract) and BD TOPO (`parking_check`, keeps solar carports).
 - Rules for the split polygons (`split_rules`, `scripts/src/splits.py`): two
   opposite or two flat planes stay split; two planes of the same orientation
   are merged back; other pairs and 3+ planes are merged back and flagged

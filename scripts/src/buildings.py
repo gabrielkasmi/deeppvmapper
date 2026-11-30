@@ -116,7 +116,7 @@ def fetch_solar_farms(bbox, session=None, **kw):
 
 
 def fetch_parkings(bbox, session=None, **kw):
-    """BD TOPO car parks (polygons) intersecting bbox: fallback when OSM is unavailable."""
+    """BD TOPO car parks (polygons) intersecting bbox; checked together with the OSM ones."""
     feats = fetch_features(bbox, TRANSPORT, session=session, cql="nature='Parking'", **kw)
     return [g for g, _ in feats if g.geom_type in ('Polygon', 'MultiPolygon')]
 
@@ -214,6 +214,6 @@ def flag_in_rooftop_plant(polygons_by_tile, cache_dir, buffer_m=0.0, min_overlap
 
 def flag_on_parking(polygons_by_tile, cache_dir, buffer_m=1.0, min_overlap=0.5,
                     margin_m=50.0, workers=4):
-    """On a BD TOPO car park (see flag_overlap); fallback of the OSM car parks."""
+    """On a BD TOPO car park (see flag_overlap); combined with the OSM car parks."""
     return flag_overlap(polygons_by_tile, fetch_parkings, cache_dir, buffer_m,
                         min_overlap, margin_m, workers, 'BD TOPO car parks')

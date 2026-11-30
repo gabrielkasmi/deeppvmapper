@@ -52,10 +52,10 @@ Post-processing, on each output row (plane):
   2. Solar farms: rows on a BD TOPO ground-mounted / agrivoltaic or floating
      PV plant are dropped (in_solar_farm). Rooftop plants are kept.
   3. Buildings: a row is kept when it lies on a BD TOPO building
-     (on_building) or on an OSM car park (on_parking, solar carports, which
-     BD TOPO does not map as buildings). Unknown (service down) is kept.
+     (on_building) or on a car park, OSM or BD TOPO (on_parking, solar
+     carports, which BD TOPO does not map as buildings). Unknown (service down) is kept.
      Polygons at the plane cap (split_category 'max', mostly ground plants)
-     are kept only on a BD TOPO building, on an OSM car park or in a BD TOPO
+     are kept only on a BD TOPO building, on a car park or in a BD TOPO
      rooftop PV plant (max_split_filter), even with building_filter flag/off;
      the ones kept are flagged review=True.
 BD TOPO is queried on the WFS per tile (cached in temp_dir); the OSM car parks
@@ -429,7 +429,7 @@ class Aggregation:
         if self.parking_check:
             with TIMINGS.stage('aggregation/parking_check'):
                 df['on_parking'] = self._on_parking(df)
-            print('Car park check (OSM): {} installations on a car park, {} of them off '
+            print('Car park check (OSM + BD TOPO): {} installations on a car park, {} of them off '
                   'buildings.'.format(int((df['on_parking'] == True).sum()),          # noqa: E712
                                       int(((df['on_parking'] == True) &              # noqa: E712
                                            (df['on_building'] == False)).sum())))     # noqa: E712
@@ -448,8 +448,8 @@ class Aggregation:
     def _drop_max_splits(self, df):
         """
         Polygons split into the maximum number of planes are mostly
-        ground-mounted plants: kept only when on a BD TOPO building, on an
-        OSM car park (carports) or in a BD TOPO rooftop PV plant, whatever
+        ground-mounted plants: kept only when on a BD TOPO building, on a
+        car park (carports) or in a BD TOPO rooftop PV plant, whatever
         building_filter says. A few rooftop plants are lost; that minimizes
         the error overall. Kept when the rooftop-plant check failed. The
         ones kept are flagged review=True.
@@ -483,26 +483,42 @@ class Aggregation:
 
     def _on_parking(self, df):
         """
-        on_parking per row: OSM car parks (Geofabrik extract); when the extract
-        is unavailable, the BD TOPO car parks (WFS, per tile; fewer, but they
-        still catch some carports). None where both failed.
+        on_parking per row: on an OSM car park (Geofabrik extract) OR on a
+        BD TOPO car park (WFS, per tile). The two sources complement each
+        other: OSM maps more car parks, BD TOPO larger ones. True when either
+        says so, None only when both failed for the row.
         """
+        ids = df['installation_id']
         try:
             parks = osm.parkings(self.dpt, os.path.join(self.temp_dir, 'osm'))
+            if parks:
+                minx, miny, maxx, maxy = df.total_bounds
+                parks = np.asarray(parks, dtype=object)
+                box = shapely.box(minx - 50, miny - 50, maxx + 50, maxy + 50)
+                parks = list(parks[shapely.intersects(parks, box)])
+            shares = buildings.overlap_share(list(df.geometry), parks, self.building_buffer)
+            on_osm = pd.Series([bool(s >= self.building_overlap) for s in shares], index=df.index,
+                               dtype=object)
         except Exception as e:
-            print('[osm] WARNING: OSM car parks unavailable ({}); falling back to the BD TOPO '
-                  'car parks (less complete).'.format(e))
-            flags, stats = buildings.flag_on_parking(
-                self._by_tile(df), os.path.join(self.temp_dir, 'parkings_wfs'),
-                buffer_m=self.building_buffer, min_overlap=self.building_overlap)
-            return list(df['installation_id'].map(flags))
-        if parks:
-            minx, miny, maxx, maxy = df.total_bounds
-            parks = np.asarray(parks, dtype=object)
-            box = shapely.box(minx - 50, miny - 50, maxx + 50, maxy + 50)
-            parks = list(parks[shapely.intersects(parks, box)])
-        shares = buildings.overlap_share(list(df.geometry), parks, self.building_buffer)
-        return [bool(s >= self.building_overlap) for s in shares]
+            print('[osm] WARNING: OSM car parks unavailable ({}); BD TOPO car parks only.'.format(e))
+            on_osm = pd.Series(None, index=df.index, dtype=object)
+
+        flags, stats = buildings.flag_on_parking(
+            self._by_tile(df), os.path.join(self.temp_dir, 'parkings_wfs'),
+            buffer_m=self.building_buffer, min_overlap=self.building_overlap)
+        on_topo = ids.map(flags)
+        print('Car parks: {} installations on an OSM car park, {} on a BD TOPO car park '
+              '({} tiles failed).'.format(int((on_osm == True).sum()), int((on_topo == True).sum()),  # noqa: E712
+                                         len(stats['tiles_failed'])))
+        out = []
+        for a, b in zip(on_osm, on_topo):
+            if a is True or b is True:
+                out.append(True)
+            elif a is None and (b is None or pd.isna(b)):
+                out.append(None)
+            else:
+                out.append(False)
+        return out
 
     # ------------------------------------------------------------------
 
