@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 
 """
-Fallback characteristics for the installations the LiDAR could not estimate
-(no coverage, too few points, fit failed, multimodal, service error).
+Imputed characteristics, last step of the characterization chain
+(LiDAR HD -> MNS Correl -> imputation): for the installations that neither
+surface model could estimate (no coverage, too few points, fit failed...).
 
 Tilt -- 'dpt_size_median'
     Median LiDAR tilt of the installations of the same run (one department)
-    in the same class of projected area. The tilt depends on the size more
+    in the same class of projected area (the table is built on the LiDAR
+    tilts only, the most accurate ones). The tilt depends on the size more
     than on the location: small installations sit on pitched residential
     roofs, large ones more often on flat roofs. Leave-one-out on 10 v2
     departments (164k LiDAR tilts): RMSE 10.3 deg, vs 11.1 for the
@@ -24,7 +26,8 @@ Azimuth -- 'bbox'
     mostly north-facing planes (the bbox only knows the axis, +-180 deg).
 
 Every filled value is labelled in tilt_method / azimuth_method, so that
-LiDAR measurements and estimates can always be told apart.
+measurements and estimates can always be told apart. Flat planes keep an
+empty azimuth: undefined, not missing.
 """
 
 import numpy as np
@@ -35,6 +38,7 @@ import shapely
 SIZE_BINS = [0, 11, 20, 35, 60, 150, np.inf]
 
 LIDAR           = 'lidar'
+CORREL          = 'correl'
 DPT_SIZE_MEDIAN = 'dpt_size_median'
 DPT_MEDIAN      = 'dpt_median'
 BBOX            = 'bbox'
@@ -62,20 +66,23 @@ def tilt_lookup(area, tilt, min_group=30):
     return table, float(t['tilt'].median())
 
 
-def fill_tilt(area, tilt, min_group=30):
+def fill_tilt(area, tilt, min_group=30, ref=None):
     """
     Fill the missing tilts with the department x size-class median.
 
-    Returns (tilt, method): the input tilt where known (method 'lidar'), else
-    the class median ('dpt_size_median') or the department median
-    ('dpt_median'); NaN / None when the run has no LiDAR tilt at all.
+    area, tilt : projected area (m2) and tilt (deg, NaN = missing) of all rows
+    ref        : rows whose tilt builds the look-up table (default: all the
+                 rows with a tilt); the LiDAR rows in the pipeline
+    Returns (tilt, method): method is 'dpt_size_median' or 'dpt_median' on the
+    filled rows, None elsewhere (rows already known, or nothing to fill from).
     """
     area = np.asarray(area, float)
     tilt = np.asarray(tilt, float).copy()
     known = np.isfinite(tilt)
-    method = np.where(known, LIDAR, None).astype(object)
+    ref = known if ref is None else (np.asarray(ref, bool) & known)
+    method = np.full(len(tilt), None, dtype=object)
 
-    table, dpt_med = tilt_lookup(area[known], tilt[known], min_group)
+    table, dpt_med = tilt_lookup(area[ref], tilt[ref], min_group)
     cls = size_class(area).values
     for i in np.where(~known)[0]:
         c = cls[i]
@@ -118,10 +125,11 @@ def bbox_azimuth(geoms):
 def fill_azimuth(geoms, azimuth, fill_mask, min_elongation=1.3):
     """
     Fill the azimuth of the rows in fill_mask with the bbox azimuth when the
-    polygon is elongated enough. Returns (azimuth, method).
+    polygon is elongated enough. Returns (azimuth, method): method 'bbox' on
+    the filled rows, None elsewhere.
     """
     azimuth = np.asarray(azimuth, float).copy()
-    method = np.where(np.isfinite(azimuth), LIDAR, None).astype(object)
+    method = np.full(len(azimuth), None, dtype=object)
     todo = np.asarray(fill_mask, bool) & ~np.isfinite(azimuth)
     if todo.any():
         az, el = bbox_azimuth(np.asarray(geoms, dtype=object)[todo])

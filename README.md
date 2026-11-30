@@ -25,10 +25,11 @@ For one department, `main.py` runs three steps:
 | step | what happens |
 |---|---|
 | **Classification** | IGN BD ORTHO tiles (20 cm) are decoded on the GPU (nvJPEG2000, a few seconds per tile; OpenJPEG on CPU as fallback), cut into 299×299 patches, and an InceptionV3 classifier flags the patches that contain panels. |
-| **Segmentation** | A DeepLabV3 model segments the positive patches; masks become polygons, and adjacent polygons of a tile are merged into arrays. |
-| **Characterization** | [pypvroof](https://pypi.org/project/pypvroof/) measures tilt and azimuth on the IGN LiDAR HD surface model (Theil-Sen), splits polygons covering several roof planes, and derives surface and kWp. Each installation is then checked against BD TOPO buildings. |
+| **Segmentation** | A DeepLabV3 model segments the positive patches; masks become polygons, and adjacent polygons are merged into arrays, within a tile and across tile borders. |
+| **Characterization** | [pypvroof](https://pypi.org/project/pypvroof/) measures tilt and azimuth on the IGN LiDAR HD surface model (Theil-Sen) and splits polygons covering several roof planes. Polygons without a LiDAR estimate are measured on the IGN MNS Correl (computed from the BD ORTHO images); the rest is imputed (department median tilt by size class, bounding-box azimuth). Surface and kWp follow. |
+| **Post-processing** | Installations below 1 kWp are dropped, as are those in a ground-mounted or floating PV plant (BD TOPO). An installation is kept when it lies on a BD TOPO building or on an OpenStreetMap car park (solar carports). |
 
-The only data to download are the BD ORTHO tiles, which `run.sh` does for you. Everything else is fetched online at run time: model weights from [Hugging Face](https://huggingface.co/gabrielkasmi/bdappv-models) (pinned revision), the LiDAR surface model and BD TOPO buildings from the IGN Géoplateforme. A run can be interrupted and resumed: rerun the same command.
+The pipeline input is the BD ORTHO tiles, which `run.sh` downloads for you, together with the OpenStreetMap extract of the region (car parks, [Geofabrik](https://download.geofabrik.de/europe/france.html)). Everything else is fetched online at run time: model weights from [Hugging Face](https://huggingface.co/gabrielkasmi/bdappv-models) (pinned revision), the LiDAR HD and MNS Correl surface models and BD TOPO from the IGN Géoplateforme. A run can be interrupted and resumed: rerun the same command.
 
 An NVIDIA GPU with **24 GB of VRAM** is recommended (tested on an RTX PRO 4000 Blackwell, 24 GB; any CUDA GPU from Turing onwards works with the image). The peak is about 23 GB, reached while the next tile is decoded during the classification of the current one:
 
@@ -97,10 +98,21 @@ With `--profile`, the per-stage timings are written to `{outputs_dir}/timings_{d
 | file | content |
 |---|---|
 | `arrays_{dpt}_{year}.geojson` | every detected polygon (WGS84), before characterization |
-| `characteristics_{dpt}_{year}.csv` | one row per installation: `installation_id`, `surface` (m²), `tilt` (°), `azimuth` (°, 0 = north, clockwise), `kWp`, `lat`, `lon`, `tile_name`, `on_building`, `dsm_status`, `lidar_date` |
-| `arrays_characteristics_{dpt}_{year}.geojson` | the same installations with their polygons |
+| `characteristics_{dpt}_{year}.csv` | one row per installation (columns below) |
+| `arrays_characteristics_{dpt}_{year}.geojson` | the same installations and columns, with their polygons |
 
-One row is one installation: a continuous set of modules on one roof plane. Several installations on the same roof are separate rows, and a polygon covering several roof planes becomes one row per plane. Installations outside the 1.7–36.1 kWp window are dropped. Where the LiDAR gives no estimate, tilt, azimuth, surface and kWp are left empty and `dsm_status` says why; on a flat plane the azimuth is empty. `on_building` tells whether the installation lies on a BD TOPO building. Commune codes and building identifiers (RNB) are not attached here; they come from a spatial join on the polygons.
+One row is one installation: a continuous set of modules on one roof plane. Several installations on the same roof are separate rows, and a polygon covering several roof planes becomes one row per plane (`polygon_id`, `part`, `n_parts` link them).
+
+| column | content |
+|---|---|
+| `installation_id`, `polygon_id`, `part`, `n_parts` | identifiers; `polygon_id` = detected polygon, `part` = roof plane |
+| `surface`, `tilt`, `azimuth`, `kWp` | m², °, ° (0 = north, clockwise; empty on a flat roof), kWp |
+| `lat`, `lon`, `tile_name` | centroid (WGS84) and BD ORTHO tile |
+| `tilt_method`, `azimuth_method` | where the value comes from: `lidar`, `correl`, `dpt_size_median` / `dpt_median` (tilt), `bbox` (azimuth) |
+| `dsm_status`, `correl_status`, `lidar_date` | LiDAR status (why there is no LiDAR value), status of the Correl pass, date of the LiDAR acquisition |
+| `on_building`, `on_parking`, `in_solar_farm` | on a BD TOPO building, on an OSM car park, in a BD TOPO ground-mounted / floating PV plant |
+
+Commune codes and building identifiers (RNB) are not attached here; they come from a spatial join on the polygons.
 
 ### Main settings
 
@@ -113,10 +125,13 @@ All settings live in [`config.yml`](config.yml), with comments. The ones you are
 | `amp` | True | fp16 inference on CUDA |
 | `decoder` | `auto` | JP2 decoding: `gpu` (nvJPEG2000, ~2–4 s per tile), `cpu` (OpenJPEG, ~6 min of CPU per tile), `auto` = `gpu` when available |
 | `decode_workers` | `auto` | parallel CPU decoders (`decoder: cpu`); `auto` = container CPU quota ÷ 2 |
-| `kwp_min` / `kwp_max` | 1.7 / 36.1 | kWp window of the kept installations |
-| `building_filter` | `flag` | `flag` (keep all, `on_building` column), `drop` (remove off-building installations) or `off` |
-| `enable_split` | True | split polygons covering several roof planes |
-| `dsm_workers` | 8 | concurrent LiDAR queries |
+| `kwp_min` / `kwp_max` | 1.0 / none | kWp window of the kept installations |
+| `building_filter` | `drop` | `drop` (keep the installations on a building or a car park), `flag` (keep all, flags only) or `off` |
+| `solar_farm_filter` | `drop` | `drop`, `flag` or `off` for the installations in ground-mounted / floating PV plants |
+| `dsm_fallback_service` | `fr-correl` | surface model used where the LiDAR gives no estimate (`none` to skip) |
+| `tilt_fallback` / `azimuth_fallback` | `dpt_size_median` / `bbox` | imputation of what neither surface model measured (`none` to leave empty) |
+| `enable_split` | True | split polygons covering several roof planes (LiDAR) |
+| `dsm_workers` | 8 | concurrent LiDAR / Correl queries |
 | `hf_revision` | pinned commit | version of the model weights on Hugging Face (`local_model: True` + `model_dir` to use local `.pth` files instead) |
 
 ---
@@ -174,4 +189,6 @@ For the datasets, please also cite the corresponding Zenodo record (DOIs above).
 
 ## License
 
-[MIT](LICENSE)
+Code: [MIT](LICENSE).
+
+Data produced by the pipeline: [ODbL](https://opendatacommons.org/licenses/odbl/). Sources: IGN (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO) and OpenStreetMap (© OpenStreetMap contributors, ODbL).

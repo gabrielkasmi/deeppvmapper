@@ -36,4 +36,5 @@ area>=1.1.1
 huggingface_hub>=0.20   # model weights download
 tqdm>=4.60
 requests>=2.25   # BD TOPO WFS (buildings.py)
+osmium>=3.7      # OSM car parks from the Geofabrik extract (osm.py)
 pyyaml>=6.0

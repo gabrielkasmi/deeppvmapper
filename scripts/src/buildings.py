@@ -1,18 +1,23 @@
 # -*- coding: utf-8 -*-
 
 """
-Building check of the detections against BD TOPO, queried on the fly from the
-IGN Geoplateforme WFS (layer BDTOPO_V3:batiment) -- no BD TOPO download.
+Checks of the detections against BD TOPO, queried on the fly from the IGN
+Geoplateforme WFS -- no BD TOPO download:
+
+  - buildings   (BDTOPO_V3:batiment)                          -> on_building
+  - solar farms (BDTOPO_V3:zone_d_activite_ou_d_interet, nature
+                 'Centrale electrique', ground-mounted / agrivoltaic and
+                 floating PV plants; rooftop plants are not included)  -> in_solar_farm
 
 One query per IGN tile that holds detections, on the bounding box of its
-detections (plus a margin), paged by 5,000 buildings. A polygon is "on a
-building" when at least `min_overlap` of its area lies on BD TOPO buildings
-grown by `buffer_m` (absorbs the ~1 m misregistration between the
-orthophoto and BD TOPO, and L-shaped roofs that a centroid test would miss).
+detections (plus a margin), paged by 5,000 features. A polygon is "on" a
+layer when at least `min_overlap` of its area lies on its features grown by
+`buffer_m` (absorbs the ~1 m misregistration between the orthophoto and
+BD TOPO, and L-shaped roofs that a centroid test would miss).
 
-Fail-soft: a tile whose query still fails after the retries gets
-on_building = None (unknown) for its polygons instead of stopping the run.
-Responses are cached in temp_dir so a resumed run does not query again.
+Fail-soft: a tile whose query still fails after the retries gets None
+(unknown) for its polygons instead of stopping the run. Responses are cached
+in temp_dir so a resumed run does not query again.
 
 Note: the WFS serves the CURRENT BD TOPO edition, not the one matching the
 orthophoto year. Acceptable for a noise filter.
@@ -31,6 +36,10 @@ from shapely.geometry import shape
 
 WFS_URL    = 'https://data.geopf.fr/wfs/ows'
 LAYER      = 'BDTOPO_V3:batiment'
+ZONES      = 'BDTOPO_V3:zone_d_activite_ou_d_interet'
+# BD TOPO nature_detaillee of the PV plants that are NOT on buildings
+SOLAR_FARMS = ('Centrale photovolta\u00efque sol ou agrivolta\u00efque',
+               'Centrale photovolta\u00efque flottante')
 PAGE_SIZE  = 5000          # server-side cap of the Geoplateforme WFS
 USER_AGENT = 'deeppvmapper'
 
@@ -55,31 +64,48 @@ def _get_json(session, params, timeout, retries, backoff):
         time.sleep(backoff * 2 ** attempt * (1 + random.random()))
 
 
-def fetch_buildings(bbox, session=None, timeout=60, retries=4, backoff=2.0):
+def fetch_features(bbox, layer, session=None, cql=None, properties='geometrie,cleabs',
+                   timeout=60, retries=4, backoff=2.0):
     """
-    BD TOPO building footprints intersecting bbox = (minx, miny, maxx, maxy)
-    in EPSG:2154. Returns a list of 2D shapely geometries (EPSG:2154).
+    Features of a WFS layer intersecting bbox = (minx, miny, maxx, maxy) in
+    EPSG:2154, optionally restricted by a CQL filter on the attributes.
+    Returns a list of (2D shapely geometry in EPSG:2154, properties dict).
     """
     session = session or requests.Session()
     session.headers.setdefault('User-Agent', USER_AGENT)
     params = {
         'SERVICE': 'WFS', 'VERSION': '2.0.0', 'REQUEST': 'GetFeature',
-        'TYPENAMES': LAYER, 'SRSNAME': 'EPSG:2154',
-        'OUTPUTFORMAT': 'application/json', 'PROPERTYNAME': 'geometrie,cleabs',
+        'TYPENAMES': layer, 'SRSNAME': 'EPSG:2154',
+        'OUTPUTFORMAT': 'application/json', 'PROPERTYNAME': properties,
         # a stable order is required for consistent paging
         'SORTBY': 'cleabs', 'COUNT': PAGE_SIZE,
-        'BBOX': '{},{},{},{},urn:ogc:def:crs:EPSG::2154'.format(*bbox),
     }
-    geoms, start = [], 0
+    if cql:   # the WFS does not combine BBOX and CQL_FILTER: bbox inside the CQL
+        params['CQL_FILTER'] = "({}) AND BBOX(geometrie,{},{},{},{},'EPSG:2154')".format(cql, *bbox)
+    else:
+        params['BBOX'] = '{},{},{},{},urn:ogc:def:crs:EPSG::2154'.format(*bbox)
+    out, start = [], 0
     while True:
         page = _get_json(session, dict(params, STARTINDEX=start), timeout, retries, backoff)
         feats = page.get('features', [])
         for f in feats:
             if f.get('geometry'):
-                geoms.append(shapely.force_2d(shape(f['geometry'])))
+                out.append((shapely.force_2d(shape(f['geometry'])), f.get('properties') or {}))
         if len(feats) < PAGE_SIZE:
-            return geoms
+            return out
         start += PAGE_SIZE
+
+
+def fetch_buildings(bbox, session=None, **kw):
+    """BD TOPO building footprints intersecting bbox (EPSG:2154 geometries)."""
+    return [g for g, _ in fetch_features(bbox, LAYER, session=session, **kw)]
+
+
+def fetch_solar_farms(bbox, session=None, **kw):
+    """BD TOPO ground-mounted / agrivoltaic and floating PV plants intersecting bbox."""
+    feats = fetch_features(bbox, ZONES, session=session, cql="nature='Centrale \u00e9lectrique'",
+                           properties='geometrie,cleabs,nature_detaillee', **kw)
+    return [g for g, p in feats if p.get('nature_detaillee') in SOLAR_FARMS]
 
 
 def overlap_share(polygons, buildings, buffer_m):
@@ -99,12 +125,13 @@ def overlap_share(polygons, buildings, buffer_m):
     return shares
 
 
-def flag_on_building(polygons_by_tile, cache_dir, buffer_m=1.0, min_overlap=0.5,
-                     margin_m=50.0, workers=4):
+def flag_overlap(polygons_by_tile, fetch, cache_dir, buffer_m=1.0, min_overlap=0.5,
+                 margin_m=50.0, workers=4, label='buildings'):
     """
     polygons_by_tile : {tile: [(key, shapely polygon in EPSG:2154), ...]}
-    Returns ({key: True | False | None}, stats). None = building service
-    unavailable for that tile (kept, flagged unknown).
+    fetch            : bbox -> list of geometries (EPSG:2154), e.g. fetch_buildings
+    Returns ({key: True | False | None}, stats). None = service unavailable
+    for that tile (kept, flagged unknown).
     """
     os.makedirs(cache_dir, exist_ok=True)
 
@@ -115,30 +142,46 @@ def flag_on_building(polygons_by_tile, cache_dir, buffer_m=1.0, min_overlap=0.5,
         try:
             if os.path.isfile(cache):
                 with open(cache) as f:
-                    buildings = [shapely.from_wkb(bytes.fromhex(h)) for h in json.load(f)]
+                    feats = [shapely.from_wkb(bytes.fromhex(h)) for h in json.load(f)]
             else:
                 minx, miny, maxx, maxy = shapely.total_bounds(np.asarray(polys, dtype=object))
                 bbox = (minx - margin_m, miny - margin_m, maxx + margin_m, maxy + margin_m)
                 # one Session per tile: requests sessions are not thread-safe
                 with requests.Session() as session:
-                    buildings = fetch_buildings(bbox, session=session)
-                with open(cache, 'w') as f:
-                    json.dump([shapely.to_wkb(b, hex=True) for b in buildings], f)
+                    feats = fetch(bbox, session=session)
+                with open(cache + '.tmp', 'w') as f:
+                    json.dump([shapely.to_wkb(b, hex=True) for b in feats], f)
+                os.replace(cache + '.tmp', cache)
         except BuildingServiceError as e:
-            print('[buildings] tile {}: service unavailable ({}), {} polygons left '
-                  'unflagged'.format(tile, e, len(entries)), flush=True)
+            print('[{}] tile {}: service unavailable ({}), {} polygons left '
+                  'unflagged'.format(label, tile, e, len(entries)), flush=True)
             return tile, [(k, None) for k, _ in entries], None
-        shares = overlap_share(polys, buildings, buffer_m)
-        return tile, [(k, bool(s >= min_overlap)) for (k, _), s in zip(entries, shares)], len(buildings)
+        shares = overlap_share(polys, feats, buffer_m)
+        return tile, [(k, bool(s >= min_overlap)) for (k, _), s in zip(entries, shares)], len(feats)
 
-    flags, n_buildings, failed = {}, 0, []
+    flags, n_feats, failed = {}, 0, []
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for tile, res, nb in ex.map(work, polygons_by_tile.items()):
             flags.update(res)
             if nb is None:
                 failed.append(tile)
             else:
-                n_buildings += nb
-    stats = {'tiles': len(polygons_by_tile), 'tiles_failed': failed,
-             'buildings_fetched': n_buildings}
+                n_feats += nb
+    stats = {'tiles': len(polygons_by_tile), 'tiles_failed': failed, 'features_fetched': n_feats}
     return flags, stats
+
+
+def flag_on_building(polygons_by_tile, cache_dir, buffer_m=1.0, min_overlap=0.5,
+                     margin_m=50.0, workers=4):
+    """on_building flags (see flag_overlap)."""
+    flags, stats = flag_overlap(polygons_by_tile, fetch_buildings, cache_dir, buffer_m,
+                                min_overlap, margin_m, workers, 'buildings')
+    stats['buildings_fetched'] = stats['features_fetched']
+    return flags, stats
+
+
+def flag_in_solar_farm(polygons_by_tile, cache_dir, buffer_m=0.0, min_overlap=0.5,
+                       margin_m=50.0, workers=4):
+    """in_solar_farm flags (see flag_overlap)."""
+    return flag_overlap(polygons_by_tile, fetch_solar_farms, cache_dir, buffer_m,
+                        min_overlap, margin_m, workers, 'solar farms')

@@ -151,7 +151,10 @@ class Segmentation:
     # ------------------------------------------------------------------
 
     def generate_pseudo_arrays(self, coordinates):
-        """Merges adjacent detection polygons and exports arrays_{dpt}_{year}.geojson."""
+        """
+        Merges adjacent detection polygons (within a tile, then across tile
+        borders) and exports arrays_{dpt}_{year}.geojson.
+        """
         print('Merging detection polygons...')
         merged = {}
         jp2_paths = getattr(self, '_jp2_paths', None) or \
@@ -169,6 +172,8 @@ class Segmentation:
             for idx, poly in enumerate(merged_polys):
                 merged[tile][idx] = poly
 
+        merged, n_merged = data_handlers.merge_across_tiles(merged)
+        print('Polygons merged across tile borders: {}.'.format(n_merged))
         data_handlers.export_to_geojson(merged, self.output_tag, self.outputs_dir)
 
     # ------------------------------------------------------------------

@@ -25,8 +25,10 @@ set -uo pipefail
 # succeeded (main.py itself deletes its temp folder on success). On failure,
 # images and temp are kept: rerun with the same DEPTS to resume.
 #
-# Only the BD ORTHO is downloaded: BD TOPO buildings are queried from the IGN
-# WFS during aggregation, and communes are attached downstream.
+# Downloads: the BD ORTHO (pipeline input) and, for the post-processing, the
+# OSM car parks of the region (Geofabrik extract, into the department's temp
+# folder). BD TOPO buildings and solar farms are queried from the IGN WFS
+# during aggregation, and communes are attached downstream.
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 CODE_DIR="${CODE_DIR:-$SCRIPT_DIR}"
 WORKSPACE="${WORKSPACE:-/workspace}"
@@ -164,6 +166,14 @@ download_next() {
         echo "[PREFETCH] Images D${dept}_${year}..."
         (cd "$IMAGES_BASE" && python "${CODE_DIR}/download_images.py" $dept $year) > /tmp/prefetch_img_${dept}.log 2>&1 &
         PREFETCH_IMG_PID=$!
+    fi
+    # OSM car parks (post-processing), into the department's temp folder;
+    # best effort: the aggregation downloads them itself if this failed.
+    # Only with TEMP_DIR (one temp folder per department): the shared default
+    # temp folder is deleted when the current department succeeds.
+    if [ -n "$TEMP_DIR" ]; then
+        (python "${CODE_DIR}/scripts/src/osm.py" "$dept" --cache "${TEMP_DIR}/D${dept}_${year}/osm") \
+            > /tmp/prefetch_osm_${dept}.log 2>&1 &
     fi
 }
 

@@ -3,30 +3,54 @@
 """
 AGGREGATION
 
-Takes arrays_{dpt}_{year}.geojson produced by segmentation, characterizes every
-installation with pypvroof, checks the detections against BD TOPO buildings
-(queried from the IGN WFS, no download), and writes the outputs:
+Takes arrays_{dpt}_{year}.geojson produced by segmentation (detections merged
+within and across tiles), characterizes every polygon, post-processes the
+installations and writes the outputs:
 
   - characteristics_{dpt}_{year}.csv            one row per installation
-  - arrays_characteristics_{dpt}_{year}.geojson same rows, with their polygons
+  - arrays_characteristics_{dpt}_{year}.geojson same rows and columns, with
+                                                their polygons
 
 One row = one installation = one continuous set of modules lying on one roof
-plane. Several installations on the same roof are separate rows; with
-enable_split, a polygon covering several roof planes is split and each plane
-becomes its own row (own installation_id, own geometry). The link to the
-building (rnb_id) and the commune are attached downstream.
+plane. A polygon covering several roof planes is split by the LiDAR (each
+plane becomes its own row, own installation_id, own geometry; polygon_id,
+part and n_parts link the planes of a polygon). The link to the building
+(rnb_id) and the commune are attached downstream.
 
-Characterization: tilt and azimuth are measured on the IGN LiDAR HD surface
-model (pypvroof Theil-Sen, queried online, nothing to download); surface =
-projected area / cos(tilt), kWp from pypvroof's surface regression.
-Where the LiDAR gives no estimate (no coverage, service error, too few
-points...), the reason is in dsm_status and, by default, tilt / azimuth /
-surface / kWp are left empty; on a flat plane the azimuth is empty
-(undefined). Optional fallbacks (see fallback.py) fill them instead:
-tilt_fallback 'dpt_size_median' (median LiDAR tilt of the run in the same
-class of projected area) and azimuth_fallback 'bbox' (normal to the long side
-of the polygon's rotated bounding box). tilt_method / azimuth_method tell
-'lidar' measurements from estimates.
+Characterization (tilt, azimuth; then surface and kWp), applied to the
+polygons of arrays, each step only on what the previous one left empty:
+  1. LiDAR HD  — IGN LiDAR HD surface model (pypvroof Theil-Sen), with the
+                 split into roof planes. A plane left without a value while
+                 other planes of its polygon are measured is set to
+                 too_few_points. Service errors are retried before falling
+                 back.
+  2. Correl    — IGN MNS Correl (computed from the BD ORTHO images, so
+                 available wherever the images are), on the original polygon,
+                 without split (its noise creates spurious planes), for the
+                 polygons with no LiDAR estimate (>= fallback_min_area m2).
+  3. Imputation — tilt: median LiDAR tilt of the department in the same class
+                 of projected area; azimuth: normal to the long side of the
+                 rotated bounding box (elongated polygons only). See fallback.py.
+Both surface models use the same estimator and the same threshold: a plane
+below 5 deg is 'flat', with an empty azimuth (undefined, not missing, never
+imputed). Then surface = projected area / cos(tilt), and kWp from pypvroof's
+surface regression ('clustered').
+Traceability: tilt_method ('lidar' | 'correl' | 'dpt_size_median' |
+'dpt_median'), azimuth_method ('lidar' | 'correl' | 'bbox'), dsm_status
+(LiDAR status: why there is no LiDAR value), correl_status (status of the
+Correl pass, empty when not queried), lidar_date.
+
+Post-processing, on each output row (plane):
+  1. kWp window: rows with kWp <= kwp_min (or >= kwp_max when set) are dropped.
+  2. Solar farms: rows on a BD TOPO ground-mounted / agrivoltaic or floating
+     PV plant are dropped (in_solar_farm). Rooftop plants are kept.
+  3. Buildings: a row is kept when it lies on a BD TOPO building
+     (on_building) or on an OSM car park (on_parking, solar carports, which
+     BD TOPO does not map as buildings). Unknown (service down) is kept.
+BD TOPO is queried on the WFS per tile (cached in temp_dir); the OSM car parks
+come from the Geofabrik regional extract (downloaded into temp_dir).
+Sources: IGN (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO), (c) OpenStreetMap
+contributors (ODbL).
 """
 
 import sys
@@ -43,18 +67,25 @@ from shapely.geometry import mapping, shape
 
 import buildings
 import fallback
+import osm
 from timing import TIMINGS
 
 from pypvroof import MetadataExtraction
 from pypvroof.bulk import characterize_roofs
 
 
-COLUMNS = ['installation_id', 'surface', 'tilt', 'azimuth', 'kWp', 'lat', 'lon',
-           'tile_name', 'on_building', 'dsm_status', 'lidar_date',
-           'tilt_method', 'azimuth_method']
+COLUMNS = ['installation_id', 'polygon_id', 'part', 'n_parts',
+           'surface', 'tilt', 'azimuth', 'kWp', 'lat', 'lon', 'tile_name',
+           'tilt_method', 'azimuth_method', 'dsm_status', 'correl_status', 'lidar_date',
+           'on_building', 'on_parking', 'in_solar_farm']
 
 # Theil-Sen statuses that come with a tilt (azimuth undefined when flat)
 ESTIMATED = ('ok', 'flat')
+# statuses worth querying again: transient service failures
+RETRY = ('service_error', 'error')
+# status of a plane left without a value while its polygon has measured planes
+UNMEASURED_PART = 'too_few_points'
+DATE_COL = 'meta_date_fin_acquisition'
 
 
 def _polygonal(geom):
@@ -75,14 +106,121 @@ def _polygonal(geom):
     return geom
 
 
+def _choice(configuration, key, default, allowed):
+    value = configuration.get(key)
+    value = default if value is None else value
+    if value not in allowed:
+        raise ValueError('{} must be one of {}, got {!r}'.format(key, allowed, value))
+    return value
+
+
+def measure(polygons, service, split, workers, retries=1):
+    """
+    pypvroof characterization of polygons (GeoDataFrame, index = polygon_id),
+    with the polygons that met a transient service error queried again up to
+    `retries` times. Returns the pypvroof rows (parent_id = polygon_id).
+    """
+    def run(sub):
+        ts = characterize_roofs(sub[['geometry']], service, split=split, workers=workers)
+        ts['geometry'] = [_polygonal(g) for g in ts.geometry]
+        return ts[ts.geometry.notna()]
+
+    ts = run(polygons)
+    for attempt in range(retries):
+        failed = ts.loc[ts['status'].isin(RETRY), 'parent_id'].unique()
+        if not len(failed):
+            break
+        print('{}: {} polygons with a service error, querying again ({}/{})...'.format(
+            service, len(failed), attempt + 1, retries))
+        again = run(polygons.loc[failed])
+        ts = pd.concat([ts[~ts['parent_id'].isin(failed)], again], ignore_index=True)
+    return ts.reset_index(drop=True)
+
+
+def combine(polygons, lidar, correl=None):
+    """
+    Measured rows of the chain LiDAR -> Correl, one row per roof plane.
+
+    polygons : GeoDataFrame of the input polygons (index = polygon_id,
+               tile_name, geometry)
+    lidar    : pypvroof rows of the LiDAR pass (parent_id, part, status,
+               tilt, azimuth, meta_date_fin_acquisition...)
+    correl   : pypvroof rows of the Correl pass on (a subset of) the polygons
+               without a LiDAR estimate, or None
+    Returns a GeoDataFrame with polygon_id, part, tile_name, tilt, azimuth,
+    tilt_method, azimuth_method, dsm_status, correl_status, lidar_date.
+    """
+    lidar = lidar.copy()
+    est = lidar['status'].isin(ESTIMATED) & np.isfinite(lidar['tilt'].astype(float))
+    measured_poly = est.groupby(lidar['parent_id']).transform('any')
+
+    # planes of measured polygons: keep, unmeasured planes -> too_few_points
+    rows = lidar[measured_poly].copy()
+    rows.loc[~est[measured_poly], 'status'] = UNMEASURED_PART
+    rows['source'] = np.where(est[measured_poly], fallback.LIDAR, None)
+
+    # polygons without any LiDAR estimate: back to the original polygon, one
+    # row, with the LiDAR status (of its largest part when it was split)
+    rest = lidar[~measured_poly].copy()
+    rest['_a'] = rest.geometry.area
+    rest = rest.sort_values('_a', ascending=False).drop_duplicates('parent_id')
+    empty = gpd.GeoDataFrame({
+        'parent_id': rest['parent_id'].values, 'part': 0, 'status': rest['status'].values,
+        'tilt': np.nan, 'azimuth': np.nan, 'source': None,
+    }, geometry=polygons.loc[rest['parent_id'].values].geometry.values, crs=polygons.crs)
+    empty[DATE_COL] = None
+    empty['correl_status'] = None
+
+    if correl is not None and len(correl):
+        c = correl.drop_duplicates('parent_id').set_index('parent_id')
+        hit = empty['parent_id'].isin(c.index)
+        cs = c.loc[empty.loc[hit, 'parent_id']]
+        empty.loc[hit, 'correl_status'] = cs['status'].values
+        ok = hit.copy()
+        ok[hit] = (cs['status'].isin(ESTIMATED) & np.isfinite(cs['tilt'].astype(float))).values
+        cs_ok = c.loc[empty.loc[ok, 'parent_id']]
+        empty.loc[ok, 'tilt'] = cs_ok['tilt'].astype(float).values
+        empty.loc[ok, 'azimuth'] = np.where(cs_ok['status'] == 'ok', cs_ok['azimuth'].astype(float), np.nan)
+        empty.loc[ok, 'source'] = fallback.CORREL
+
+    rows['correl_status'] = None
+    cols = ['parent_id', 'part', 'status', 'tilt', 'azimuth', 'source', DATE_COL,
+            'correl_status', 'geometry']
+    for col in cols:
+        if col not in rows.columns:
+            rows[col] = None
+    out = pd.concat([rows[cols], empty[cols]], ignore_index=True)
+    out = gpd.GeoDataFrame(out, geometry='geometry', crs=polygons.crs)
+    out = out.sort_values(['parent_id', 'part']).reset_index(drop=True)
+
+    tilt = out['tilt'].astype(float).where(out['source'].notna())
+    flat_or_none = (out['source'].isna()) | \
+        ((out['source'] == fallback.LIDAR) & (out['status'] != 'ok')) | \
+        ((out['source'] == fallback.CORREL) & (out['correl_status'] != 'ok'))
+    azimuth = out['azimuth'].astype(float).where(~flat_or_none)
+    res = gpd.GeoDataFrame({
+        'polygon_id'    : out['parent_id'].values,
+        'part'          : out['part'].astype(int).values,
+        'tile_name'     : polygons.loc[out['parent_id'].values, 'tile_name'].values,
+        'tilt'          : tilt.values,
+        'azimuth'       : azimuth.values,
+        'tilt_method'   : out['source'].values,
+        'azimuth_method': np.where(np.isfinite(azimuth), out['source'], None).astype(object),
+        'dsm_status'    : out['status'].values,
+        'correl_status' : out['correl_status'].values,
+        'lidar_date'    : np.where(out['source'] == fallback.LIDAR, out[DATE_COL], None),
+    }, geometry=out.geometry.values, crs=polygons.crs)
+    res['n_parts'] = res.groupby('polygon_id')['part'].transform('size').values
+    return res
+
+
 class Aggregation:
     """
     Steps:
-      1. initialize   — load arrays GeoJSON
-      2. characterize — tilt / azimuth (LiDAR), surface, kWp
-      3. filter       — kWp window, then BD TOPO building check
-                        (building_filter: 'drop' | 'flag' | 'off')
-      4. export       — characteristics CSV + enriched GeoJSON
+      1. initialize     — load arrays GeoJSON
+      2. characterize   — LiDAR -> Correl -> imputation; surface, kWp
+      3. postprocess    — kWp window, solar farms, buildings / car parks
+      4. export         — characteristics CSV + GeoJSON (same columns)
     """
 
     def __init__(self, configuration, dpt):
@@ -92,22 +230,23 @@ class Aggregation:
         self.output_tag    = configuration.get('output_tag') or dpt   # '{dpt}_{year}'
 
         self.dsm_service   = configuration.get('dsm_service', 'fr-lidar')
+        self.correl_service = configuration.get('dsm_fallback_service', 'fr-correl') or 'none'
         self.dsm_workers   = int(configuration.get('dsm_workers', 8))
+        self.dsm_retries   = int(configuration.get('dsm_retries', 1))
         self.enable_split  = bool(configuration.get('enable_split', True))
+        self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))
         self.method_ic     = configuration.get('ic_method',      'clustered')
         self.ic_clusters   = configuration.get('ic_clusters',    4)
 
-        self.tilt_fallback    = configuration.get('tilt_fallback') or 'none'
-        self.azimuth_fallback = configuration.get('azimuth_fallback') or 'none'
-        if self.tilt_fallback not in ('none', 'dpt_size_median'):
-            raise ValueError("tilt_fallback must be 'none' or 'dpt_size_median', got {!r}".format(self.tilt_fallback))
-        if self.azimuth_fallback not in ('none', 'bbox'):
-            raise ValueError("azimuth_fallback must be 'none' or 'bbox', got {!r}".format(self.azimuth_fallback))
+        self.tilt_fallback    = _choice(configuration, 'tilt_fallback', 'dpt_size_median',
+                                        ('none', 'dpt_size_median'))
+        self.azimuth_fallback = _choice(configuration, 'azimuth_fallback', 'bbox', ('none', 'bbox'))
         self.fallback_min_group  = int(configuration.get('fallback_min_group', 30))
         self.bbox_min_elongation = float(configuration.get('bbox_min_elongation', 1.3))
 
-        self.kwp_min = float(configuration.get('kwp_min', 1.7))
-        self.kwp_max = float(configuration.get('kwp_max', 36.1))
+        self.kwp_min = float(configuration.get('kwp_min', 1.0))
+        kwp_max = configuration.get('kwp_max')
+        self.kwp_max = None if kwp_max in (None, '', 'none') else float(kwp_max)
 
         mode = configuration.get('building_filter', None)
         if mode is None:   # legacy key: filter_building True/False
@@ -117,11 +256,13 @@ class Aggregation:
         self.building_mode    = mode
         self.building_buffer  = float(configuration.get('building_buffer_m', 1.0))
         self.building_overlap = float(configuration.get('building_min_overlap', 0.5))
+        self.parking_check    = bool(configuration.get('parking_check', True))
+        self.solar_farm_mode  = _choice(configuration, 'solar_farm_filter', 'drop', ('drop', 'flag', 'off'))
 
     # ------------------------------------------------------------------
 
     def initialize(self):
-        """arrays_{dpt}_{year}.geojson as a GeoDataFrame in Lambert 93 (+ tile_name)."""
+        """arrays_{dpt}_{year}.geojson as a GeoDataFrame in Lambert 93 (index = polygon_id)."""
         print('Loading data for department {}...'.format(self.dpt))
         with open(os.path.join(self.outputs_dir, 'arrays_{}.geojson'.format(self.output_tag))) as f:
             arrays = geojson.load(f)
@@ -134,121 +275,156 @@ class Aggregation:
         gdf = gdf[gdf.geometry.notna()].to_crs(2154)
         # reprojection can (rarely) invalidate a ring again
         gdf['geometry'] = [_polygonal(g) for g in gdf.geometry]
-        return gdf[gdf.geometry.notna()].reset_index(drop=True)
+        gdf = gdf[gdf.geometry.notna()].reset_index(drop=True)
+        gdf.index.name = 'polygon_id'
+        return gdf
 
     # ------------------------------------------------------------------
 
     def characterize(self, gdf):
         """
-        One row per installation (one per roof plane when split), with
-        tilt, azimuth, surface, kWp, lat, lon, dsm_status, lidar_date and
-        the geometry (Lambert 93).
+        One row per installation (roof plane), with tilt, azimuth, surface,
+        kWp, lat, lon, the traceability columns and the geometry (Lambert 93).
         """
         print('LiDAR characterization of {} polygons (service={}, split={}, {} threads)...'.format(
             len(gdf), self.dsm_service, self.enable_split, self.dsm_workers))
         with TIMINGS.stage('aggregation/lidar'):
-            ts = characterize_roofs(gdf[['tile_name', 'geometry']], self.dsm_service,
-                                    split=self.enable_split, workers=self.dsm_workers)
+            lidar = measure(gdf, self.dsm_service, self.enable_split, self.dsm_workers, self.dsm_retries)
 
-        ts['geometry'] = [_polygonal(g) for g in ts.geometry]
-        ts = ts[ts.geometry.notna()].reset_index(drop=True)
+        correl = None
+        if self.correl_service != 'none':
+            est = lidar['status'].isin(ESTIMATED).groupby(lidar['parent_id']).any()
+            todo = est.index[~est.values]
+            todo = todo[gdf.loc[todo].geometry.area.values >= self.fallback_min_area]
+            if len(todo):
+                print('Correl characterization of {} polygons without a LiDAR estimate '
+                      '(service={}, no split)...'.format(len(todo), self.correl_service))
+                with TIMINGS.stage('aggregation/correl'):
+                    correl = measure(gdf.loc[todo], self.correl_service, False,
+                                     self.dsm_workers, self.dsm_retries)
 
-        estimated = ts['status'].isin(ESTIMATED) & np.isfinite(ts['tilt'].astype(float))
-        area    = ts.geometry.area.values                      # projected, m2
-        tilt    = ts['tilt'].astype(float).where(estimated).values
-        azimuth = ts['azimuth'].astype(float).where(ts['status'] == 'ok').values
-        tilt_method    = np.where(estimated, fallback.LIDAR, None).astype(object)
-        azimuth_method = np.where(np.isfinite(azimuth), fallback.LIDAR, None).astype(object)
+        out = combine(gdf, lidar, correl)
+        area = out.geometry.area.values                       # projected, m2
+        tilt = out['tilt'].astype(float).values
+        azimuth = out['azimuth'].astype(float).values
+        tilt_method = out['tilt_method'].values.astype(object)
+        azimuth_method = out['azimuth_method'].values.astype(object)
 
-        # Optional fallbacks for the installations without a LiDAR estimate
         if self.tilt_fallback == 'dpt_size_median':
-            tilt, tilt_method = fallback.fill_tilt(area, tilt, self.fallback_min_group)
+            tilt, filled = fallback.fill_tilt(area, tilt, self.fallback_min_group,
+                                              ref=(tilt_method == fallback.LIDAR))
+            tilt_method = np.where(pd.notna(filled), filled, tilt_method).astype(object)
         if self.azimuth_fallback == 'bbox':
-            # flat planes keep an empty azimuth: undefined, not missing
-            azimuth, azimuth_method = fallback.fill_azimuth(
-                ts.geometry.values, azimuth, ~estimated.values, self.bbox_min_elongation)
-        n_fill = int(np.isin(tilt_method, [fallback.DPT_SIZE_MEDIAN, fallback.DPT_MEDIAN]).sum())
-        if self.tilt_fallback != 'none' or self.azimuth_fallback != 'none':
-            print('Fallbacks: {} tilts ({}), {} azimuths ({}).'.format(
-                n_fill, self.tilt_fallback, int((azimuth_method == fallback.BBOX).sum()),
-                self.azimuth_fallback))
+            # only the rows with no measurement at all; flat planes stay empty
+            unmeasured = pd.isna(out['tilt_method']).values
+            azimuth, filled = fallback.fill_azimuth(out.geometry.values, azimuth, unmeasured,
+                                                    self.bbox_min_elongation)
+            azimuth_method = np.where(pd.notna(filled), filled, azimuth_method).astype(object)
 
-        tilt    = pd.Series(tilt, index=ts.index)
-        surface = area / np.cos(np.radians(tilt))              # NaN where no tilt
+        out['tilt'], out['azimuth'] = tilt, azimuth
+        out['tilt_method'], out['azimuth_method'] = tilt_method, azimuth_method
+        out['surface'] = area / np.cos(np.radians(tilt))      # NaN where no tilt
 
         # kWp from the surface with pypvroof's regression (fitted once on the
         # BDAPPV metadata; no tilt method involved since the tilt is given)
         reg = MetadataExtraction(p={'tilt-method': 'constant',
                                     'regression-type': self.method_ic,
                                     'regression-clusters': self.ic_clusters})
-        kwp = [reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
-               for t, a in zip(tilt, surface)]
+        out['kWp'] = [reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
+                      for t, a in zip(out['tilt'], out['surface'])]
 
-        date_col = 'meta_date_fin_acquisition'
-        out = gpd.GeoDataFrame({
-            'tile_name' : ts['tile_name'].values,
-            'tilt'      : tilt.values,
-            'azimuth'   : azimuth,
-            'surface'   : surface.values,
-            'kWp'       : kwp,
-            'dsm_status': ts['status'].values,
-            'lidar_date': ts[date_col].values if date_col in ts.columns else None,
-            'tilt_method'   : tilt_method,
-            'azimuth_method': azimuth_method,
-        }, geometry=ts.geometry.values, crs=2154)
-
-        c = out.to_crs(4326).geometry.centroid
+        c = out.geometry.centroid.to_crs(4326)             # centroid in Lambert 93
         out['lon'], out['lat'] = c.x.values, c.y.values
         out['installation_id'] = np.arange(len(out))
-        out['on_building'] = None
-        print('Characterization: {} installations from {} polygons, statuses {}.'.format(
-            len(out), len(gdf), out['dsm_status'].value_counts().to_dict()))
+        for col in ('on_building', 'on_parking', 'in_solar_farm'):
+            out[col] = None
+
+        tm = pd.Series(out['tilt_method']).fillna('none').value_counts().to_dict()
+        am = pd.Series(out['azimuth_method']).fillna('none').value_counts().to_dict()
+        print('Characterization: {} installations from {} polygons; tilt {}, azimuth {}.'.format(
+            len(out), len(gdf), tm, am))
         return out
 
     # ------------------------------------------------------------------
 
-    def filter(self, df):
-        """
-        kWp window, then the BD TOPO building check. Rows without a kWp
-        (no LiDAR estimate and no tilt fallback) are not judged by the
-        window: kept for the post-processing. With tilt_fallback, every row
-        has a kWp and the window applies to all of them.
-        """
+    def _by_tile(self, df):
+        by_tile = {}
+        for iid, tile, geom in zip(df['installation_id'], df['tile_name'], df.geometry):
+            by_tile.setdefault(tile, []).append((iid, geom))
+        return by_tile
+
+    def postprocess(self, df):
+        """kWp window, then solar farms, then buildings / car parks (each row on its own)."""
         n0 = len(df)
         known = df['kWp'].notna()
-        in_window = (df['kWp'] > self.kwp_min) & (df['kWp'] < self.kwp_max)
+        in_window = df['kWp'] > self.kwp_min
+        if self.kwp_max is not None:
+            in_window &= df['kWp'] < self.kwp_max
         df = df[~known | in_window].copy()
         print('kWp window ]{}, {}[: {} / {} installations kept ({} without kWp, kept).'.format(
-            self.kwp_min, self.kwp_max, len(df), n0, int((~known).sum())))
+            self.kwp_min, self.kwp_max if self.kwp_max is not None else 'inf',
+            len(df), n0, int((~known).sum())))
+        if df.empty:
+            return df
+
+        if self.solar_farm_mode != 'off':
+            with TIMINGS.stage('aggregation/solar_farm_check'):
+                flags, stats = buildings.flag_in_solar_farm(
+                    self._by_tile(df), os.path.join(self.temp_dir, 'solar_farms_wfs'),
+                    min_overlap=self.building_overlap)
+            df['in_solar_farm'] = df['installation_id'].map(flags)
+            n_in = int((df['in_solar_farm'] == True).sum())   # noqa: E712 (object column)
+            print('Solar farm check: {} installations in a ground-mounted / floating PV plant '
+                  '({} tiles failed).'.format(n_in, len(stats['tiles_failed'])))
+            if self.solar_farm_mode == 'drop':
+                df = df[df['in_solar_farm'] != True]           # noqa: E712
+                print('Solar farm installations dropped: {} kept.'.format(len(df)))
 
         if self.building_mode == 'off' or df.empty:
             print('Building check disabled.')
             return df
 
-        by_tile = {}
-        for iid, tile, geom in zip(df['installation_id'], df['tile_name'], df.geometry):
-            by_tile.setdefault(tile, []).append((iid, geom))
-
-        print('Checking {} installations against BD TOPO buildings (WFS, {} tiles)...'.format(
-            len(df), len(by_tile)))
+        print('Checking {} installations against BD TOPO buildings (WFS)...'.format(len(df)))
         with TIMINGS.stage('aggregation/building_check'):
             flags, stats = buildings.flag_on_building(
-                by_tile, os.path.join(self.temp_dir, 'buildings_wfs'),
+                self._by_tile(df), os.path.join(self.temp_dir, 'buildings_wfs'),
                 buffer_m=self.building_buffer, min_overlap=self.building_overlap)
         df['on_building'] = df['installation_id'].map(flags)
+        print('Building check: {} on a building, {} off, {} unknown ({} tiles failed).'.format(
+            int((df['on_building'] == True).sum()), int((df['on_building'] == False).sum()),  # noqa: E712
+            int(df['on_building'].isna().sum()), len(stats['tiles_failed'])))
 
-        n_on  = int((df['on_building'] == True).sum())    # noqa: E712 (object column)
-        n_off = int((df['on_building'] == False).sum())   # noqa: E712
-        n_unk = int(df['on_building'].isna().sum())
-        print('Building check: {} on a building, {} off, {} unknown '
-              '({} tiles failed, {} buildings fetched).'.format(
-                  n_on, n_off, n_unk, len(stats['tiles_failed']), stats['buildings_fetched']))
+        if self.parking_check:
+            with TIMINGS.stage('aggregation/parking_check'):
+                df['on_parking'] = self._on_parking(df)
+            print('Car park check (OSM): {} installations on a car park, {} of them off '
+                  'buildings.'.format(int((df['on_parking'] == True).sum()),          # noqa: E712
+                                      int(((df['on_parking'] == True) &              # noqa: E712
+                                           (df['on_building'] == False)).sum())))     # noqa: E712
 
         if self.building_mode == 'drop':
-            # unknown (service down) is kept: better a flagged row than a lost one
-            df = df[df['on_building'] != False]           # noqa: E712
-            print('Off-building installations dropped: {} kept.'.format(len(df)))
+            # kept: on a building, or on a car park (carports), or unknown
+            off = (df['on_building'] == False) & (df['on_parking'] != True)   # noqa: E712
+            if self.parking_check:
+                off &= df['on_parking'].notna()     # car parks unknown -> kept
+            df = df[~off]
+            print('Installations off buildings and off car parks dropped: {} kept.'.format(len(df)))
         return df
+
+    def _on_parking(self, df):
+        """on_parking per row (True / False; None when the OSM extract is unavailable)."""
+        try:
+            parks = osm.parkings(self.dpt, os.path.join(self.temp_dir, 'osm'))
+        except Exception as e:
+            print('[osm] car parks unavailable ({}), on_parking left empty.'.format(e))
+            return [None] * len(df)
+        if parks:
+            minx, miny, maxx, maxy = df.total_bounds
+            parks = np.asarray(parks, dtype=object)
+            box = shapely.box(minx - 50, miny - 50, maxx + 50, maxy + 50)
+            parks = list(parks[shapely.intersects(parks, box)])
+        shares = buildings.overlap_share(list(df.geometry), parks, self.building_buffer)
+        return [bool(s >= self.building_overlap) for s in shares]
 
     # ------------------------------------------------------------------
 
@@ -257,26 +433,24 @@ class Aggregation:
         pd.DataFrame(df[COLUMNS]).to_csv(
             os.path.join(self.outputs_dir, 'characteristics_{}.csv'.format(self.output_tag)), index=False)
 
-        def num(v):
-            return None if v is None or pd.isna(v) else float(v)
+        def val(v):
+            if v is None or (not isinstance(v, str) and pd.isna(v)):
+                return None
+            if isinstance(v, (bool, np.bool_)):
+                return bool(v)
+            if isinstance(v, (int, np.integer)):
+                return int(v)
+            if isinstance(v, (float, np.floating)):
+                return float(v)
+            return str(v)
 
         features = []
         wgs = df.to_crs(4326).geometry.values
-        for geom, row in zip(wgs, df.itertuples(index=False)):
+        for geom, row in zip(wgs, df[COLUMNS].itertuples(index=False)):
             features.append({
                 'type'      : 'Feature',
                 'geometry'  : mapping(geom),        # shapely rings are closed
-                'properties': {
-                    'installation_id': int(row.installation_id),
-                    'surface'        : num(row.surface),
-                    'tilt'           : num(row.tilt),
-                    'azimuth'        : num(row.azimuth),
-                    'kWp'            : num(row.kWp),
-                    'on_building'    : None if pd.isna(row.on_building) else bool(row.on_building),
-                    'dsm_status'     : row.dsm_status,
-                    'tilt_method'    : row.tilt_method,
-                    'azimuth_method' : row.azimuth_method,
-                },
+                'properties': {c: val(v) for c, v in zip(COLUMNS, row)},
             })
         path = os.path.join(self.outputs_dir, 'arrays_characteristics_{}.geojson'.format(self.output_tag))
         with open(path, 'w') as f:
@@ -289,6 +463,6 @@ class Aggregation:
         with TIMINGS.stage('aggregation/initialize'):
             gdf = self.initialize()
         df = self.characterize(gdf)
-        df = self.filter(df)
+        df = self.postprocess(df)
         with TIMINGS.stage('aggregation/export'):
             self.export(df)

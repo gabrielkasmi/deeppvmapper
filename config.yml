@@ -72,51 +72,73 @@ num_gpu        : 1
 seg_model      : 'model_bdappv_seg'
 
 # -------- Aggregation --------
-# kWp window: installations outside ]kwp_min, kwp_max[ are dropped.
-kwp_min : 1.7
-kwp_max : 36.1
+# Characterization of every polygon of arrays_{dpt}_{year}.geojson, each step
+#   only on what the previous one left empty:
+#   1. LiDAR HD (dsm_service), with the split of the polygons covering several
+#      roof planes (enable_split); a plane left without a value while its
+#      polygon has measured planes is set to too_few_points
+#   2. MNS Correl (dsm_fallback_service), computed from the BD ORTHO images,
+#      on the original polygon, without split, for the polygons with no LiDAR
+#      estimate and at least fallback_min_area m2 (projected)
+#   3. imputation: tilt_fallback / azimuth_fallback (scripts/src/fallback.py)
+#   Both surface models: Theil-Sen, a plane below 5 deg is 'flat' (azimuth
+#   empty: undefined, never imputed). Azimuth in degrees, 0 = north, clockwise.
+#   Traceability in the outputs: tilt_method, azimuth_method, dsm_status
+#   (LiDAR), correl_status, lidar_date.
+# dsm_service          : pypvroof DSM service ('fr-lidar' = IGN LiDAR HD MNS)
+# dsm_fallback_service : 'fr-correl' (IGN MNS Correl) | 'none'
+# dsm_workers          : concurrent DSM queries (mind the Geoplateforme rate limits)
+# dsm_retries          : passes again over the polygons that met a service error
+# enable_split         : split a polygon that covers several roof planes (LiDAR
+#                        only); each plane becomes its own installation
+# fallback_min_area    : min projected area (m2) to query the Correl
+# ic_method            : kWp-from-surface regression, 'clustered' (recommended) | 'linear'
+dsm_service          : 'fr-lidar'
+dsm_fallback_service : 'fr-correl'
+dsm_workers          : 8
+dsm_retries          : 1
+enable_split         : True
+fallback_min_area    : 4.0
+ic_method            : 'clustered'
+ic_clusters          : 4
 
-# building_filter : check of the detections against BD TOPO buildings, queried
-#   on the fly from the IGN Geoplateforme WFS (no BD TOPO download).
-#   'flag' = keep every installation, on_building True/False in the outputs
-#   'drop' = remove the installations that are off buildings
-#   'off'  = no check (on_building left empty)
-#   on_building is empty (unknown) when the service failed for that tile;
-#   such installations are never dropped.
-# building_buffer_m    : buildings grown by this margin (orthophoto / BD TOPO
-#                        misregistration)
-# building_min_overlap : share of the polygon area that must lie on buildings
-building_filter      : 'flag'
+# tilt_fallback       : 'dpt_size_median' (median LiDAR tilt of the department
+#                       in the same class of projected area, else the
+#                       department median) | 'none' (tilt, surface, kWp left
+#                       empty; the kWp window does not judge these rows)
+# fallback_min_group  : min LiDAR tilts in a class to use its median
+# azimuth_fallback    : 'bbox' (normal to the long side of the rotated bounding
+#                       box, south-facing side) | 'none'
+# bbox_min_elongation : bbox azimuth only when long / short side >= this
+tilt_fallback       : 'dpt_size_median'
+fallback_min_group  : 30
+azimuth_fallback    : 'bbox'
+bbox_min_elongation : 1.3
+
+# Post-processing, on each installation (roof plane):
+# kWp window: installations with kWp <= kwp_min (or >= kwp_max when set) are
+#   dropped. kwp_max : null = no upper bound (large roofs and carports kept).
+kwp_min : 1.0
+kwp_max : null
+
+# solar_farm_filter : BD TOPO ground-mounted / agrivoltaic and floating PV
+#   plants (WFS, layer zone_d_activite_ou_d_interet); rooftop plants are kept.
+#   'drop' = remove the installations in such a plant | 'flag' = in_solar_farm
+#   only | 'off'
+solar_farm_filter : 'drop'
+
+# building_filter : check of the installations against BD TOPO buildings
+#   (IGN Geoplateforme WFS, queried per tile, cached in temp_dir) and OSM car
+#   parks (parking_check: Geofabrik regional extract, downloaded into temp_dir;
+#   keeps the solar carports, which BD TOPO does not map as buildings).
+#   'drop' = keep the installations on a building OR on a car park
+#   'flag' = keep everything, on_building / on_parking in the outputs
+#   'off'  = no check
+#   An installation whose check failed (service down) is kept, flag empty.
+# building_buffer_m    : buildings and car parks grown by this margin
+#                        (orthophoto / BD TOPO misregistration)
+# building_min_overlap : share of the polygon area that must lie on them
+building_filter      : 'drop'
+parking_check        : True
 building_buffer_m    : 1.0
 building_min_overlap : 0.5
-
-# Characterization: tilt and azimuth measured on the IGN LiDAR HD surface model
-#   (pypvroof Theil-Sen, queried online, no download). Azimuth in degrees,
-#   0 = north, clockwise. Where the LiDAR gives no estimate, the reason is in
-#   dsm_status and the characteristics are empty unless a fallback is set.
-# dsm_service  : pypvroof DSM service ('fr-lidar' = IGN LiDAR HD MNS)
-# dsm_workers  : concurrent LiDAR queries (mind the Geoplateforme rate limits)
-# enable_split : split a polygon that covers several roof planes; each plane
-#                becomes its own installation (own row, own id, own geometry)
-# ic_method    : kWp-from-surface regression, 'clustered' (recommended) | 'linear'
-dsm_service  : 'fr-lidar'
-dsm_workers  : 8
-enable_split : True
-ic_method    : 'clustered'
-ic_clusters  : 4
-
-# Fallbacks for the installations without a LiDAR estimate (scripts/src/fallback.py).
-#   tilt_method / azimuth_method in the outputs: 'lidar' or the fallback used.
-# tilt_fallback       : 'none' (empty tilt, surface, kWp; the kWp window does
-#                       not judge these rows) | 'dpt_size_median' (median LiDAR
-#                       tilt of the department in the same class of projected
-#                       area, else the department median; the kWp window then
-#                       applies to every row)
-# fallback_min_group  : min LiDAR tilts in a class to use its median
-# azimuth_fallback    : 'none' | 'bbox' (normal to the long side of the rotated
-#                       bounding box, south-facing side)
-# bbox_min_elongation : bbox azimuth only when long / short side >= this
-tilt_fallback       : 'none'
-fallback_min_group  : 30
-azimuth_fallback    : 'none'
-bbox_min_elongation : 1.3
