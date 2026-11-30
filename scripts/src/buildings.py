@@ -221,3 +221,14 @@ def flag_on_parking(polygons_by_tile, cache_dir, buffer_m=1.0, min_overlap=0.5,
     """On a BD TOPO car park (see flag_overlap); combined with the OSM car parks."""
     return flag_overlap(polygons_by_tile, fetch_parkings, cache_dir, buffer_m,
                         min_overlap, margin_m, workers, 'BD TOPO car parks')
+
+
+def cached_features(cache_dir, tiles):
+    """Geometries cached by flag_overlap for these tiles (tiles without a cache skipped)."""
+    out = []
+    for tile in tiles:
+        path = os.path.join(cache_dir, '{}.json'.format(tile))
+        if os.path.isfile(path):
+            with open(path) as f:
+                out += [shapely.from_wkb(bytes.fromhex(h)) for h in json.load(f)]
+    return out

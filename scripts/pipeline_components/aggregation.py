@@ -58,6 +58,10 @@ Post-processing, on each output row (plane):
      are kept only on a BD TOPO building, on a car park or in a BD TOPO
      rooftop PV plant (max_split_filter), even with building_filter flag/off;
      the ones kept are flagged review=True.
+  4. Carports (carport_merge): the installations on a car park and off
+     buildings are merged into one row per car park (scripts/src/carports.py):
+     MultiPolygon of the detected polygons, summed surface, weighted median
+     tilt, weighted circular mean azimuth, kWp recomputed.
 BD TOPO is queried on the WFS per tile (cached in temp_dir); the OSM car parks
 come from the Geofabrik regional extract (downloaded into temp_dir).
 Sources: IGN (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO), (c) OpenStreetMap
@@ -77,6 +81,7 @@ import shapely
 from shapely.geometry import mapping, shape
 
 import buildings
+import carports
 import fallback
 import osm
 import splits
@@ -279,6 +284,9 @@ class Aggregation:
             opposite_deg=float(configuration.get('split_opposite_deg', 150.0)),
             same_deg=float(configuration.get('split_same_deg', 30.0)))
         self.max_split_mode   = _choice(configuration, 'max_split_filter', 'drop', ('drop', 'flag'))
+        self.carport_merge    = bool(configuration.get('carport_merge', True))
+        self._reg             = None
+        self._park_geoms      = []
 
     # ------------------------------------------------------------------
 
@@ -359,14 +367,8 @@ class Aggregation:
 
         # kWp from the surface with pypvroof's regression (fitted once on the
         # BDAPPV metadata; no tilt method involved since the tilt is given)
-        reg = MetadataExtraction(p={'tilt-method': 'constant',
-                                    'regression-type': self.method_ic,
-                                    'regression-clusters': self.ic_clusters})
-        out['kWp'] = [reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
-                      for t, a in zip(out['tilt'], out['surface'])]
-
-        c = out.geometry.centroid.to_crs(4326)             # centroid in Lambert 93
-        out['lon'], out['lat'] = c.x.values, c.y.values
+        out['kWp'] = self._kwp(out['tilt'], out['surface'])
+        self._lonlat(out)
         out['installation_id'] = np.arange(len(out))
         for col in ('on_building', 'on_parking', 'in_solar_farm'):
             out[col] = None
@@ -443,7 +445,41 @@ class Aggregation:
                 off &= df['on_parking'].notna()     # car parks unknown -> kept
             df = df[~off]
             print('Installations off buildings and off car parks dropped: {} kept.'.format(len(df)))
-        return df
+        return self._merge_carports(df)
+
+    def _kwp(self, tilt, surface):
+        """kWp from the surface with pypvroof's regression (fitted once on BDAPPV)."""
+        if self._reg is None:
+            self._reg = MetadataExtraction(p={'tilt-method': 'constant',
+                                              'regression-type': self.method_ic,
+                                              'regression-clusters': self.ic_clusters})
+        return [self._reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
+                for t, a in zip(tilt, surface)]
+
+    @staticmethod
+    def _lonlat(df):
+        c = df.geometry.centroid.to_crs(4326)              # centroid in Lambert 93
+        df['lon'], df['lat'] = c.x.values, c.y.values
+
+    def _merge_carports(self, df):
+        """One row per car park for the carports (on a car park, off buildings)."""
+        if not (self.carport_merge and self.parking_check) or df.empty:
+            return df
+        is_cp = ((df['on_parking'] == True) & (df['on_building'] != True)).values   # noqa: E712
+        if is_cp.sum() < 2:
+            return df
+        parks = carports.car_parks(self._park_geoms, self.building_buffer)
+        merged, n = carports.merge(df[is_cp], parks)
+        if n:
+            m = merged['n_parts'].values > 1
+            merged.loc[m, 'kWp'] = self._kwp(merged.loc[m, 'tilt'], merged.loc[m, 'surface'])
+            sub = merged[m].copy()
+            self._lonlat(sub)
+            merged.loc[m, 'lon'], merged.loc[m, 'lat'] = sub['lon'].values, sub['lat'].values
+        out = pd.concat([df[~is_cp], merged])
+        print('Carports: {} installations on car parks off buildings merged into {} rows '
+              '({} car parks with several rows).'.format(int(is_cp.sum()), len(merged), n))
+        return gpd.GeoDataFrame(out, geometry='geometry', crs=df.crs)
 
     def _drop_max_splits(self, df):
         """
@@ -489,6 +525,7 @@ class Aggregation:
         says so, None only when both failed for the row.
         """
         ids = df['installation_id']
+        self._park_geoms = []
         try:
             parks = osm.parkings(self.dpt, os.path.join(self.temp_dir, 'osm'))
             if parks:
@@ -499,6 +536,7 @@ class Aggregation:
             shares = buildings.overlap_share(list(df.geometry), parks, self.building_buffer)
             on_osm = pd.Series([bool(s >= self.building_overlap) for s in shares], index=df.index,
                                dtype=object)
+            self._park_geoms = list(parks)
         except Exception as e:
             print('[osm] WARNING: OSM car parks unavailable ({}); BD TOPO car parks only.'.format(e))
             on_osm = pd.Series(None, index=df.index, dtype=object)
@@ -507,6 +545,8 @@ class Aggregation:
             self._by_tile(df), os.path.join(self.temp_dir, 'parkings_wfs'),
             buffer_m=self.building_buffer, min_overlap=self.building_overlap)
         on_topo = ids.map(flags)
+        self._park_geoms = self._park_geoms + buildings.cached_features(
+            os.path.join(self.temp_dir, 'parkings_wfs'), self._by_tile(df).keys())
         print('Car parks: {} installations on an OSM car park, {} on a BD TOPO car park '
               '({} tiles failed).'.format(int((on_osm == True).sum()), int((on_topo == True).sum()),  # noqa: E712
                                          len(stats['tiles_failed'])))

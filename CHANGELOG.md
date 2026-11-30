@@ -24,6 +24,9 @@ All notable changes to this project will be documented in this file.
   merged back and dropped, unless on a BD TOPO building, on an OSM car park
   or in a BD TOPO rooftop PV plant: then kept and flagged `review`
   (`max_split_filter`). New column `review`.
+- Carports merged into one row per car park (`carport_merge`,
+  `scripts/src/carports.py`): MultiPolygon of the detected polygons, summed
+  surface, area-weighted median tilt and circular mean azimuth.
 - Tests (`tests/`, no network or GPU).
 
 ### Changed

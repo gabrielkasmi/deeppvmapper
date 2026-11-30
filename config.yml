@@ -163,5 +163,11 @@ solar_farm_filter : 'drop'
 # building_min_overlap : share of the polygon area that must lie on them
 building_filter      : 'drop'
 parking_check        : True
+# carport_merge : the installations on a car park and off buildings (solar
+#   carports, one row per canopy row) are merged into one row per car park:
+#   MultiPolygon of the detected polygons, surface = sum of the members,
+#   tilt = area-weighted median, azimuth = area-weighted circular mean of the
+#   pitched members (empty when flat), kWp recomputed. False = one row each.
+carport_merge        : True
 building_buffer_m    : 1.0
 building_min_overlap : 0.5
