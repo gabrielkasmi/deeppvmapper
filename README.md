@@ -58,6 +58,7 @@ With `DEPTS` set, the container runs the whole chain for each department: downlo
 | `MAX_TILES` | process only the first N tiles of each department (test or profiling run); downloads are then kept |
 | `PROFILE=1` | also write the per-stage timings (`timings_{dpt}_{year}.json`); on by default with `MAX_TILES` |
 | `KEEP_DATA=1` | never delete the downloaded tiles |
+| `STEPS=3` | step 3 only (characterization + post-processing) from the `arrays_{d}_{yyyy}.geojson` already in `OUTPUT_DIR`: no image download, CPU is enough; departments already characterized are skipped |
 | `TEMP_DIR` | working directory (default `/root/dpvm-temp`, on the container disk; with `decoder: cpu` it also holds ~2 GB per tile being decoded) |
 | `OUTPUT_DIR` | outputs directory (default `/workspace/output`) |
 
