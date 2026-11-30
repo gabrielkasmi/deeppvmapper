@@ -49,11 +49,12 @@ def test_resolve():
         3: [(30, 170, True), (20, 190, True)],                 # same: merged
         4: [(30, 180, True), (np.nan, np.nan, False)],         # other: merged + review
         5: [(30, 0, True), (30, 90, True), (30, 180, True)],   # multi: merged + review
+        6: [(30, 0, True)] * 4,                                # max (cap 4): merged, no review
     })
-    out, counts = splits.resolve(rows, polys)
-    assert counts == {'opposite': 1, 'flat': 1, 'same': 1, 'other': 1, 'multi': 1}
+    out, counts = splits.resolve(rows, polys, max_planes=4)
+    assert counts == {'opposite': 1, 'flat': 1, 'same': 1, 'other': 1, 'multi': 1, 'max': 1}
     n = out.groupby('polygon_id').size().to_dict()
-    assert n == {0: 1, 1: 2, 2: 2, 3: 1, 4: 1, 5: 1}
+    assert n == {0: 1, 1: 2, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1}
     assert (out.groupby('polygon_id').n_parts.first() == pd.Series(n)).all()
     by = out.set_index('polygon_id')
     assert pd.isna(by.loc[0, 'split_category']) and not by.loc[0, 'review']
@@ -61,6 +62,7 @@ def test_resolve():
     assert not out[out.polygon_id.isin([1, 2])].review.any()
     assert by.loc[3, 'split_category'] == 'same' and not by.loc[3, 'review']
     assert by.loc[4, 'review'] and by.loc[5, 'review']
+    assert by.loc[6, 'split_category'] == 'max' and not by.loc[6, 'review']
     # merged row: original polygon, largest measured plane (part 1 is 20 m2 vs 15)
     assert by.loc[3, 'geometry'].equals(polys.geometry[3])
     assert (by.loc[3, 'tilt'], by.loc[3, 'azimuth']) == (20, 190)

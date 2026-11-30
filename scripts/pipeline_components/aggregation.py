@@ -42,8 +42,9 @@ Correl pass, empty when not queried), lidar_date.
 
 Split polygons (split_rules, scripts/src/splits.py): two opposite or two flat
 planes stay split; two planes of the same orientation are merged back; other
-pairs, 3+ planes and polygons at the plane cap (split_max_planes) are merged
-back and flagged review=True. The category (working column split_category)
+pairs and 3+ planes are merged back and flagged review=True; polygons at
+the plane cap (split_max_planes) are merged back, to be dropped by the
+post-processing (mostly ground-mounted plants). The category (working column split_category)
 is not exported: n_parts > 1 marks a kept split, review the rows to check.
 
 Post-processing, on each output row (plane):
@@ -55,7 +56,8 @@ Post-processing, on each output row (plane):
      BD TOPO does not map as buildings). Unknown (service down) is kept.
      Polygons at the plane cap (split_category 'max', mostly ground plants)
      are kept only on a BD TOPO building, on an OSM car park or in a BD TOPO
-     rooftop PV plant (max_split_filter), even with building_filter flag/off.
+     rooftop PV plant (max_split_filter), even with building_filter flag/off;
+     the ones kept are flagged review=True.
 BD TOPO is queried on the WFS per tile (cached in temp_dir); the OSM car parks
 come from the Geofabrik regional extract (downloaded into temp_dir).
 Sources: IGN (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO), (c) OpenStreetMap
@@ -327,7 +329,8 @@ class Aggregation:
             out, counts = splits.resolve(out, gdf, **self.split_params)
             if counts:
                 print('Split polygons: {} (kept split: opposite, flat; merged back: same; '
-                      'merged and flagged for review: other, multi, max).'.format(counts))
+                      'merged and flagged for review: other, multi; merged, to be dropped '
+                      'unless on a roof: max).'.format(counts))
         else:
             out['split_category'], out['review'], out['plane_surface'] = None, False, np.nan
         area = out.geometry.area.values                       # projected, m2
@@ -448,13 +451,18 @@ class Aggregation:
         ground-mounted plants: kept only when on a BD TOPO building, on an
         OSM car park (carports) or in a BD TOPO rooftop PV plant, whatever
         building_filter says. A few rooftop plants are lost; that minimizes
-        the error overall. Kept when the rooftop-plant check failed.
+        the error overall. Kept when the rooftop-plant check failed. The
+        ones kept are flagged review=True.
         """
         self._rooftop_ids = set()
-        if not self.split_rules or self.max_split_mode != 'drop' or df.empty:
+        if not self.split_rules or df.empty:
             return df
         is_max = (df['split_category'] == 'max').values
         if not is_max.any():
+            return df
+        if self.max_split_mode != 'drop':                   # 'flag': kept, to review
+            df = df.copy()
+            df.loc[is_max, 'review'] = True
             return df
         with TIMINGS.stage('aggregation/rooftop_plant_check'):
             flags, stats = buildings.flag_in_rooftop_plant(
@@ -469,6 +477,7 @@ class Aggregation:
                   int((is_max & on_site).sum()), int((in_plant == True).sum()),  # noqa: E712
                   int(drop.sum()), len(stats['tiles_failed'])))
         df = df[~drop].copy()
+        df.loc[(df['split_category'] == 'max').values, 'review'] = True   # on a roof: review
         self._rooftop_ids = set(df.loc[(in_plant[~drop] == True).values, 'installation_id'])  # noqa: E712
         return df
 

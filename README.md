@@ -111,7 +111,7 @@ One row is one installation: a continuous set of modules on one roof plane. Seve
 | `tilt_method`, `azimuth_method` | where the value comes from: `lidar`, `correl`, `dpt_size_median` / `dpt_median` (tilt), `bbox` (azimuth) |
 | `dsm_status`, `correl_status`, `lidar_date` | LiDAR status (why there is no LiDAR value), status of the Correl pass, date of the LiDAR acquisition |
 | `on_building`, `on_parking`, `in_solar_farm` | on a BD TOPO building, on an OSM car park, in a BD TOPO ground-mounted / floating PV plant |
-| `review` | True for the rows to review first (ambiguous roof-plane splits, merged back) |
+| `review` | True for the rows to review first: ambiguous roof-plane splits merged back, and polygons at the plane cap kept on a roof |
 
 Commune codes and building identifiers (RNB) are not attached here; they come from a spatial join on the polygons.
 

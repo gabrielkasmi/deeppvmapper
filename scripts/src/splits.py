@@ -13,10 +13,11 @@ Rules from a visual review of the split polygons of the recharacterized base
   other      2, anything else (one flat, one plane with no
              value, azimuths in between)                    merged back, flagged for review
   multi      3 to max_planes - 1                            merged back, flagged for review
-  max        max_planes (the pypvroof cap)                  merged back, flagged for review;
-                                                            mostly ground-mounted plants: the
-                                                            post-processing drops them unless
-                                                            they lie in a BD TOPO rooftop plant
+  max        max_planes (the pypvroof cap)                  merged back, to be dropped: mostly
+                                                            ground-mounted plants. The
+                                                            post-processing keeps (and flags for
+                                                            review) only those on a building, on
+                                                            a car park or in a rooftop plant
 
 A merged polygon is the original polygon, one row, with the tilt, azimuth
 and statuses of its largest measured plane, and a surface that sums the
@@ -28,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 KEPT   = ('opposite', 'flat')
-REVIEW = ('other', 'multi', 'max')
+REVIEW = ('other', 'multi')        # 'max': flagged by the post-processing when kept
 
 
 def angdiff(a, b):

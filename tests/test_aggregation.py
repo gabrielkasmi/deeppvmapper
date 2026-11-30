@@ -205,9 +205,11 @@ def test_max_split_kept_on_building_car_park_or_rooftop_plant(characterized, che
                         lambda by_tile, cache_dir, **kw: (
                             {k: k in rooftop for e in by_tile.values() for k, _ in e},
                             {'tiles_failed': []}))
-    kept = set(agg.postprocess(out).polygon_id)
+    kept_df = agg.postprocess(out)
+    kept = set(kept_df.polygon_id)
     assert 1 not in kept                                    # off building / car park, no rooftop plant
     assert {2, 3, 4} <= kept                                # rooftop plant / building / car park
+    assert kept_df[kept_df.polygon_id.isin([2, 3, 4])].review.all()   # kept on a roof: review
 
 
 # ------------------------------------------------------------ post-processing
