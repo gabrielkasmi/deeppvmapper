@@ -17,6 +17,11 @@ set -uo pipefail
 #   KEEP_DATA=1                 never delete the downloaded BD ORTHO
 #                               (default: 1 when MAX_TILES is set, so repeated
 #                               profiling runs reuse the same download)
+#   STEPS=3                     step 3 only (characterization + post-processing)
+#                               from OUTPUT_DIR/arrays_{d}_{yyyy}.geojson: no image
+#                               download, CPU is enough; a department whose
+#                               characteristics_{d}_{yyyy}.csv exists is skipped
+#                               (default: all steps)
 #   TEMP_DIR=/root/dpvm-temp    one sub-folder per department and year (TEMP_DIR/D017_2024):
 #                               a failed department keeps its own state for
 #                               resuming without polluting the next one
@@ -55,6 +60,7 @@ else
     PROFILE="${PROFILE:-0}"
 fi
 FAILED_DOWNLOADS=" "
+STEPS="${STEPS:-all}"
 
 # Optional overrides written into CONFIG_FILE (left untouched when unset).
 TEMP_DIR="${TEMP_DIR:-}"
@@ -150,6 +156,13 @@ update_config() {
     fi
     [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}_${year}"
     [ -n "$OUTPUT_DIR" ]   && set_config_key outputs_dir        "$OUTPUT_DIR"
+    local s12=True
+    [ "$STEPS" = "3" ] && s12=False
+    # unquoted booleans ('False' quoted would be a truthy string)
+    sed -i.bak -e "s|^run_classification[[:space:]]*:.*$|run_classification : ${s12}|" \
+               -e "s|^run_segmentation[[:space:]]*:.*$|run_segmentation   : ${s12}|" \
+               -e "s|^run_aggregation[[:space:]]*:.*$|run_aggregation    : True|" \
+               "$CONFIG_FILE" && rm -f "${CONFIG_FILE}.bak"
     if [ "$USE_TILES" -eq 1 ]; then
         update_tiles_list "$dept"
     fi
@@ -159,7 +172,9 @@ download_next() {
     local dept=$1
     local year=$2
 
-    if [ -d "${IMAGES_BASE}/D${dept}_${year}" ]; then
+    if [ "$STEPS" = "3" ]; then
+        PREFETCH_IMG_PID=""
+    elif [ -d "${IMAGES_BASE}/D${dept}_${year}" ]; then
         echo "[PREFETCH] Images D${dept}_${year} already on disk, skipped."
         PREFETCH_IMG_PID=""
     else
@@ -250,7 +265,16 @@ for i in "${!DEPTS_YEARS[@]}"; do
         download_next $NEXT_DEPT $NEXT_YEAR
     fi
 
-    if download_failed "$DEPT"; then
+    D_TAG="$(echo "$DEPT" | sed 's/^0*//')_${YEAR}"
+    OUT="$(sed -n "s|^outputs_dir[[:space:]]*:[[:space:]]*'\{0,1\}\([^']*\)'\{0,1\}[[:space:]]*$|\1|p" "$CONFIG_FILE")"
+    case "$OUT" in /*) ;; *) OUT="${CODE_DIR}/${OUT}" ;; esac
+    if [ "$STEPS" = "3" ] && [ -f "${OUT}/characteristics_${D_TAG}.csv" ]; then
+        echo "[SKIP] D${DEPT}_${YEAR} already characterized."
+        echo "SKIP D${DEPT}_${YEAR} - already done - $(date)" >> $LOG_FILE
+    elif [ "$STEPS" = "3" ] && [ ! -f "${OUT}/arrays_${D_TAG}.geojson" ]; then
+        echo "[SKIP] ${OUT}/arrays_${D_TAG}.geojson not found."
+        echo "FAIL D${DEPT}_${YEAR} - arrays not found - $(date)" >> $LOG_FILE
+    elif download_failed "$DEPT"; then
         echo "[SKIP] D${DEPT} download incomplete - main.py not started."
         echo "FAIL D${DEPT}_${YEAR} - not started (incomplete download) - $(date)" >> $LOG_FILE
     else
@@ -261,7 +285,9 @@ for i in "${!DEPTS_YEARS[@]}"; do
         if python main.py --dpt "$DEPT" --year "$YEAR" --config "$CONFIG_FILE" ${MAX_TILES:+--max-tiles "$MAX_TILES"} $([ "$PROFILE" = "1" ] && echo --profile); then
             echo "[DONE] D${DEPT} finished."
             echo "OK   D${DEPT}_${YEAR} - $(date)" >> $LOG_FILE
-            if [ "$KEEP_DATA" = "1" ]; then
+            if [ "$STEPS" = "3" ]; then
+                :
+            elif [ "$KEEP_DATA" = "1" ]; then
                 remaining_downloads "$DEPT" "$YEAR"
             else
                 cleanup $DEPT $YEAR

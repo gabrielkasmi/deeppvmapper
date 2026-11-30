@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased] - 2.0.0
 
 ### Added
+- `run.sh`: `STEPS=3` runs the characterization + post-processing only, from
+  the arrays already in `OUTPUT_DIR` (no image download, CPU is enough).
 - Training scaffold for candidate segmentation backbones on BDAPPV, under 
   `training/` (refs #11, contributed by @ojask3150).
 - Merge of the polygons cut by a tile border, before `arrays_{dpt}_{year}.geojson`.
