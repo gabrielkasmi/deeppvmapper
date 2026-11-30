@@ -40,6 +40,7 @@ ZONES      = 'BDTOPO_V3:zone_d_activite_ou_d_interet'
 # BD TOPO nature_detaillee of the PV plants that are NOT on buildings
 SOLAR_FARMS = ('Centrale photovolta\u00efque sol ou agrivolta\u00efque',
                'Centrale photovolta\u00efque flottante')
+ROOFTOP_PLANTS = ('Centrale photovolta\u00efque sur b\u00e2ti',)
 PAGE_SIZE  = 5000          # server-side cap of the Geoplateforme WFS
 USER_AGENT = 'deeppvmapper'
 
@@ -101,11 +102,21 @@ def fetch_buildings(bbox, session=None, **kw):
     return [g for g, _ in fetch_features(bbox, LAYER, session=session, **kw)]
 
 
-def fetch_solar_farms(bbox, session=None, **kw):
-    """BD TOPO ground-mounted / agrivoltaic and floating PV plants intersecting bbox."""
+def fetch_pv_plants(bbox, natures, session=None, **kw):
+    """BD TOPO power plants intersecting bbox whose nature_detaillee is in natures."""
     feats = fetch_features(bbox, ZONES, session=session, cql="nature='Centrale \u00e9lectrique'",
                            properties='geometrie,cleabs,nature_detaillee', **kw)
-    return [g for g, p in feats if p.get('nature_detaillee') in SOLAR_FARMS]
+    return [g for g, p in feats if p.get('nature_detaillee') in natures]
+
+
+def fetch_solar_farms(bbox, session=None, **kw):
+    """BD TOPO ground-mounted / agrivoltaic and floating PV plants intersecting bbox."""
+    return fetch_pv_plants(bbox, SOLAR_FARMS, session=session, **kw)
+
+
+def fetch_rooftop_plants(bbox, session=None, **kw):
+    """BD TOPO rooftop PV plants (centrale sur bati) intersecting bbox."""
+    return fetch_pv_plants(bbox, ROOFTOP_PLANTS, session=session, **kw)
 
 
 def overlap_share(polygons, buildings, buffer_m):
@@ -185,3 +196,10 @@ def flag_in_solar_farm(polygons_by_tile, cache_dir, buffer_m=0.0, min_overlap=0.
     """in_solar_farm flags (see flag_overlap)."""
     return flag_overlap(polygons_by_tile, fetch_solar_farms, cache_dir, buffer_m,
                         min_overlap, margin_m, workers, 'solar farms')
+
+
+def flag_in_rooftop_plant(polygons_by_tile, cache_dir, buffer_m=0.0, min_overlap=0.5,
+                          margin_m=50.0, workers=4):
+    """In a BD TOPO rooftop PV plant (see flag_overlap)."""
+    return flag_overlap(polygons_by_tile, fetch_rooftop_plants, cache_dir, buffer_m,
+                        min_overlap, margin_m, workers, 'rooftop plants')

@@ -102,6 +102,23 @@ fallback_min_area    : 4.0
 ic_method            : 'clustered'
 ic_clusters          : 4
 
+# split_rules : what to do with the polygons the LiDAR split into planes
+#   (scripts/src/splits.py, from a visual review of the split polygons):
+#   2 opposite planes (azimuths >= split_opposite_deg apart) or 2 flat planes:
+#   kept split; 2 planes < split_same_deg apart: merged back into the original
+#   polygon; other pairs, 3+ planes, and split_max_planes planes (the pypvroof
+#   cap): merged back and flagged review = True. A merged polygon takes the
+#   tilt / azimuth of its largest measured plane; its surface sums the planes.
+#   False = every plane stays its own row.
+# max_split_filter : polygons at the plane cap are mostly ground-mounted
+#   plants. 'drop' = removed unless in a BD TOPO rooftop PV plant (WFS)
+#   | 'flag' = kept (review = True)
+split_rules        : True
+split_opposite_deg : 150
+split_same_deg     : 30
+split_max_planes   : 16
+max_split_filter   : 'drop'
+
 # tilt_fallback       : 'dpt_size_median' (median LiDAR tilt of the department
 #                       in the same class of projected area, else the
 #                       department median) | 'none' (tilt, surface, kWp left

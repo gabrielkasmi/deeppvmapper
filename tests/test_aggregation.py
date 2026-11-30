@@ -102,8 +102,9 @@ def test_lidar_rows(characterized):
     assert np.isfinite(r.kWp) and r.surface == pytest.approx(20 / np.cos(np.radians(30)))
 
 
-def test_unmeasured_plane_of_a_measured_polygon(characterized):
-    _, out, _ = characterized
+def test_unmeasured_plane_of_a_measured_polygon(services):
+    agg = aggregation.Aggregation(config(split_rules=False), '0')
+    out = agg.characterize(polygons())
     parts = out[out.polygon_id == SPLIT_PARTIAL].sort_values('part')
     assert len(parts) == 2 and (parts.n_parts == 2).all()
     assert parts.iloc[0].tilt_method == 'lidar'
@@ -182,6 +183,27 @@ def test_bad_option_rejected():
         aggregation.Aggregation(config(tilt_fallback='lut'), '0')
     with pytest.raises(ValueError):
         aggregation.Aggregation(config(solar_farm_filter='yes'), '0')
+
+
+def test_split_with_an_unmeasured_plane_merged_and_flagged(characterized):
+    _, out, _ = characterized
+    r = one(out, SPLIT_PARTIAL)                             # 'other': merged back, review
+    assert r.split_category == 'other' and r.review == True and r.n_parts == 1   # noqa: E712
+    assert (r.tilt, r.azimuth, r.tilt_method) == (30., 90., 'lidar')          # largest measured plane
+    assert r.surface == pytest.approx(20 / np.cos(np.radians(30)))
+    assert one(out, 0).review == False and pd.isna(one(out, 0).split_category)  # noqa: E712
+
+
+def test_max_split_dropped_unless_rooftop_plant(characterized, checks, monkeypatch):
+    agg, out, _ = characterized
+    out.loc[out.polygon_id.isin([1, 2]), 'split_category'] = 'max'
+    rooftop = {int(out.loc[out.polygon_id == 2, 'installation_id'].iloc[0])}
+    monkeypatch.setattr(aggregation.buildings, 'flag_in_rooftop_plant',
+                        lambda by_tile, cache_dir, **kw: (
+                            {k: k in rooftop for e in by_tile.values() for k, _ in e},
+                            {'tiles_failed': []}))
+    kept = agg.postprocess(out)
+    assert 1 not in kept.polygon_id.values and 2 in kept.polygon_id.values
 
 
 # ------------------------------------------------------------ post-processing

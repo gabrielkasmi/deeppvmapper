@@ -40,10 +40,17 @@ Traceability: tilt_method ('lidar' | 'correl' | 'dpt_size_median' |
 (LiDAR status: why there is no LiDAR value), correl_status (status of the
 Correl pass, empty when not queried), lidar_date.
 
+Split polygons (split_rules, scripts/src/splits.py): two opposite or two flat
+planes stay split; two planes of the same orientation are merged back; other
+pairs, 3+ planes and polygons at the plane cap (split_max_planes) are merged
+back and flagged review=True. split_category records the category.
+
 Post-processing, on each output row (plane):
   1. kWp window: rows with kWp <= kwp_min (or >= kwp_max when set) are dropped.
   2. Solar farms: rows on a BD TOPO ground-mounted / agrivoltaic or floating
      PV plant are dropped (in_solar_farm). Rooftop plants are kept.
+     Polygons at the plane cap (split_category 'max', mostly ground plants)
+     are dropped unless in a BD TOPO rooftop plant (max_split_filter).
   3. Buildings: a row is kept when it lies on a BD TOPO building
      (on_building) or on an OSM car park (on_parking, solar carports, which
      BD TOPO does not map as buildings). Unknown (service down) is kept.
@@ -68,6 +75,7 @@ from shapely.geometry import mapping, shape
 import buildings
 import fallback
 import osm
+import splits
 from timing import TIMINGS
 
 from pypvroof import MetadataExtraction
@@ -77,7 +85,7 @@ from pypvroof.bulk import characterize_roofs
 COLUMNS = ['installation_id', 'polygon_id', 'part', 'n_parts',
            'surface', 'tilt', 'azimuth', 'kWp', 'lat', 'lon', 'tile_name',
            'tilt_method', 'azimuth_method', 'dsm_status', 'correl_status', 'lidar_date',
-           'on_building', 'on_parking', 'in_solar_farm']
+           'on_building', 'on_parking', 'in_solar_farm', 'split_category', 'review']
 
 # Theil-Sen statuses that come with a tilt (azimuth undefined when flat)
 ESTIMATED = ('ok', 'flat')
@@ -259,6 +267,13 @@ class Aggregation:
         self.parking_check    = bool(configuration.get('parking_check', True))
         self.solar_farm_mode  = _choice(configuration, 'solar_farm_filter', 'drop', ('drop', 'flag', 'off'))
 
+        self.split_rules      = bool(configuration.get('split_rules', True))
+        self.split_params     = dict(
+            max_planes=int(configuration.get('split_max_planes', 16)),
+            opposite_deg=float(configuration.get('split_opposite_deg', 150.0)),
+            same_deg=float(configuration.get('split_same_deg', 30.0)))
+        self.max_split_mode   = _choice(configuration, 'max_split_filter', 'drop', ('drop', 'flag'))
+
     # ------------------------------------------------------------------
 
     def initialize(self):
@@ -304,6 +319,13 @@ class Aggregation:
                                      self.dsm_workers, self.dsm_retries)
 
         out = combine(gdf, lidar, correl)
+        if self.split_rules and self.enable_split:
+            out, counts = splits.resolve(out, gdf, **self.split_params)
+            if counts:
+                print('Split polygons: {} (kept split: opposite, flat; merged back: same; '
+                      'merged and flagged for review: other, multi, max).'.format(counts))
+        else:
+            out['split_category'], out['review'], out['plane_surface'] = None, False, np.nan
         area = out.geometry.area.values                       # projected, m2
         tilt = out['tilt'].astype(float).values
         azimuth = out['azimuth'].astype(float).values
@@ -324,6 +346,9 @@ class Aggregation:
         out['tilt'], out['azimuth'] = tilt, azimuth
         out['tilt_method'], out['azimuth_method'] = tilt_method, azimuth_method
         out['surface'] = area / np.cos(np.radians(tilt))      # NaN where no tilt
+        merged = out['plane_surface'].notna().values           # merged split: sum of its planes
+        out.loc[merged, 'surface'] = out.loc[merged, 'plane_surface']
+        out = out.drop(columns='plane_surface')
 
         # kWp from the surface with pypvroof's regression (fitted once on the
         # BDAPPV metadata; no tilt method involved since the tilt is given)
@@ -380,6 +405,9 @@ class Aggregation:
                 df = df[df['in_solar_farm'] != True]           # noqa: E712
                 print('Solar farm installations dropped: {} kept.'.format(len(df)))
 
+        if self.split_rules and self.max_split_mode == 'drop' and not df.empty:
+            df = self._drop_max_splits(df)
+
         if self.building_mode == 'off' or df.empty:
             print('Building check disabled.')
             return df
@@ -410,6 +438,28 @@ class Aggregation:
             df = df[~off]
             print('Installations off buildings and off car parks dropped: {} kept.'.format(len(df)))
         return df
+
+    def _drop_max_splits(self, df):
+        """
+        Polygons split into the maximum number of planes are mostly
+        ground-mounted plants: dropped unless they lie in a BD TOPO rooftop
+        PV plant (or the check failed: kept, still flagged for review).
+        """
+        is_max = (df['split_category'] == 'max').values
+        if not is_max.any():
+            return df
+        with TIMINGS.stage('aggregation/rooftop_plant_check'):
+            flags, stats = buildings.flag_in_rooftop_plant(
+                self._by_tile(df[is_max]), os.path.join(self.temp_dir, 'rooftop_plants_wfs'),
+                min_overlap=self.building_overlap)
+        in_plant = df['installation_id'].map(flags)
+        drop = is_max & (in_plant == False).values            # noqa: E712 (object column)
+        print('Polygons split into {} planes: {}, {} in a BD TOPO rooftop plant (kept), '
+              '{} dropped ({} tiles failed).'.format(
+                  self.split_params['max_planes'], int(is_max.sum()),
+                  int((in_plant == True).sum()), int(drop.sum()),    # noqa: E712
+                  len(stats['tiles_failed'])))
+        return df[~drop]
 
     def _on_parking(self, df):
         """on_parking per row (True / False; None when the OSM extract is unavailable)."""

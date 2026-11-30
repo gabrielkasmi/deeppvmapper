@@ -17,6 +17,12 @@ All notable changes to this project will be documented in this file.
 - Post-processing checks: BD TOPO ground-mounted / agrivoltaic and floating PV
   plants (`solar_farm_filter`), OSM car parks from the Geofabrik regional
   extract (`parking_check`, keeps solar carports).
+- Rules for the split polygons (`split_rules`, `scripts/src/splits.py`): two
+  opposite or two flat planes stay split; two planes of the same orientation
+  are merged back; other pairs, 3+ planes and polygons at the plane cap are
+  merged back and flagged `review`. Polygons at the plane cap (mostly
+  ground-mounted plants) are dropped unless in a BD TOPO rooftop PV plant
+  (`max_split_filter`). New columns `split_category`, `review`.
 - Tests (`tests/`, no network or GPU).
 
 ### Changed
