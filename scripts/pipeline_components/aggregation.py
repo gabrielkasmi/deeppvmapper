@@ -33,8 +33,10 @@ polygons of arrays, each step only on what the previous one left empty:
                  rotated bounding box (elongated polygons only). See fallback.py.
 Both surface models use the same estimator and the same threshold: a plane
 below 5 deg is 'flat', with an empty azimuth (undefined, not missing, never
-imputed). Then surface = projected area / cos(tilt), and kWp from pypvroof's
-surface regression ('clustered').
+imputed). Then surface = projected area / cos(tilt), and kWp = kwp_per_m2 x
+surface: a linear regression through the origin of the capacity on the
+surface, fitted on the BDAPPV metadata bundled with pypvroof (0.132 kWp/m2).
+pypvroof's 'clustered' regression is not used.
 Traceability: tilt_method ('lidar' | 'correl' | 'dpt_size_median' |
 'dpt_median'), azimuth_method ('lidar' | 'correl' | 'bbox'), dsm_status
 (LiDAR status: why there is no LiDAR value), correl_status (status of the
@@ -87,7 +89,7 @@ import osm
 import splits
 from timing import TIMINGS
 
-from pypvroof import MetadataExtraction
+import pypvroof
 from pypvroof.bulk import characterize_roofs
 
 
@@ -123,6 +125,20 @@ def _polygonal(geom):
     if geom is None or geom.is_empty or geom.geom_type not in ('Polygon', 'MultiPolygon'):
         return None
     return geom
+
+
+def kwp_coefficient(path=None):
+    """
+    Installed capacity per m2 of panel surface: least-squares slope of kWp on
+    surface through the origin (kWp = k x surface, no intercept), on the
+    BDAPPV metadata bundled with pypvroof (17,365 installations: 0.1319).
+    """
+    path = path or os.path.join(os.path.dirname(pypvroof.__file__), 'data', 'bdappv-metadata.csv')
+    d = pd.read_csv(path, usecols=['surface', 'kWp'])
+    x, y = d['surface'].to_numpy(float), d['kWp'].to_numpy(float)
+    ok = np.isfinite(x) & np.isfinite(y) & (x > 0) & (y > 0)
+    x, y = x[ok], y[ok]
+    return float((x * y).sum() / (x * x).sum())
 
 
 def _choice(configuration, key, default, allowed):
@@ -254,8 +270,8 @@ class Aggregation:
         self.dsm_retries   = int(configuration.get('dsm_retries', 1))
         self.enable_split  = bool(configuration.get('enable_split', True))
         self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))
-        self.method_ic     = configuration.get('ic_method',      'clustered')
-        self.ic_clusters   = configuration.get('ic_clusters',    4)
+        kpm = configuration.get('kwp_per_m2')
+        self.kwp_per_m2    = None if kpm in (None, '', 'fit') else float(kpm)
 
         self.tilt_fallback    = _choice(configuration, 'tilt_fallback', 'dpt_size_median',
                                         ('none', 'dpt_size_median'))
@@ -285,7 +301,6 @@ class Aggregation:
             same_deg=float(configuration.get('split_same_deg', 30.0)))
         self.max_split_mode   = _choice(configuration, 'max_split_filter', 'drop', ('drop', 'flag'))
         self.carport_merge    = bool(configuration.get('carport_merge', True))
-        self._reg             = None
         self._park_geoms      = []
 
     # ------------------------------------------------------------------
@@ -448,13 +463,12 @@ class Aggregation:
         return self._merge_carports(df)
 
     def _kwp(self, tilt, surface):
-        """kWp from the surface with pypvroof's regression (fitted once on BDAPPV)."""
-        if self._reg is None:
-            self._reg = MetadataExtraction(p={'tilt-method': 'constant',
-                                              'regression-type': self.method_ic,
-                                              'regression-clusters': self.ic_clusters})
-        return [self._reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
-                for t, a in zip(tilt, surface)]
+        """kWp = kwp_per_m2 x surface (NaN where no surface)."""
+        if self.kwp_per_m2 is None:
+            self.kwp_per_m2 = kwp_coefficient()
+            print('kWp per m2 of panel surface: {:.4f} (linear regression through the origin '
+                  'on BDAPPV).'.format(self.kwp_per_m2))
+        return (self.kwp_per_m2 * np.asarray(surface, dtype=float)).tolist()
 
     @staticmethod
     def _lonlat(df):
