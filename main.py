@@ -145,7 +145,7 @@ def main():
             'cls_batch_size', 'seg_batch_size', 'decoder', 'decode_workers', 'amp',
             'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'hf_revision', 'local_model', 'model_dir',
             'dsm_service', 'dsm_fallback_service', 'dsm_workers', 'dsm_retries', 'enable_split',
-            'fallback_min_area', 'capacity_method', 'kwp_per_m2', 'kwp_min', 'kwp_max',
+            'fallback_min_area', 'capacity_method', 'kwp_per_m2', 'ic_clusters', 'kwp_min', 'kwp_max',
             'building_filter', 'filter_building', 'parking_check', 'solar_farm_filter',
             'split_rules', 'split_opposite_deg', 'split_same_deg', 'split_max_planes', 'max_split_filter',
             'tilt_fallback', 'azimuth_fallback', 'fallback_min_group', 'bbox_min_elongation')},

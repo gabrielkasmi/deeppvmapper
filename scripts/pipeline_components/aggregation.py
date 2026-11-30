@@ -34,9 +34,10 @@ polygons of arrays, each step only on what the previous one left empty:
 Both surface models use the same estimator and the same threshold: a plane
 below 5 deg is 'flat', with an empty azimuth (undefined, not missing, never
 imputed). Then surface = projected area / cos(tilt), and kWp = kwp_per_m2 x
-surface (capacity_method 'linear'; kwp_per_m2 = 0.1319 in config.yml, the
-slope through the origin of the capacity on the surface on BDAPPV).
-pypvroof's 'clustered' regression is not used.
+surface (capacity_method 'linear', default; kwp_per_m2 = 0.1319 in
+config.yml, the slope through the origin of the capacity on the surface on
+BDAPPV). capacity_method 'clustered' uses pypvroof's clustered regression
+instead (ic_clusters surface classes, one coefficient each).
 Traceability: tilt_method ('lidar' | 'correl' | 'dpt_size_median' |
 'dpt_median'), azimuth_method ('lidar' | 'correl' | 'bbox'), dsm_status
 (LiDAR status: why there is no LiDAR value), correl_status (status of the
@@ -89,6 +90,7 @@ import osm
 import splits
 from timing import TIMINGS
 
+from pypvroof import MetadataExtraction
 from pypvroof.bulk import characterize_roofs
 
 
@@ -255,8 +257,11 @@ class Aggregation:
         self.dsm_retries   = int(configuration.get('dsm_retries', 1))
         self.enable_split  = bool(configuration.get('enable_split', True))
         self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))
-        self.capacity_method = _choice(configuration, 'capacity_method', 'linear', ('linear',))
+        self.capacity_method = _choice(configuration, 'capacity_method', 'linear',
+                                       ('linear', 'clustered'))
         self.kwp_per_m2    = float(configuration.get('kwp_per_m2', 0.1319))
+        self.ic_clusters   = int(configuration.get('ic_clusters', 4))
+        self._reg          = None
 
         self.tilt_fallback    = _choice(configuration, 'tilt_fallback', 'dpt_size_median',
                                         ('none', 'dpt_size_median'))
@@ -448,7 +453,17 @@ class Aggregation:
         return self._merge_carports(df)
 
     def _kwp(self, tilt, surface):
-        """kWp = kwp_per_m2 x surface (capacity_method 'linear'; NaN where no surface)."""
+        """
+        kWp from the surface (NaN where no surface): kwp_per_m2 x surface
+        ('linear'), or pypvroof's clustered regression ('clustered').
+        """
+        if self.capacity_method == 'clustered':
+            if self._reg is None:
+                self._reg = MetadataExtraction(p={'tilt-method': 'constant',
+                                                  'regression-type': 'clustered',
+                                                  'regression-clusters': self.ic_clusters})
+            return [self._reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
+                    for t, a in zip(tilt, surface)]
         return (self.kwp_per_m2 * np.asarray(surface, dtype=float)).tolist()
 
     @staticmethod

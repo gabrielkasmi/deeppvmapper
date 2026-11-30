@@ -332,5 +332,7 @@ def test_kwp_linear():
     assert aggregation.Aggregation(config(), '0').kwp_per_m2 == pytest.approx(0.1319)
     agg = aggregation.Aggregation(config(kwp_per_m2=0.2), '0')
     assert agg._kwp([30, 30], [10, np.nan])[0] == pytest.approx(2.0)
+    cl = aggregation.Aggregation(config(capacity_method='clustered'), '0')._kwp([30], [20.])[0]
+    assert 2 < cl < 4                                        # pypvroof's clustered regression
     with pytest.raises(ValueError):
-        aggregation.Aggregation(config(capacity_method='clustered'), '0')
+        aggregation.Aggregation(config(capacity_method='affine'), '0')
