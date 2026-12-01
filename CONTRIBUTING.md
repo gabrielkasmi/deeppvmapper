@@ -1,56 +1,42 @@
 # Contributing to DeepPVMapper
 
-Thanks for your interest in this project! There are two very different ways to contribute, depending on what you're into.
+## Report a problem
 
-## 1. Correct or add PV installations on the map (no coding required)
+**If something looks wrong, report it**, even if you are not sure it is a
+bug: a crash, a département that fails, a strange output, a doc that does
+not match the code. Open an [issue](https://github.com/gabrielkasmi/deeppvmapper/issues)
+with, when you can:
 
-The fastest way to improve the registry is via the [interactive map](https://gabrielkasmi.github.io/deeppvmapper/content/map.html):
+- what you ran (command, `DEPTS`, changes to `config.yml`) and the image tag or commit;
+- what happened (the end of `pipeline_log.txt` or the traceback) and what you expected;
+- your hardware (GPU, VRAM) for a performance or memory problem.
 
-- **Spot a false detection?** Click it and report it.
-- **A PV system is missing?** Use "Add installation" and draw its outline.
-- **An outline is wrong?** Redraw it.
+**Wrong detections** (false positive, missed installation, wrong outline or
+capacity): give the `installation_id` and the output file, or the
+coordinates, or correct it on the
+[interactive map](https://gabrielkasmi.github.io/deeppvmapper/content/map.html)
+(no code needed; corrections feed the next releases).
 
-Submissions are reviewed and merged into future releases of the registry. No setup, no code, just your local knowledge of rooftops.
+## Roadmap
 
-## 2. Contribute to the pipeline (code)
+| topic | issue |
+|---|---|
+| Sequential GPU decoding: lower the VRAM requirement from 24 to 16 GB | [#25](https://github.com/gabrielkasmi/deeppvmapper/issues/25) |
+| New classification / segmentation backbones | [#11](https://github.com/gabrielkasmi/deeppvmapper/issues/11), [#23](https://github.com/gabrielkasmi/deeppvmapper/issues/23) |
+| Pluggable image source and reference layers (other imagery, other countries) | [#4](https://github.com/gabrielkasmi/deeppvmapper/issues/4), [#5](https://github.com/gabrielkasmi/deeppvmapper/issues/5) |
+| Overseas France (DROM) | [#8](https://github.com/gabrielkasmi/deeppvmapper/issues/8) |
+| Temporal coverage: past BD ORTHO vintages | [#14](https://github.com/gabrielkasmi/deeppvmapper/issues/14) |
 
-Open an issue to discuss before submitting a large PR. Areas where help is especially welcome:
+Comment on the issue before starting, so that the scope is agreed.
 
-### Performance
+## Contribute code
 
-- **Async tile prefetch** — classification reads tiles sequentially from disk; overlapping I/O with GPU inference (threading + Queue) would cut wall time on I/O-bound setups. Tile loading/decoding is currently the main bottleneck of the pipeline.
-- **Multi-GPU segmentation** — `num_gpu > 1` via DataParallel is wired in but untested at scale.
-
-### Imagery and models
-
-- **Modular image loader** — preprocessing is hardcoded to IGN JP2 tiles; a pluggable loader interface would allow other aerial sources (SPOT, Sentinel-2, USGS, etc.) without touching the rest of the pipeline.
-- **Additional model weights** — the classification and segmentation architectures are standard (InceptionV3, FCN/DeepLab); weights trained on other geographies or datasets can be dropped in via `config.yml` as long as they match the input/output format. Better-performing models would be a great addition to the project.
-
-### Characteristics extraction
-
-- **pypvroof coverage beyond France** — tilt estimation relies on a LUT built from French irradiance data; extending the LUT or adding a regression-based fallback would make the pipeline usable in other countries.
-- **pypvroof refactor** — the library has known technical debt; a cleaner API and better test coverage would benefit both this pipeline and standalone users.
-
-### Coverage
-
-- **Overseas France (DOM-TOM)** — the pipeline assumes metropolitan France throughout (LAMB93 projection, department codes 01–95, metropolitan BDTOPO and commune shapefiles). Extending it to overseas departments (971–976) requires handling their local CRS (RGAF09, RGR92, etc.) and pointing to the right IGN/BDTOPO extracts. La Réunion is the suggested starting point.
-
-### Building filter
-
-- **Pluggable footprint sources** — the building filter is currently tied to BDTOPO; abstracting it behind a common interface would allow OpenStreetMap, Microsoft Building Footprints, or any polygon layer as a drop-in replacement.
-
-## How to contribute code
-
-1. Check the [open issues](https://github.com/gabrielkasmi/deeppvmapper/issues) — issues labelled `good first issue` are the best entry points — or open one to discuss your idea before starting work, so we can align on scope.
-2. Fork the repo and create a branch for your change.
-3. Set up following the README: `apt-get install gdal-bin libgdal-dev libopenjp2-7`, then `pip install "GDAL==$(gdal-config --version)" && pip install -r requirements.txt`. Model weights and runtime data are on [Zenodo](https://doi.org/10.5281/zenodo.7576814). GPU required (CUDA 11.8+, 8 GB VRAM minimum).
-4. For local testing without a full department, use `tiles_list` in `config.yml` to run on a handful of tiles (see README → Usage).
-5. Open a pull request with a clear description of what changed and why. Reference the related issue.
-
-## Reporting bugs
-
-Open an issue with: what you ran (exact command + config), what you expected, what happened instead, and your environment (OS, GPU, CUDA version).
+1. Pick an issue (`good first issue` is a good start) or open one to discuss your idea.
+2. Fork, branch, and set up as in the README (Docker image, or from source).
+3. Run the tests: `python -m pytest tests` (no GPU, no network). For a run on
+   real data, `--max-tiles 10` or `tiles_list` in `config.yml` keeps it short.
+4. Open a pull request that references the issue, with a line in `CHANGELOG.md`.
 
 ## Questions
 
-For anything else — data requests, feedback, collaboration ideas — [contact Gabriel](mailto:gabriel.kasmi.services@gmail.com).
+Data requests, feedback, collaboration: [contact Gabriel](mailto:gabriel.kasmi.services@gmail.com).
