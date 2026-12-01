@@ -28,7 +28,7 @@ scipy>=1.7,<1.14
 # Characteristics extraction. 0.2+ ships the former main.py runtime patches
 # (no GDAL import, bundled metadata CSV, LUT without NaN on edges/Corsica).
 # Azimuth convention since 0.2: 0 = north, clockwise (was 0 = south).
-pypvroof==0.2.2
+pypvroof==0.3.0
 geopandas>=0.14
 area>=1.1.1
 

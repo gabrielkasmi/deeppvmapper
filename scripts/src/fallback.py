@@ -32,7 +32,7 @@ empty azimuth: undefined, not missing.
 
 import numpy as np
 import pandas as pd
-import shapely
+from pypvroof.heuristics import bbox_azimuth   # noqa: F401  (minimum rotated rectangle, faces south)
 
 # classes of projected area (m2) of the tilt look-up
 SIZE_BINS = [0, 11, 20, 35, 60, 150, np.inf]
@@ -93,35 +93,6 @@ def fill_tilt(area, tilt, min_group=30, ref=None):
     return tilt, method
 
 
-def bbox_azimuth(geoms):
-    """
-    (azimuth, elongation) of each polygon from its minimum rotated rectangle:
-    azimuth normal to the long side, on the side facing south (deg, 0 = north,
-    clockwise); elongation = long side / short side.
-    """
-    geoms = np.asarray(geoms, dtype=object)
-    az = np.full(len(geoms), np.nan)
-    el = np.full(len(geoms), np.nan)
-    if not len(geoms):
-        return az, el
-    mrr = shapely.minimum_rotated_rectangle(geoms)
-    for i, r in enumerate(mrr):
-        if r is None or r.is_empty or r.geom_type != 'Polygon':
-            continue
-        co = np.asarray(r.exterior.coords)
-        if len(co) < 4:
-            continue
-        e1, e2 = co[1] - co[0], co[2] - co[1]
-        l1, l2 = np.hypot(*e1), np.hypot(*e2)
-        long_e = e1 if l1 >= l2 else e2
-        bearing = np.degrees(np.arctan2(long_e[0], long_e[1])) % 180   # long axis
-        n1 = (bearing + 90) % 360
-        n2 = (n1 + 180) % 360
-        az[i] = n1 if _angdiff(n1, 180) <= _angdiff(n2, 180) else n2
-        el[i] = max(l1, l2) / max(min(l1, l2), 1e-9)
-    return az, el
-
-
 def fill_azimuth(geoms, azimuth, fill_mask, min_elongation=1.3):
     """
     Fill the azimuth of the rows in fill_mask with the bbox azimuth when the
@@ -137,8 +108,3 @@ def fill_azimuth(geoms, azimuth, fill_mask, min_elongation=1.3):
         idx = np.where(todo)[0][ok]
         azimuth[idx], method[idx] = az[ok], BBOX
     return azimuth, method
-
-
-def _angdiff(a, b):
-    d = np.abs((a - b) % 360)
-    return np.minimum(d, 360 - d)

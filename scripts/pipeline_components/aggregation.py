@@ -90,7 +90,7 @@ import osm
 import splits
 from timing import TIMINGS
 
-from pypvroof import MetadataExtraction
+from pypvroof import installed_capacity
 from pypvroof.bulk import characterize_roofs
 
 
@@ -261,7 +261,6 @@ class Aggregation:
                                        ('linear', 'clustered'))
         self.kwp_per_m2    = float(configuration.get('kwp_per_m2', 0.1319))
         self.ic_clusters   = int(configuration.get('ic_clusters', 4))
-        self._reg          = None
 
         self.tilt_fallback    = _choice(configuration, 'tilt_fallback', 'dpt_size_median',
                                         ('none', 'dpt_size_median'))
@@ -370,9 +369,8 @@ class Aggregation:
         out.loc[merged, 'surface'] = out.loc[merged, 'plane_surface']
         out = out.drop(columns='plane_surface')
 
-        # kWp from the surface with pypvroof's regression (fitted once on the
-        # BDAPPV metadata; no tilt method involved since the tilt is given)
-        out['kWp'] = self._kwp(out['tilt'], out['surface'])
+        # kWp from the surface (capacity_method: linear, or pypvroof's clustered regression)
+        out['kWp'] = self._kwp(out['surface'])
         self._lonlat(out)
         out['installation_id'] = np.arange(len(out))
         for col in ('on_building', 'on_parking', 'in_solar_farm'):
@@ -452,19 +450,15 @@ class Aggregation:
             print('Installations off buildings and off car parks dropped: {} kept.'.format(len(df)))
         return self._merge_carports(df)
 
-    def _kwp(self, tilt, surface):
+    def _kwp(self, surface):
         """
         kWp from the surface (NaN where no surface): kwp_per_m2 x surface
         ('linear'), or pypvroof's clustered regression ('clustered').
         """
+        surface = np.asarray(surface, dtype=float)
         if self.capacity_method == 'clustered':
-            if self._reg is None:
-                self._reg = MetadataExtraction(p={'tilt-method': 'constant',
-                                                  'regression-type': 'clustered',
-                                                  'regression-clusters': self.ic_clusters})
-            return [self._reg.compute_installed_capacity(None, t, a) if np.isfinite(a) else np.nan
-                    for t, a in zip(tilt, surface)]
-        return (self.kwp_per_m2 * np.asarray(surface, dtype=float)).tolist()
+            return installed_capacity(surface, 'clustered', clusters=self.ic_clusters).tolist()
+        return (self.kwp_per_m2 * surface).tolist()
 
     @staticmethod
     def _lonlat(df):
@@ -482,7 +476,7 @@ class Aggregation:
         merged, n = carports.merge(df[is_cp], parks)
         if n:
             m = merged['n_parts'].values > 1
-            merged.loc[m, 'kWp'] = self._kwp(merged.loc[m, 'tilt'], merged.loc[m, 'surface'])
+            merged.loc[m, 'kWp'] = self._kwp(merged.loc[m, 'surface'])
             sub = merged[m].copy()
             self._lonlat(sub)
             merged.loc[m, 'lon'], merged.loc[m, 'lat'] = sub['lon'].values, sub['lat'].values

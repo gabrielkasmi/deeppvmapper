@@ -36,6 +36,10 @@ All notable changes to this project will be documented in this file.
   in config.yml: slope through the origin of kWp on surface over BDAPPV).
   pypvroof's `clustered` regression stays available with
   `capacity_method: clustered`. `ic_method` renamed `capacity_method`.
+- pypvroof 0.3.0 (was 0.2.2): `characterize_roofs` is the only entry point,
+  the clustered kWp goes through the vectorized `installed_capacity`
+  (`MetadataExtraction` and the LUT are gone; same coefficients, same values);
+  `bbox_azimuth` is imported from `pypvroof.heuristics` (local copy removed).
 - kWp window `]1.0, +inf[` (was `]1.7, 36.1[`), applied to each roof plane.
 - `building_filter: drop` by default: an installation is kept when it lies on
   a BD TOPO building or on an OSM car park.

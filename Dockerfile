@@ -66,7 +66,7 @@ WORKDIR /opt/deeppvmapper
 COPY requirements.txt .
 RUN pip install -r requirements.txt \
     && python -c "from osgeo import gdal, gdal_array; import numpy, torch; \
-import rasterio, pypvroof; from pypvroof import MetadataExtraction; \
+import rasterio, pypvroof; from pypvroof import characterize_roofs, installed_capacity; \
 print('gdal', gdal.__version__, 'rasterio', rasterio.__version__, '(gdal', rasterio.__gdal_version__ + ')', \
 'numpy', numpy.__version__, 'torch', torch.__version__); \
 assert gdal.GetDriverByName('JP2OpenJPEG'), 'GDAL built without OpenJPEG'"

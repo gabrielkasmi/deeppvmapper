@@ -331,8 +331,11 @@ def test_car_parks_osm_or_bdtopo(characterized, monkeypatch):
 def test_kwp_linear():
     assert aggregation.Aggregation(config(), '0').kwp_per_m2 == pytest.approx(0.1319)
     agg = aggregation.Aggregation(config(kwp_per_m2=0.2), '0')
-    assert agg._kwp([30, 30], [10, np.nan])[0] == pytest.approx(2.0)
-    cl = aggregation.Aggregation(config(capacity_method='clustered'), '0')._kwp([30], [20.])[0]
-    assert 2 < cl < 4                                        # pypvroof's clustered regression
+    k = agg._kwp([10, np.nan])
+    assert k[0] == pytest.approx(2.0) and np.isnan(k[1])
+    # pypvroof's clustered regression: same values as pypvroof 0.2.2 (MetadataExtraction)
+    cl = aggregation.Aggregation(config(capacity_method='clustered'), '0')._kwp([3., 20., 120., 5000., np.nan])
+    assert cl[:4] == pytest.approx([0.4612, 3.0746, 15.5503, 647.9293], abs=1e-3)
+    assert np.isnan(cl[4])
     with pytest.raises(ValueError):
         aggregation.Aggregation(config(capacity_method='affine'), '0')
