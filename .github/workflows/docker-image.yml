@@ -2,7 +2,7 @@ name: Docker image
 
 # Builds the pipeline image and pushes it to GHCR (ghcr.io/<owner>/deeppvmapper).
 #
-#   push to a branch (code changes)  -> :latest, overwritten at each build
+#   push to main (code changes)       -> :latest, overwritten at each build
 #   version tag v2.0.0                -> :2.0.0, :2.0 and :latest
 #   (pre-release tags v2.0.0-rc1 get their own tag, never latest)
 #
@@ -11,7 +11,7 @@ name: Docker image
 # rebuild (the image is ~8 GB: torch + CUDA libraries).
 on:
   push:
-    branches: ['pipeline-refactor', 'main']
+    branches: ['main']
     tags: ['v*']
     paths-ignore:          # not evaluated for tag pushes
       - '**.md'
