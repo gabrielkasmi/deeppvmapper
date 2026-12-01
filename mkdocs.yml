@@ -1,0 +1,48 @@
+site_name: DeepPVMapper
+site_description: Rooftop PV mapping pipeline from IGN aerial images
+docs_dir: docs
+site_url: !ENV [READTHEDOCS_CANONICAL_URL, '']
+edit_uri: edit/main/docs/
+repo_url: https://github.com/gabrielkasmi/deeppvmapper
+repo_name: gabrielkasmi/deeppvmapper
+theme:
+  name: material
+  language: en
+  font:
+    text: Inter
+    code: JetBrains Mono
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/weather-sunny, name: Light mode}
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  icon:
+    repo: fontawesome/brands/github
+extra_css:
+  - stylesheets/extra.css
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+nav:
+  - Overview: index.md
+  - Inputs and models: inputs.md
+  - Pipeline steps: pipeline.md
+  - Outputs: outputs.md
+  - Characterization and post-processing: postprocessing.md
+  - Configuration: configuration.md
+  - Running: running.md
+  - Contributing: contributing.md

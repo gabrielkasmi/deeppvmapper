@@ -1,0 +1,11 @@
+/* DeepPVMapper : sobre, une couleur d'accent */
+:root{--md-primary-fg-color:#1d1d1f;--md-primary-fg-color--light:#3a3a3c;--md-primary-fg-color--dark:#000;
+      --md-accent-fg-color:#2a6fdb;--md-typeset-a-color:#2a6fdb}
+[data-md-color-scheme="slate"]{--md-primary-fg-color:#161618;--md-typeset-a-color:#6ea0ff;--md-accent-fg-color:#6ea0ff}
+.md-header,.md-tabs{box-shadow:none;border-bottom:1px solid rgba(0,0,0,.08)}
+.md-typeset h1{font-weight:650;letter-spacing:-.01em}
+.md-typeset h2{font-weight:600;border-top:1px solid var(--md-default-fg-color--lightest);padding-top:1.2em}
+.md-typeset table:not([class]){font-size:.72rem;border:1px solid var(--md-default-fg-color--lightest);box-shadow:none}
+.md-typeset table:not([class]) th{background:var(--md-default-fg-color--lightest)}
+.md-typeset code{border-radius:3px}
+.md-content img[src$=".svg"]{background:#fff;border-radius:4px;padding:8px}
