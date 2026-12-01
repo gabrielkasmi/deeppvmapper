@@ -20,7 +20,9 @@ Mapping of rooftop photovoltaic installations in France from aerial imagery. Thi
 
 ### How it works
 
-For one department, `main.py` runs three steps:
+![DeepPVMapper pipeline: classification, segmentation, characterization, post-processing](assets/pipeline.svg)
+
+For one department, `main.py` runs four steps:
 
 | step | what happens |
 |---|---|
