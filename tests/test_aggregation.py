@@ -98,7 +98,7 @@ def test_lidar_rows(characterized):
     _, out, _ = characterized
     r = one(out, 0)
     assert (r.tilt, r.azimuth, r.tilt_method, r.azimuth_method) == (30., 180., 'lidar', 'lidar')
-    assert r.lidar_date == '2022-05-01' and r.dsm_status == 'ok' and pd.isna(r.correl_status)
+    assert r.lidar_date == '2022-05-01' and r.lidar_status == 'ok' and pd.isna(r.correl_status)
     assert np.isfinite(r.kWp) and r.surface == pytest.approx(20 / np.cos(np.radians(30)))
 
 
@@ -110,7 +110,7 @@ def test_unmeasured_plane_of_a_measured_polygon(services):
     assert parts.iloc[0].tilt_method == 'lidar'
     p = parts.iloc[1]
     # 10 m2 plane: no reference installation in its size class -> department median
-    assert p.dsm_status == 'too_few_points' and p.tilt_method == 'dpt_median' and p.tilt == 30.
+    assert p.lidar_status == 'too_few_points' and p.tilt_method == 'dpt_median' and p.tilt == 30.
     assert p.azimuth_method == 'bbox'
     assert pd.isna(p.correl_status)                         # not sent to the Correl
 
@@ -125,7 +125,7 @@ def test_correl_on_the_polygons_without_lidar(characterized):
 
     r = one(out, CORREL_OK)
     assert (r.tilt, r.azimuth, r.tilt_method, r.azimuth_method) == (15., 200., 'correl', 'correl')
-    assert r.dsm_status == 'no_coverage' and r.correl_status == 'ok' and pd.isna(r.lidar_date)
+    assert r.lidar_status == 'no_coverage' and r.correl_status == 'ok' and pd.isna(r.lidar_date)
 
 
 def test_flat_correl_plane_has_no_azimuth(characterized):
@@ -161,7 +161,7 @@ def test_split_polygon_without_value_goes_back_to_the_original(characterized):
     _, out, _ = characterized
     r = one(out, SPLIT_EMPTY)                               # one row, original polygon
     assert r.n_parts == 1 and r.geometry.area == pytest.approx(20.)
-    assert r.dsm_status == 'too_few_points' and r.tilt_method == 'correl'
+    assert r.lidar_status == 'too_few_points' and r.tilt_method == 'correl'
 
 
 def test_correl_disabled(services):
@@ -273,6 +273,12 @@ def test_building_or_car_park_kept(characterized, checks):
     r = kept.set_index('installation_id').loc[carport]
     assert r.on_building is False or r.on_building == False   # noqa: E712
     assert r.on_parking is True or r.on_parking == True        # noqa: E712
+
+
+def test_is_carport_column():
+    df = pd.DataFrame({'on_parking' : [True, True, False, None],
+                       'on_building': [False, True, False, True]})
+    assert list(aggregation.Aggregation._is_carport(df)) == [True, False, False, None]
 
 
 def test_flag_mode_keeps_everything(characterized, checks):

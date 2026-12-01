@@ -73,7 +73,7 @@ def resolve(rows, polygons, max_planes=16, flat_deg=5.0, opposite_deg=150.0, sam
     before imputation).
 
     rows     : GeoDataFrame, one row per plane (polygon_id, part, tilt,
-               azimuth, tilt_method, azimuth_method, dsm_status, ...)
+               azimuth, tilt_method, azimuth_method, lidar_status, ...)
     polygons : GeoDataFrame of the input polygons, index = polygon_id
     Returns (rows, counts): rows with the merged polygons collapsed and the
     columns split_category, review and plane_surface (summed surface of a

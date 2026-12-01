@@ -83,7 +83,7 @@ seg_model      : 'model_bdappv_seg'
 #   3. imputation: tilt_fallback / azimuth_fallback (scripts/src/fallback.py)
 #   Both surface models: Theil-Sen, a plane below 5 deg is 'flat' (azimuth
 #   empty: undefined, never imputed). Azimuth in degrees, 0 = north, clockwise.
-#   Traceability in the outputs: tilt_method, azimuth_method, dsm_status
+#   Traceability in the outputs: tilt_method, azimuth_method, lidar_status
 #   (LiDAR), correl_status, lidar_date.
 # dsm_service          : pypvroof DSM service ('fr-lidar' = IGN LiDAR HD MNS)
 # dsm_fallback_service : 'fr-correl' (IGN MNS Correl) | 'none'

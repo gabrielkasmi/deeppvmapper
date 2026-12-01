@@ -2,7 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased] - 2.0.0
+## [Unreleased] - 2.0.1
+
+### Added
+- Output column `is_carport`: on a car park and not on a building (the rule
+  of the carport merge); empty when the car parks are unknown.
+
+### Changed
+- Output column `dsm_status` renamed `lidar_status` (it is the status of the
+  LiDAR pass; the Correl pass has its own `correl_status`).
+
+## 2.0.0
 
 ### Added
 - `run.sh`: `STEPS=3` runs the characterization + post-processing only, from

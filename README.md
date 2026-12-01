@@ -112,8 +112,9 @@ One row is one installation: a continuous set of modules on one roof plane. Seve
 | `surface`, `tilt`, `azimuth`, `kWp` | m², °, ° (0 = north, clockwise; empty on a flat roof), kWp |
 | `lat`, `lon`, `tile_name` | centroid (WGS84) and BD ORTHO tile |
 | `tilt_method`, `azimuth_method` | where the value comes from: `lidar`, `correl`, `dpt_size_median` / `dpt_median` (tilt), `bbox` (azimuth) |
-| `dsm_status`, `correl_status`, `lidar_date` | LiDAR status (why there is no LiDAR value), status of the Correl pass, date of the LiDAR acquisition |
+| `lidar_status`, `correl_status`, `lidar_date` | status of the LiDAR pass (why there is no LiDAR value, e.g. `no_coverage`), status of the Correl pass (empty when not queried), date of the LiDAR acquisition |
 | `on_building`, `on_parking`, `in_solar_farm` | on a BD TOPO building, on a car park (OSM or BD TOPO), in a BD TOPO ground-mounted / floating PV plant |
+| `is_carport` | solar carport: on a car park and not on a building (empty when the car parks are unknown) |
 | `review` | True for the rows to review first: ambiguous roof-plane splits merged back, and polygons at the plane cap kept on a roof |
 
 Commune codes and building identifiers (RNB) are not attached here; they come from a spatial join on the polygons.

@@ -33,7 +33,7 @@ def planes(specs):
             rows.append({'polygon_id': pid, 'part': k, 'tilt': t, 'azimuth': a,
                          'tilt_method': 'lidar' if m else None,
                          'azimuth_method': 'lidar' if m and np.isfinite(a) else None,
-                         'dsm_status': ('flat' if t < 5 else 'ok') if m else 'too_few_points',
+                         'lidar_status': ('flat' if t < 5 else 'ok') if m else 'too_few_points',
                          'n_parts': len(parts),
                          'geometry': box(x0 + 10 * k, 0, x0 + 10 * (k + 1), 2 if k else 1.5)})
     rows = gpd.GeoDataFrame(rows, geometry='geometry', crs=2154)

@@ -39,7 +39,7 @@ config.yml, the slope through the origin of the capacity on the surface on
 BDAPPV). capacity_method 'clustered' uses pypvroof's clustered regression
 instead (ic_clusters surface classes, one coefficient each).
 Traceability: tilt_method ('lidar' | 'correl' | 'dpt_size_median' |
-'dpt_median'), azimuth_method ('lidar' | 'correl' | 'bbox'), dsm_status
+'dpt_median'), azimuth_method ('lidar' | 'correl' | 'bbox'), lidar_status
 (LiDAR status: why there is no LiDAR value), correl_status (status of the
 Correl pass, empty when not queried), lidar_date.
 
@@ -65,6 +65,8 @@ Post-processing, on each output row (plane):
      buildings are merged into one row per car park (scripts/src/carports.py):
      MultiPolygon of the detected polygons, summed surface, weighted median
      tilt, weighted circular mean azimuth, kWp recomputed.
+     is_carport (exported): on a car park and not on a building, the rule of
+     the merge; empty when the car parks are unknown.
 BD TOPO is queried on the WFS per tile (cached in temp_dir); the OSM car parks
 come from the Geofabrik regional extract (downloaded into temp_dir).
 Sources: IGN (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO), (c) OpenStreetMap
@@ -96,8 +98,8 @@ from pypvroof.bulk import characterize_roofs
 
 COLUMNS = ['installation_id', 'polygon_id', 'part', 'n_parts',
            'surface', 'tilt', 'azimuth', 'kWp', 'lat', 'lon', 'tile_name',
-           'tilt_method', 'azimuth_method', 'dsm_status', 'correl_status', 'lidar_date',
-           'on_building', 'on_parking', 'in_solar_farm', 'review']
+           'tilt_method', 'azimuth_method', 'lidar_status', 'correl_status', 'lidar_date',
+           'on_building', 'on_parking', 'is_carport', 'in_solar_farm', 'review']
 # working columns (e.g. split_category, used by the post-processing) are
 # left out of the outputs: export writes COLUMNS only
 
@@ -170,7 +172,7 @@ def combine(polygons, lidar, correl=None):
     correl   : pypvroof rows of the Correl pass on (a subset of) the polygons
                without a LiDAR estimate, or None
     Returns a GeoDataFrame with polygon_id, part, tile_name, tilt, azimuth,
-    tilt_method, azimuth_method, dsm_status, correl_status, lidar_date.
+    tilt_method, azimuth_method, lidar_status, correl_status, lidar_date.
     """
     lidar = lidar.copy()
     est = lidar['status'].isin(ESTIMATED) & np.isfinite(lidar['tilt'].astype(float))
@@ -228,7 +230,7 @@ def combine(polygons, lidar, correl=None):
         'azimuth'       : azimuth.values,
         'tilt_method'   : out['source'].values,
         'azimuth_method': np.where(np.isfinite(azimuth), out['source'], None).astype(object),
-        'dsm_status'    : out['status'].values,
+        'lidar_status'  : out['status'].values,
         'correl_status' : out['correl_status'].values,
         'lidar_date'    : np.where(out['source'] == fallback.LIDAR, out[DATE_COL], None),
     }, geometry=out.geometry.values, crs=polygons.crs)
@@ -566,8 +568,15 @@ class Aggregation:
 
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _is_carport(df):
+        """On a car park and not on a building (the carport merge rule); None when car parks are unknown."""
+        cp = (df['on_parking'] == True) & (df['on_building'] != True)      # noqa: E712
+        return cp.astype(object).where(df['on_parking'].notna(), None)
+
     def export(self, df):
-        df = df.sort_values('installation_id')
+        df = df.sort_values('installation_id').copy()
+        df['is_carport'] = self._is_carport(df)
         pd.DataFrame(df[COLUMNS]).to_csv(
             os.path.join(self.outputs_dir, 'characteristics_{}.csv'.format(self.output_tag)), index=False)
 
