@@ -1,7 +1,7 @@
 # DeepPVMapper
 
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io%2Fgabrielkasmi%2Fdeeppvmapper-2496ED?logo=docker&logoColor=white)](https://github.com/gabrielkasmi/deeppvmapper/pkgs/container/deeppvmapper)
-[![Docs](https://readthedocs.org/projects/deeppvmapper/badge/?version=latest)](https://deeppvmapper.readthedocs.io/en/latest/)
+[![Docs](https://readthedocs.org/projects/deeppvmapper/badge/?version=latest)](https://docs.deeppvmapper.fr/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![HF Models](https://img.shields.io/badge/🤗%20Models-bdappv--models-orange)](https://huggingface.co/gabrielkasmi/bdappv-models)
 [![HF Dataset](https://img.shields.io/badge/🤗%20Dataset-bdappv-orange)](https://huggingface.co/datasets/gabrielkasmi/bdappv)
@@ -13,7 +13,7 @@ Mapping of rooftop photovoltaic installations in France from aerial imagery. Thi
 1. **[The mapping pipeline](#mapping-pipeline)** — detects PV panels on IGN orthophotos with deep learning and characterizes each installation (surface, tilt, azimuth, installed capacity).
 2. **[The data](#data)** — the resulting nationwide registry, which you can browse on the map, download, or query in natural language through an MCP server.
 
-**[🗺️ Project page](https://deeppvmapper.fr)** · **[📖 Pipeline documentation](https://deeppvmapper.readthedocs.io)** · Work carried out by [Gabriel Kasmi](https://gabrielkasmi.github.io), started during his PhD at Mines Paris-PSL (2020–2024).
+**[🗺️ Project page](https://deeppvmapper.fr)** · **[📖 Pipeline documentation](https://docs.deeppvmapper.fr)** · Work carried out by [Gabriel Kasmi](https://gabrielkasmi.github.io), started during his PhD at Mines Paris-PSL (2020–2024).
 
 ---
 
