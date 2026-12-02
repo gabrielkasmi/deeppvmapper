@@ -21,35 +21,51 @@ header_html: |2-
             <h2><span class="section-number">1.</span>Pipeline Overview</h2>
             <p>
                 DeepPVMapper is a deep learning pipeline, inspired by 3D-PV-Locator (Mayer et al., 2022), that
-                detects rooftop photovoltaic systems from aerial imagery and characterizes them. It proceeds in
-                two stages: polygon extraction, and characteristics extraction.
+                detects rooftop photovoltaic systems on IGN's BD ORTHO&reg; aerial imagery and characterizes them.
+                For one d&eacute;partement and one imagery vintage, it returns one row per installation, with its
+                polygon, surface, tilt, azimuth and installed capacity. It proceeds in two stages: polygon
+                extraction, and characteristics extraction.
+            </p>
+            <p>
+                This page gives a short presentation of the pipeline (current version: 2.0.1). The
+                <strong>full documentation</strong> (inputs and models, pipeline steps, outputs, configuration,
+                running the pipeline) is available at
+                <a href="https://docs.deeppvmapper.fr" target="_blank">docs.deeppvmapper.fr</a>.
             </p>
             <figure style="text-align: center; margin: 30px 0;">
-                <img src="../static/images/assets/flowchart.webp" alt="DeepPVMapper pipeline flowchart" class="teaser-image" style="max-width: 800px;">
+                <img src="../static/images/assets/pipeline.svg" alt="DeepPVMapper pipeline flowchart" class="teaser-image" style="max-width: 900px; width: 100%;">
                 <figcaption class="caption">Overview of the DeepPVMapper pipeline, from aerial tiles to a characterized PV registry</figcaption>
             </figure>
 
             <h3 class="subsection"><span class="section-number">1.1</span>Polygon Extraction</h3>
             <p>
-                Aerial tiles are first divided into patches and passed through a
-                <strong>classification model (Inception v3)</strong> that flags patches likely to contain a PV
-                installation. Positively classified patches are then passed to a
-                <strong>segmentation model (DeepLab v3)</strong>, which extracts precise polygon boundaries for each
-                detected system. This two-step classify-then-segment design keeps the pipeline computationally
+                The aerial tiles of the d&eacute;partement are decoded on the GPU and cut into
+                299&times;299&nbsp;px patches (about 60&times;60&nbsp;m). A
+                <strong>classification model (Inception v3)</strong> flags the patches likely to contain a PV
+                installation; a <strong>segmentation model (DeepLab v3)</strong> then draws the panels on the
+                positive patches. This two-step classify-then-segment design keeps the pipeline computationally
                 tractable at national scale, since the costly segmentation step only runs on the small fraction of
-                patches the classifier flags as positive.
+                patches the classifier flags as positive. The masks are turned into polygons, which are merged into
+                arrays across patches and across tile edges.
             </p>
 
             <h3 class="subsection"><span class="section-number">1.2</span>Characteristics Extraction</h3>
             <p>
-                The extracted polygons are processed with <strong>pypvroof</strong>, a package developed for this
-                project and published on <a href="https://pypi.org/project/pypvroof/" target="_blank">PyPI</a>,
-                which estimates each system's surface area, tilt, orientation (azimuth), and installed capacity.
-                Detections are then cross-referenced with <strong>BD TOPO&reg;</strong>, IGN's national building
-                database, in a cleanup &amp; filtering step that (i) keeps only detections that sit on rooftops and
-                (ii) merges multiple detections belonging to the same roof into a single system. The result is a
-                clean, geolocated <strong>PV registry</strong>, with one entry per physical installation and its
-                estimated characteristics.
+                Each array is characterized with <strong>pypvroof</strong>, a package developed for this project
+                and published on <a href="https://pypi.org/project/pypvroof/" target="_blank">PyPI</a>. Tilt and
+                azimuth are <strong>measured on IGN's LiDAR HD surface model</strong> by fitting a plane under the
+                polygon; polygons covering several roof planes are split into one row per plane. When LiDAR gives no
+                estimate, the MNS Correl surface model is used, and otherwise the values are imputed; the method
+                used is recorded for each row. The surface is derived from the tilt, and the installed capacity
+                from the surface.
+            </p>
+            <p>
+                A post-processing step then drops installations below 1&nbsp;kWp, removes detections inside
+                ground-mounted or floating solar farms, and keeps only the installations that lie on a building
+                (<strong>BD TOPO&reg;</strong>, IGN's national building database) or on a car park
+                (OpenStreetMap or BD TOPO&reg;); carports are merged into one entry per car park. The result is a
+                clean, geolocated <strong>PV registry</strong>, with one entry per installation and its estimated
+                characteristics.
             </p>
         </div>
     </section>
@@ -182,9 +198,9 @@ header_html: |2-
             <h2><span class="section-number">3.</span>Deployment</h2>
                 <p>
                     The pipeline is then deployed across France, department by department.
-                    <strong>Mapping a single department takes roughly 6 to 10 hours</strong>, depending on its size
-                    and the available hardware. The main bottleneck is the preprocessing of image tiles into
-                    thumbnails. Raw departmental detections are subsequently postprocessed and merged into a single
+                    <strong>Mapping a single department takes between 60 and 90 minutes</strong>, depending on its
+                    size (against 6 to 10 hours for the first version of the pipeline, where decoding the image tiles
+                    was the main bottleneck). Raw departmental detections are subsequently postprocessed and merged into a single
                     file.
                 </p>
                 <p>

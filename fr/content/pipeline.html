@@ -21,35 +21,51 @@ header_html: |2-
             <h2><span class="section-number">1.</span>Vue d'ensemble du pipeline</h2>
             <p>
                 DeepPVMapper est un pipeline de deep learning, inspiré de 3D-PV-Locator (Mayer et al., 2022), qui
-                détecte les installations photovoltaïques en toiture sur des images aériennes et les caractérise.
+                détecte les installations photovoltaïques en toiture sur les images aériennes BD ORTHO&reg; de
+                l'IGN et les caractérise. Pour un département et un millésime d'images, il produit une ligne par
+                installation, avec son polygone, sa surface, son inclinaison, son azimut et sa puissance installée.
                 Il procède en deux étapes : l'extraction des polygones, puis l'extraction des caractéristiques.
             </p>
+            <p>
+                Cette page présente brièvement le pipeline (version actuelle : 2.0.1). La
+                <strong>documentation complète</strong> (entrées et modèles, étapes du pipeline, sorties,
+                configuration, exécution) est disponible sur
+                <a href="https://docs.deeppvmapper.fr" target="_blank">docs.deeppvmapper.fr</a> (en anglais).
+            </p>
             <figure style="text-align: center; margin: 30px 0;">
-                <img src="../../static/images/assets/flowchart.webp" alt="Schéma du pipeline DeepPVMapper" class="teaser-image" style="max-width: 800px;">
+                <img src="../../static/images/assets/pipeline.svg" alt="Schéma du pipeline DeepPVMapper" class="teaser-image" style="max-width: 900px; width: 100%;">
                 <figcaption class="caption">Vue d'ensemble du pipeline DeepPVMapper, des tuiles aériennes à un registre PV caractérisé</figcaption>
             </figure>
 
             <h3 class="subsection"><span class="section-number">1.1</span>Extraction des polygones</h3>
             <p>
-                Les tuiles aériennes sont d'abord découpées en vignettes, qui passent par un
-                <strong>modèle de classification (Inception v3)</strong> repérant celles susceptibles de contenir une
-                installation PV. Les vignettes classées positives sont ensuite transmises à un
-                <strong>modèle de segmentation (DeepLab v3)</strong>, qui extrait les contours précis de chaque
-                système détecté. Cette conception en deux temps (classer, puis segmenter) rend le pipeline
-                exécutable à l'échelle nationale, puisque l'étape coûteuse de segmentation ne s'applique qu'à la
-                petite fraction de vignettes jugées positives par le classifieur.
+                Les tuiles aériennes du département sont décodées sur GPU et découpées en vignettes de
+                299&times;299&nbsp;px (environ 60&times;60&nbsp;m). Un <strong>modèle de classification
+                (Inception v3)</strong> repère les vignettes susceptibles de contenir une installation PV ; un
+                <strong>modèle de segmentation (DeepLab v3)</strong> dessine ensuite les panneaux sur les vignettes
+                positives. Cette conception en deux temps (classer, puis segmenter) rend le pipeline exécutable à
+                l'échelle nationale, puisque l'étape coûteuse de segmentation ne s'applique qu'à la petite fraction
+                de vignettes jugées positives par le classifieur. Les masques sont convertis en polygones, fusionnés
+                en installations d'une vignette à l'autre et d'une tuile à l'autre.
             </p>
 
             <h3 class="subsection"><span class="section-number">1.2</span>Extraction des caractéristiques</h3>
             <p>
-                Les polygones extraits sont traités avec <strong>pypvroof</strong>, un paquet développé pour ce
-                projet et publié sur <a href="https://pypi.org/project/pypvroof/" target="_blank">PyPI</a>,
-                qui estime la surface, l'inclinaison, l'orientation (azimut) et la puissance installée de chaque
-                système. Les détections sont ensuite croisées avec la <strong>BD TOPO&reg;</strong>, la base de
-                données nationale des bâtiments de l'IGN, lors d'une étape de nettoyage et de filtrage qui
-                (i) ne conserve que les détections situées sur des toitures et (ii) fusionne les détections
-                multiples appartenant à un même toit en un seul système. Le résultat est un <strong>registre PV</strong>
-                propre et géolocalisé, avec une entrée par installation physique et ses caractéristiques estimées.
+                Chaque installation est caractérisée avec <strong>pypvroof</strong>, un paquet développé pour ce
+                projet et publié sur <a href="https://pypi.org/project/pypvroof/" target="_blank">PyPI</a>.
+                L'inclinaison et l'azimut sont <strong>mesurés sur le modèle de surface LiDAR HD de l'IGN</strong>,
+                en ajustant un plan sous le polygone ; les polygones couvrant plusieurs pans de toit sont découpés,
+                avec une ligne par pan. Quand le LiDAR ne donne pas d'estimation, le modèle de surface MNS Correl
+                prend le relais, et à défaut les valeurs sont imputées ; la méthode utilisée est indiquée pour
+                chaque ligne. La surface est déduite de l'inclinaison, et la puissance installée de la surface.
+            </p>
+            <p>
+                Un post-traitement retire ensuite les installations de moins de 1&nbsp;kWc et les détections situées
+                dans des centrales au sol ou flottantes, et ne conserve que les installations situées sur un
+                bâtiment (<strong>BD TOPO&reg;</strong>, la base de données nationale des bâtiments de l'IGN) ou sur
+                un parking (OpenStreetMap ou BD TOPO&reg;) ; les ombrières sont fusionnées en une entrée par
+                parking. Le résultat est un <strong>registre PV</strong> propre et géolocalisé, avec une entrée par
+                installation et ses caractéristiques estimées.
             </p>
         </div>
     </section>
@@ -185,9 +201,9 @@ header_html: |2-
             <h2><span class="section-number">3.</span>Déploiement</h2>
                 <p>
                     Le pipeline est ensuite déployé sur toute la France, département par département.
-                    <strong>Cartographier un département prend environ 6 à 10 heures</strong>, selon sa taille et le
-                    matériel disponible. Le principal goulot d'étranglement est le prétraitement des tuiles d'images
-                    en vignettes. Les détections départementales brutes sont ensuite post-traitées et fusionnées en
+                    <strong>Cartographier un département prend entre 60 et 90 minutes</strong>, selon sa taille
+                    (contre 6 à 10 heures pour la première version du pipeline, où le décodage des tuiles d'images
+                    était le principal goulot d'étranglement). Les détections départementales brutes sont ensuite post-traitées et fusionnées en
                     un seul fichier.
                 </p>
                 <p>
