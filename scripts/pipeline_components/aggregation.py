@@ -66,8 +66,8 @@ Post-processing, on each output row (plane):
      returns the date_creation of the building each row overlaps most. A
      LiDAR-measured row whose building was created after the LiDAR
      acquisition (lidar_date) is characterized again: its whole polygon goes
-     to the Correl (no split), then imputation when the Correl gives nothing
-     (review=True); lidar_status 'updated', lidar_date keeps the date of the
+     to the Correl (no split), then imputation when the Correl gives nothing;
+     lidar_status 'updated', lidar_date keeps the date of the
      outdated LiDAR. Bulk days (more than bulk_date_share of the fetched
      buildings created the same day: database loads) are ignored. The kWp
      window is applied again to the rows characterized again. Skipped when
@@ -398,10 +398,6 @@ class Aggregation:
 
         out['tilt'], out['azimuth'] = tilt, azimuth
         out['tilt_method'], out['azimuth_method'] = tilt_method, azimuth_method
-        # too steep for the LiDAR and no usable Correl: imputed, to review
-        steep_imputed = (out['lidar_status'] == TOO_STEEP).values & \
-            pd.Series(tilt_method).isin([fallback.DPT_SIZE_MEDIAN, fallback.DPT_MEDIAN]).values
-        out.loc[steep_imputed, 'review'] = True
         # kept for a second characterization in the post-processing (LiDAR older than the building)
         self._polygons = gdf
         lid = (tilt_method == fallback.LIDAR)
@@ -503,8 +499,7 @@ class Aggregation:
         new['surface'] = area / np.cos(np.radians(tilt))
         new['kWp'] = self._kwp(new['surface'])
         self._lonlat(new)
-        new['review'] = (old.groupby('polygon_id')['review'].any().reindex(pids).fillna(False).values.astype(bool)
-                         | ~ok)
+        new['review'] = old.groupby('polygon_id')['review'].any().reindex(pids).fillna(False).values.astype(bool)
         kept = self._kwp_kept(new['kWp'])
         print('Characterized again: {} with the Correl, {} imputed; {} dropped by the kWp window.'.format(
             int(ok.sum()), int((~ok).sum()), int((~kept).sum())))

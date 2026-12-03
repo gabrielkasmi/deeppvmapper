@@ -123,7 +123,7 @@ worse (RMSE 9.8° → 10.2° against the LiDAR).
 
 Its outcome is in `correl_status` (same values as `lidar_status`);
 `lidar_date` is empty on these rows. A Correl tilt above `max_lidar_tilt` is
-not kept either (`correl_status = too_steep`, then imputation, `review`). In practice, the Correl rarely rescues 
+not kept either (`correl_status = too_steep`, then imputation). In practice, the Correl rarely rescues 
 a `fit_failed` polygon.
 
 ## 3. Imputation
@@ -282,7 +282,7 @@ is characterized again:
 - its whole polygon goes to the Correl (no split; the Correl is computed
   from the BD ORTHO images, the ones the detection was made on), then to
   imputation when the Correl gives nothing or a tilt above `max_lidar_tilt`
-  (`review = True`);
+  (`tilt_method` tells: these rows are not flagged `review`);
 - one row per polygon, `lidar_status = updated`; `lidar_date` keeps the
   date of the outdated LiDAR;
 - the kWp window (step 4) is applied again to these rows.

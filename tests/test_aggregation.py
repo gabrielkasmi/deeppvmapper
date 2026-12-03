@@ -367,11 +367,11 @@ def test_too_steep_lidar_goes_to_correl(characterized):
     assert r.review == False                                 # noqa: E712  (measured by the Correl)
 
 
-def test_too_steep_lidar_and_correl_imputed_and_flagged(characterized):
+def test_too_steep_lidar_and_correl_imputed(characterized):
     _, out, _ = characterized
     r = one(out, STEEP_BOTH)
     assert r.lidar_status == 'too_steep' and r.correl_status == 'too_steep'
-    assert r.tilt == 30. and r.tilt_method == 'dpt_size_median' and r.review == True   # noqa: E712
+    assert r.tilt == 30. and r.tilt_method == 'dpt_size_median' and r.review == False  # noqa: E712  (tilt_method tells)
     assert r.surface == pytest.approx(20 / np.cos(np.radians(30)))
 
 
@@ -421,7 +421,7 @@ def test_building_newer_than_lidar_correl_fails_imputed(characterized, dated_che
     dated_checks['dates'] = {int(one(out, OUTDATED_FAIL).installation_id): '2024-01-10'}
     r = one(agg.postprocess(out), OUTDATED_FAIL)
     assert r.lidar_status == 'updated' and r.correl_status == 'multimodal'
-    assert r.tilt_method == 'dpt_size_median' and r.tilt == 30. and r.review == True   # noqa: E712
+    assert r.tilt_method == 'dpt_size_median' and r.tilt == 30. and r.review == False  # noqa: E712
 
 
 def test_bulk_day_ignored(characterized, dated_checks):

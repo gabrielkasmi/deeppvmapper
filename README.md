@@ -116,7 +116,7 @@ One row is one installation: a continuous set of modules on one roof plane. Seve
 | `lidar_status`, `correl_status`, `lidar_date` | status of the LiDAR pass (why there is no LiDAR value, e.g. `no_coverage`, `too_steep`; `updated` when the LiDAR predates the building), status of the Correl pass (empty when not queried), date of the LiDAR acquisition |
 | `on_building`, `on_parking`, `in_solar_farm` | on a BD TOPO building, on a car park (OSM or BD TOPO), in a BD TOPO ground-mounted / floating PV plant |
 | `is_carport` | solar carport: on a car park and not on a building (empty when the car parks are unknown) |
-| `review` | True for the rows to review first: ambiguous roof-plane splits merged back, polygons at the plane cap kept on a roof, and tilts imputed after a too-steep or outdated LiDAR |
+| `review` | True for the rows to review first: ambiguous roof-plane splits merged back, polygons at the plane cap kept on a roof |
 
 Commune codes and building identifiers (RNB) are not attached here; they come from a spatial join on the polygons.
 
