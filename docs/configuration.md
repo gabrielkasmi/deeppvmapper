@@ -58,6 +58,7 @@ other values are used as they are.
 | `split_opposite_deg` / `split_same_deg` | 150 / 30 | azimuth gaps of the `opposite` (kept) and `same` (merged) pairs |
 | `split_max_planes` | 16 | plane cap of pypvroof: category `max` |
 | `fallback_min_area` | 4.0 | min projected area (m²) to query the Correl |
+| `max_lidar_tilt` | 60.0 | LiDAR / Correl tilts above it are not kept (`too_steep`); null = no cap |
 | `tilt_fallback` | `dpt_size_median` | imputed tilt; `none` leaves tilt, surface and kWp empty |
 | `fallback_min_group` | 30 | min LiDAR tilts per size class |
 | `azimuth_fallback` | `bbox` | imputed azimuth; `none` |
@@ -76,6 +77,8 @@ other values are used as they are.
 | `solar_farm_filter` | `drop` | BD TOPO ground-mounted / floating PV plants: `drop` / `flag` / `off` |
 | `building_filter` | `drop` | keep the rows on a building or car park: `drop` / `flag` / `off` |
 | `parking_check` | True | also check the car parks, OSM and BD TOPO (carports) |
+| `lidar_outdated_check` | True | rows whose BD TOPO building was created after the LiDAR: characterized again with the Correl (`updated`) |
+| `bulk_date_share` | 0.005 | days with more than this share of the buildings created (database loads) are ignored |
 | `carport_merge` | True | merge the carports of a car park into one MultiPolygon row |
 | `building_buffer_m` | 1.0 | margin around buildings and car parks (m) |
 | `building_min_overlap` | 0.5 | share of the area on them |

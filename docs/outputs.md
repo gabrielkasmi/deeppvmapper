@@ -41,7 +41,7 @@ départements is also left downstream.
 | `tile_name` | | IGN tile (e.g. `0890_6270`) |
 | `tilt_method` | | `lidar`, `correl`, `dpt_size_median`, `dpt_median`, or empty |
 | `azimuth_method` | | `lidar`, `correl`, `bbox`, or empty |
-| `lidar_status` | | outcome of the LiDAR estimate: `ok`, `flat`, `too_few_points`, `fit_failed`, `multimodal`, `no_coverage`, `service_error` ([meaning](postprocessing.md#1-lidar-hd)) |
+| `lidar_status` | | outcome of the LiDAR estimate: `ok`, `flat`, `too_few_points`, `fit_failed`, `multimodal`, `no_coverage`, `service_error`, `too_steep` (above `max_lidar_tilt`), `updated` (LiDAR older than the building, characterized again) ([meaning](postprocessing.md#1-lidar-hd)) |
 | `correl_status` | | outcome of the Correl estimate (same values); empty when the Correl was not queried |
 | `lidar_date` | | end of the LiDAR acquisition of the tile; LiDAR rows only |
 | `on_building` | | on a BD TOPO building: True / False / empty (check failed or off) |

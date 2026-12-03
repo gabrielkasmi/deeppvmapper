@@ -48,6 +48,18 @@ Theil-Sen plane fit under the polygon eroded by 0.5 m.
 | `fit_failed` | no plane emerges: LiDAR offset from the image, building missing or changed since the survey, vegetation | → step 2 |
 | `no_coverage` | no LiDAR HD published here | → step 2 |
 | `service_error` | service unreachable after the HTTP retries | queried again (`dsm_retries`), then → step 2 |
+| `too_steep` | tilt above `max_lidar_tilt` (60°) | → step 2 |
+
+**Max tilt.** Beyond 60°, a LiDAR plane is almost always a facade, a parapet
+or a fitting artefact on a small polygon (the final least-squares refit of
+the Theil-Sen plane can drift to ~90° on ~100 LiDAR points mixing roof,
+wall and ground; the surface `projected area / cos(tilt)` then explodes).
+On the December 2026 rerun (91 départements), 5,185 LiDAR planes of
+927,136 were above 60° (29.8 MWc); the Correl gave a usable tilt for 73 %
+of them (median 23°), the rest is imputed: −19 MWc. A polygon whose only
+planes are too steep goes to the Correl like the others; a too-steep plane
+of a polygon with other measured planes keeps `too_steep` and goes to
+imputation.
 
 A split plane left without a value while other planes of the same polygon
 are measured is set to `too_few_points` and goes to imputation (step 3),
@@ -110,7 +122,8 @@ on the same roofs, but setting its low tilts (< 5°) to 0 makes the error
 worse (RMSE 9.8° → 10.2° against the LiDAR).
 
 Its outcome is in `correl_status` (same values as `lidar_status`);
-`lidar_date` is empty on these rows. In practice, the Correl rarely rescues 
+`lidar_date` is empty on these rows. A Correl tilt above `max_lidar_tilt` is
+not kept either (`correl_status = too_steep`, then imputation, `review`). In practice, the Correl rarely rescues 
 a `fit_failed` polygon.
 
 ## 3. Imputation
@@ -255,6 +268,40 @@ parks, both sources unavailable) has an empty flag and is **kept**.
 
 The check runs on the characterized rows, not on the input polygons: each
 plane of a split polygon is judged on its own.
+
+### LiDAR older than the building
+
+The LiDAR HD was acquired from 2021 to 2025 and will not be flown again
+soon: a building built since then is not in it (or the LiDAR sees the trees
+or the ground that were there). With `lidar_outdated_check` (default True),
+the building query also returns the BD TOPO `date_creation` of the building
+each row overlaps most (no extra WFS call). A row measured with the LiDAR
+whose building was created **after** the LiDAR acquisition (`lidar_date`)
+is characterized again:
+
+- its whole polygon goes to the Correl (no split; the Correl is computed
+  from the BD ORTHO images, the ones the detection was made on), then to
+  imputation when the Correl gives nothing or a tilt above `max_lidar_tilt`
+  (`review = True`);
+- one row per polygon, `lidar_status = updated`; `lidar_date` keeps the
+  date of the outdated LiDAR;
+- the kWp window (step 4) is applied again to these rows.
+
+`date_creation` is the date the object entered the BD TOPO, not the
+construction date (`date_d_apparition`, filled for ~40 % of the buildings
+but never after 2016). It is filled for 99 % of the buildings, but whole
+départements were loaded on single days: **bulk days**, on which more than
+`bulk_date_share` (0.5 %) of the fetched buildings were created, are ignored.
+
+Ille-et-Vilaine (2026 vintage, LiDAR 2023-11 to 2025-04): 597 of the 9,523
+LiDAR rows have a building created after the LiDAR, 455 of them on a single
+day (2024-07-17, 11,388 buildings of the département: a load). Without the
+bulk days: 142 rows (1.5 %); the LiDAR sees no building under 42 % of them
+(LiDAR height above ground < 2.5 m, vs 2 % in a control sample), the others
+are mostly vegetation before the construction, extensions or rebuilds.
+
+Skipped when the building check is off, when the Correl is off, or for the
+tiles where BD TOPO did not answer.
 
 ## 7. Carports
 

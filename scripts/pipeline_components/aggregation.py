@@ -24,10 +24,15 @@ polygons of arrays, each step only on what the previous one left empty:
                  other planes of its polygon are measured is set to
                  too_few_points. Service errors are retried before falling
                  back.
+     A LiDAR plane steeper than max_lidar_tilt (60 deg: beyond, mostly
+                 facades and fitting artefacts on small polygons) is not kept:
+                 lidar_status 'too_steep'.
   2. Correl    — IGN MNS Correl (computed from the BD ORTHO images, so
                  available wherever the images are), on the original polygon,
                  without split (its noise creates spurious planes), for the
                  polygons with no LiDAR estimate (>= fallback_min_area m2).
+                 A Correl tilt above max_lidar_tilt is not kept either
+                 (correl_status 'too_steep').
   3. Imputation — tilt: median LiDAR tilt of the department in the same class
                  of projected area; azimuth: normal to the long side of the
                  rotated bounding box (elongated polygons only). See fallback.py.
@@ -57,6 +62,16 @@ Post-processing, on each output row (plane):
   3. Buildings: a row is kept when it lies on a BD TOPO building
      (on_building) or on a car park, OSM or BD TOPO (on_parking, solar
      carports, which BD TOPO does not map as buildings). Unknown (service down) is kept.
+     LiDAR older than the building (lidar_outdated_check): the same WFS query
+     returns the date_creation of the building each row overlaps most. A
+     LiDAR-measured row whose building was created after the LiDAR
+     acquisition (lidar_date) is characterized again: its whole polygon goes
+     to the Correl (no split), then imputation when the Correl gives nothing
+     (review=True); lidar_status 'updated', lidar_date keeps the date of the
+     outdated LiDAR. Bulk days (more than bulk_date_share of the fetched
+     buildings created the same day: database loads) are ignored. The kWp
+     window is applied again to the rows characterized again. Skipped when
+     the building check is off or BD TOPO did not answer for the tile.
      Polygons at the plane cap (split_category 'max', mostly ground plants)
      are kept only on a BD TOPO building, on a car park or in a BD TOPO
      rooftop PV plant (max_split_filter), even with building_filter flag/off;
@@ -109,6 +124,10 @@ ESTIMATED = ('ok', 'flat')
 RETRY = ('service_error', 'error')
 # status of a plane left without a value while its polygon has measured planes
 UNMEASURED_PART = 'too_few_points'
+# LiDAR (or Correl) plane steeper than max_lidar_tilt: not kept
+TOO_STEEP = 'too_steep'
+# LiDAR older than the building: characterized again with the Correl
+UPDATED = 'updated'
 DATE_COL = 'meta_date_fin_acquisition'
 
 
@@ -161,7 +180,7 @@ def measure(polygons, service, split, workers, retries=1):
     return ts.reset_index(drop=True)
 
 
-def combine(polygons, lidar, correl=None):
+def combine(polygons, lidar, correl=None, max_tilt=None):
     """
     Measured rows of the chain LiDAR -> Correl, one row per roof plane.
 
@@ -171,6 +190,7 @@ def combine(polygons, lidar, correl=None):
                tilt, azimuth, meta_date_fin_acquisition...)
     correl   : pypvroof rows of the Correl pass on (a subset of) the polygons
                without a LiDAR estimate, or None
+    max_tilt : Correl tilts above it are not kept (correl_status 'too_steep')
     Returns a GeoDataFrame with polygon_id, part, tile_name, tilt, azimuth,
     tilt_method, azimuth_method, lidar_status, correl_status, lidar_date.
     """
@@ -180,7 +200,8 @@ def combine(polygons, lidar, correl=None):
 
     # planes of measured polygons: keep, unmeasured planes -> too_few_points
     rows = lidar[measured_poly].copy()
-    rows.loc[~est[measured_poly], 'status'] = UNMEASURED_PART
+    unmeasured = ~est[measured_poly] & (rows['status'] != TOO_STEEP)    # too_steep stays as is
+    rows.loc[unmeasured, 'status'] = UNMEASURED_PART
     rows['source'] = np.where(est[measured_poly], fallback.LIDAR, None)
 
     # polygons without any LiDAR estimate: back to the original polygon, one
@@ -202,6 +223,11 @@ def combine(polygons, lidar, correl=None):
         empty.loc[hit, 'correl_status'] = cs['status'].values
         ok = hit.copy()
         ok[hit] = (cs['status'].isin(ESTIMATED) & np.isfinite(cs['tilt'].astype(float))).values
+        if max_tilt is not None:
+            steep = hit.copy()
+            steep[hit] = (ok[hit].values & (cs['tilt'].astype(float) > max_tilt).values)
+            empty.loc[steep, 'correl_status'] = TOO_STEEP
+            ok &= ~steep
         cs_ok = c.loc[empty.loc[ok, 'parent_id']]
         empty.loc[ok, 'tilt'] = cs_ok['tilt'].astype(float).values
         empty.loc[ok, 'azimuth'] = np.where(cs_ok['status'] == 'ok', cs_ok['azimuth'].astype(float), np.nan)
@@ -270,6 +296,11 @@ class Aggregation:
         self.fallback_min_group  = int(configuration.get('fallback_min_group', 30))
         self.bbox_min_elongation = float(configuration.get('bbox_min_elongation', 1.3))
 
+        max_tilt = configuration.get('max_lidar_tilt', 60.0)
+        self.max_lidar_tilt = None if max_tilt in (None, '', 'none') else float(max_tilt)
+        self.lidar_outdated_check = bool(configuration.get('lidar_outdated_check', True))
+        self.bulk_date_share = float(configuration.get('bulk_date_share', 0.005))
+
         self.kwp_min = float(configuration.get('kwp_min', 1.0))
         kwp_max = configuration.get('kwp_max')
         self.kwp_max = None if kwp_max in (None, '', 'none') else float(kwp_max)
@@ -325,6 +356,7 @@ class Aggregation:
             len(gdf), self.dsm_service, self.enable_split, self.dsm_workers))
         with TIMINGS.stage('aggregation/lidar'):
             lidar = measure(gdf, self.dsm_service, self.enable_split, self.dsm_workers, self.dsm_retries)
+        lidar = self._cap_tilt(lidar)
 
         correl = None
         if self.correl_service != 'none':
@@ -332,13 +364,13 @@ class Aggregation:
             todo = est.index[~est.values]
             todo = todo[gdf.loc[todo].geometry.area.values >= self.fallback_min_area]
             if len(todo):
-                print('Correl characterization of {} polygons without a LiDAR estimate '
-                      '(service={}, no split)...'.format(len(todo), self.correl_service))
+                print('Correl characterization of {} polygons without a LiDAR estimate (too steep '
+                      'included) (service={}, no split)...'.format(len(todo), self.correl_service))
                 with TIMINGS.stage('aggregation/correl'):
                     correl = measure(gdf.loc[todo], self.correl_service, False,
                                      self.dsm_workers, self.dsm_retries)
 
-        out = combine(gdf, lidar, correl)
+        out = combine(gdf, lidar, correl, self.max_lidar_tilt)
         if self.split_rules and self.enable_split:
             out, counts = splits.resolve(out, gdf, **self.split_params)
             if counts:
@@ -366,6 +398,14 @@ class Aggregation:
 
         out['tilt'], out['azimuth'] = tilt, azimuth
         out['tilt_method'], out['azimuth_method'] = tilt_method, azimuth_method
+        # too steep for the LiDAR and no usable Correl: imputed, to review
+        steep_imputed = (out['lidar_status'] == TOO_STEEP).values & \
+            pd.Series(tilt_method).isin([fallback.DPT_SIZE_MEDIAN, fallback.DPT_MEDIAN]).values
+        out.loc[steep_imputed, 'review'] = True
+        # kept for a second characterization in the post-processing (LiDAR older than the building)
+        self._polygons = gdf
+        lid = (tilt_method == fallback.LIDAR)
+        self._tilt_ref = (area[lid], tilt[lid])
         out['surface'] = area / np.cos(np.radians(tilt))      # NaN where no tilt
         merged = out['plane_surface'].notna().values           # merged split: sum of its planes
         out.loc[merged, 'surface'] = out.loc[merged, 'plane_surface']
@@ -386,6 +426,91 @@ class Aggregation:
 
     # ------------------------------------------------------------------
 
+    def _cap_tilt(self, lidar):
+        """LiDAR planes steeper than max_lidar_tilt: status 'too_steep', no tilt / azimuth."""
+        if self.max_lidar_tilt is None or lidar.empty:
+            return lidar
+        steep = lidar['status'].isin(ESTIMATED) & (lidar['tilt'].astype(float) > self.max_lidar_tilt)
+        if steep.any():
+            lidar = lidar.copy()
+            lidar.loc[steep, 'status'] = TOO_STEEP
+            lidar.loc[steep, ['tilt', 'azimuth']] = np.nan
+        print('LiDAR planes steeper than {} deg: {} (not kept, Correl then imputation).'.format(
+            self.max_lidar_tilt, int(steep.sum())))
+        return lidar
+
+    def _kwp_kept(self, kwp):
+        """True where kWp is in the window ]kwp_min, kwp_max[ or unknown."""
+        kwp = pd.Series(kwp, dtype=float)
+        ok = kwp > self.kwp_min
+        if self.kwp_max is not None:
+            ok &= kwp < self.kwp_max
+        return (kwp.isna() | ok).values
+
+    def _recharacterize_outdated(self, df, building_date, bulk):
+        """
+        Rows measured with a LiDAR older than their building (BD TOPO
+        date_creation later than lidar_date, bulk days ignored): their whole
+        polygon is characterized again with the Correl (no split), then
+        imputed when the Correl gives nothing; one row per polygon,
+        lidar_status 'updated'. The kWp window is applied again to these rows.
+        """
+        bstr = df['installation_id'].map(building_date)
+        bdate = pd.to_datetime(bstr, errors='coerce', format='%Y-%m-%d')
+        ldate = pd.to_datetime(df['lidar_date'], errors='coerce')
+        newer = ((df['tilt_method'] == fallback.LIDAR) & ldate.notna() & bdate.notna()
+                 & ~bstr.isin(bulk) & (bdate > ldate))
+        pids = pd.unique(df.loc[newer, 'polygon_id'])
+        print('LiDAR older than the building: {} rows, {} polygons characterized again '
+              '({} bulk days ignored).'.format(int(newer.sum()), len(pids), len(bulk)))
+        if not len(pids):
+            return df
+
+        polys = self._polygons.loc[pids]
+        c = measure(polys, self.correl_service, False, self.dsm_workers, self.dsm_retries)
+        c = c.drop_duplicates('parent_id').set_index('parent_id').reindex(pids)
+        status = c['status'].values.astype(object)
+        ctilt = c['tilt'].astype(float).values
+        ok = pd.Series(status).isin(ESTIMATED).values & np.isfinite(ctilt)
+        steep = ok & (ctilt > self.max_lidar_tilt) if self.max_lidar_tilt is not None else np.zeros(len(ok), bool)
+        ok &= ~steep
+        area = polys.geometry.area.values
+        tilt = np.where(ok, ctilt, np.nan)
+        azimuth = np.where(ok & (status == 'ok'), c['azimuth'].astype(float).values, np.nan)
+        tilt_method = np.where(ok, fallback.CORREL, None).astype(object)
+        azimuth_method = np.where(np.isfinite(azimuth), fallback.CORREL, None).astype(object)
+        if self.tilt_fallback == 'dpt_size_median':
+            ref_area, ref_tilt = self._tilt_ref
+            n = len(ref_area)
+            filled, method = fallback.fill_tilt(np.r_[ref_area, area], np.r_[ref_tilt, tilt],
+                                                self.fallback_min_group,
+                                                ref=np.r_[np.ones(n, bool), np.zeros(len(area), bool)])
+            tilt, method = filled[n:], method[n:]
+            tilt_method = np.where(pd.notna(method), method, tilt_method).astype(object)
+        if self.azimuth_fallback == 'bbox':
+            azimuth, filled = fallback.fill_azimuth(polys.geometry.values, azimuth, ~ok,
+                                                    self.bbox_min_elongation)
+            azimuth_method = np.where(pd.notna(filled), filled, azimuth_method).astype(object)
+
+        old = df[df['polygon_id'].isin(pids)]
+        new = old.sort_values('installation_id').drop_duplicates('polygon_id').set_index('polygon_id').loc[pids]
+        new = gpd.GeoDataFrame(new.reset_index(), geometry=polys.geometry.values, crs=df.crs)
+        new['part'], new['n_parts'], new['split_category'] = 0, 1, None
+        new['tilt'], new['azimuth'] = tilt, azimuth
+        new['tilt_method'], new['azimuth_method'] = tilt_method, azimuth_method
+        new['lidar_status'] = UPDATED
+        new['correl_status'] = np.where(steep, TOO_STEEP, status).astype(object)
+        new['surface'] = area / np.cos(np.radians(tilt))
+        new['kWp'] = self._kwp(new['surface'])
+        self._lonlat(new)
+        new['review'] = (old.groupby('polygon_id')['review'].any().reindex(pids).fillna(False).values.astype(bool)
+                         | ~ok)
+        kept = self._kwp_kept(new['kWp'])
+        print('Characterized again: {} with the Correl, {} imputed; {} dropped by the kWp window.'.format(
+            int(ok.sum()), int((~ok).sum()), int((~kept).sum())))
+        out = pd.concat([df[~df['polygon_id'].isin(pids)], new[kept][df.columns]], ignore_index=True)
+        return gpd.GeoDataFrame(out, geometry='geometry', crs=df.crs)
+
     def _by_tile(self, df):
         by_tile = {}
         for iid, tile, geom in zip(df['installation_id'], df['tile_name'], df.geometry):
@@ -396,10 +521,7 @@ class Aggregation:
         """kWp window, then solar farms, then buildings / car parks (each row on its own)."""
         n0 = len(df)
         known = df['kWp'].notna()
-        in_window = df['kWp'] > self.kwp_min
-        if self.kwp_max is not None:
-            in_window &= df['kWp'] < self.kwp_max
-        df = df[~known | in_window].copy()
+        df = df[self._kwp_kept(df['kWp'])].copy()
         print('kWp window ]{}, {}[: {} / {} installations kept ({} without kWp, kept).'.format(
             self.kwp_min, self.kwp_max if self.kwp_max is not None else 'inf',
             len(df), n0, int((~known).sum())))
@@ -424,14 +546,20 @@ class Aggregation:
             return self._drop_max_splits(df)
 
         print('Checking {} installations against BD TOPO buildings (WFS)...'.format(len(df)))
+        # needs the polygons and LiDAR tilts kept by characterize()
+        dated = self.lidar_outdated_check and self.correl_service != 'none' and hasattr(self, '_tilt_ref')
         with TIMINGS.stage('aggregation/building_check'):
             flags, stats = buildings.flag_on_building(
                 self._by_tile(df), os.path.join(self.temp_dir, 'buildings_wfs'),
-                buffer_m=self.building_buffer, min_overlap=self.building_overlap)
+                buffer_m=self.building_buffer, min_overlap=self.building_overlap,
+                dates=dated, bulk_share=self.bulk_date_share)
         df['on_building'] = df['installation_id'].map(flags)
         print('Building check: {} on a building, {} off, {} unknown ({} tiles failed).'.format(
             int((df['on_building'] == True).sum()), int((df['on_building'] == False).sum()),  # noqa: E712
             int(df['on_building'].isna().sum()), len(stats['tiles_failed'])))
+        if dated and 'building_date' in stats:
+            with TIMINGS.stage('aggregation/lidar_outdated'):
+                df = self._recharacterize_outdated(df, stats['building_date'], stats['bulk_days'])
 
         if self.parking_check:
             with TIMINGS.stage('aggregation/parking_check'):
