@@ -83,7 +83,8 @@ Output: `arrays_{tag}.geojson`, `temp/raw_segmentation_results.json`.
     - several planes with `enable_split` → the polygon is **split**, one row per plane; a plane without a value → `too_few_points`;
     - **split rules** (`splits.resolve`): keep the split or merge the planes back ([details](postprocessing.md#split-rules));
     - no estimate → `too_few_points`, `fit_failed`, `multimodal`, `no_coverage`; `service_error` is queried again (`dsm_retries`).
-3. **MNS Correl** (`dsm_fallback_service`): the polygons with no LiDAR estimate and ≥ `fallback_min_area` m², on the original polygon, without split, same 5° threshold (`correl_status`).
+    - tilt above `max_lidar_tilt` (60°) → `too_steep`, not kept (facades, fitting artefacts).
+3. **MNS Correl** (`dsm_fallback_service`): the polygons with no LiDAR estimate and ≥ `fallback_min_area` m², on the original polygon, without split, same 5° threshold (`correl_status`); a tilt above `max_lidar_tilt` is not kept.
 4. **Imputation** of what is left: tilt = département × size-class median of the LiDAR tilts, azimuth = bounding box (`fallback.py`; the bbox azimuth itself is `pypvroof.heuristics.bbox_azimuth`).
 5. **Surface** = projected area / cos(tilt); 
 6. **kWp** = `kwp_per_m2` × surface (`capacity_method: linear`, 0.1319 kWp/m²: slope through the origin of the capacity on the surface over BDAPPV).

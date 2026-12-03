@@ -12,11 +12,14 @@ import aggregation
 
 # 40 reference installations (20 m2, LiDAR ok) then the special cases
 N_REF = 40
-SPLIT_PARTIAL, CORREL_OK, CORREL_FLAT, CORREL_FAIL, FRAGMENT, RETRIED, SPLIT_EMPTY = range(N_REF, N_REF + 7)
+SPLIT_PARTIAL, CORREL_OK, CORREL_FLAT, CORREL_FAIL, FRAGMENT, RETRIED, SPLIT_EMPTY, \
+    STEEP, STEEP_BOTH = range(N_REF, N_REF + 9)
+# reference installations used for the LiDAR-older-than-the-building checks
+OUTDATED, OUTDATED_FAIL = 6, 7
 
 
 def polygons():
-    geoms = [box(i * 100, 0, i * 100 + 8, 2.5) for i in range(N_REF + 7)]
+    geoms = [box(i * 100, 0, i * 100 + 8, 2.5) for i in range(N_REF + 9)]
     geoms[FRAGMENT] = box(FRAGMENT * 100, 0, FRAGMENT * 100 + 2, 1)          # 2 m2
     gdf = gpd.GeoDataFrame({'tile_name': ['t%d' % (i % 3) for i in range(len(geoms))]},
                            geometry=geoms, crs=2154)
@@ -55,6 +58,10 @@ class FakeServices:
                     else:
                         self.retried = True
                         row(pid, geom, 'service_error')
+                elif pid == STEEP:
+                    row(pid, geom, 'ok', 75., 180.)                 # facade / fitting artefact
+                elif pid == STEEP_BOTH:
+                    row(pid, geom, 'ok', 85., 180.)
                 elif pid == SPLIT_EMPTY:
                     row(pid, halves[0], 'too_few_points', part=0)
                     row(pid, halves[1], 'too_few_points', part=1)
@@ -62,7 +69,9 @@ class FakeServices:
                     row(pid, geom, 'no_coverage')
             else:   # fr-correl
                 answer = {CORREL_OK: ('ok', 15., 200.), CORREL_FLAT: ('flat', 2., np.nan),
-                          CORREL_FAIL: ('multimodal', np.nan, np.nan), SPLIT_EMPTY: ('ok', 25., 170.)}
+                          CORREL_FAIL: ('multimodal', np.nan, np.nan), SPLIT_EMPTY: ('ok', 25., 170.),
+                          STEEP: ('ok', 20., 190.), STEEP_BOTH: ('ok', 70., 190.),
+                          OUTDATED: ('ok', 15., 210.), OUTDATED_FAIL: ('multimodal', np.nan, np.nan)}
                 row(pid, geom, *answer.get(pid, ('too_few_points', np.nan, np.nan)))
         return gpd.GeoDataFrame(rows, geometry='geometry', crs=gdf.crs)
 
@@ -121,7 +130,8 @@ def test_correl_on_the_polygons_without_lidar(characterized):
     assert len(correl_calls) == 1
     service, split, ids = correl_calls[0]
     assert split is False                                   # Correl never splits
-    assert sorted(ids) == sorted([CORREL_OK, CORREL_FLAT, CORREL_FAIL, SPLIT_EMPTY])  # not the fragment
+    assert sorted(ids) == sorted([CORREL_OK, CORREL_FLAT, CORREL_FAIL, SPLIT_EMPTY,  # not the fragment
+                                  STEEP, STEEP_BOTH])                             # too steep for the LiDAR
 
     r = one(out, CORREL_OK)
     assert (r.tilt, r.azimuth, r.tilt_method, r.azimuth_method) == (15., 200., 'correl', 'correl')
@@ -345,3 +355,97 @@ def test_kwp_linear():
     assert np.isnan(cl[4])
     with pytest.raises(ValueError):
         aggregation.Aggregation(config(capacity_method='affine'), '0')
+
+
+# ------------------------------------------------------------ max LiDAR tilt
+
+def test_too_steep_lidar_goes_to_correl(characterized):
+    _, out, _ = characterized
+    r = one(out, STEEP)
+    assert r.lidar_status == 'too_steep' and r.tilt_method == 'correl'
+    assert (r.tilt, r.azimuth, r.correl_status) == (20., 190., 'ok') and pd.isna(r.lidar_date)
+    assert r.review == False                                 # noqa: E712  (measured by the Correl)
+
+
+def test_too_steep_lidar_and_correl_imputed(characterized):
+    _, out, _ = characterized
+    r = one(out, STEEP_BOTH)
+    assert r.lidar_status == 'too_steep' and r.correl_status == 'too_steep'
+    assert r.tilt == 30. and r.tilt_method == 'dpt_size_median' and r.review == False  # noqa: E712  (tilt_method tells)
+    assert r.surface == pytest.approx(20 / np.cos(np.radians(30)))
+
+
+def test_max_lidar_tilt_disabled(services):
+    agg = aggregation.Aggregation(config(max_lidar_tilt=None), '0')
+    out = agg.characterize(polygons())
+    assert one(out, STEEP).tilt == 75. and one(out, STEEP).tilt_method == 'lidar'
+
+
+# ------------------------------------------------------------ LiDAR older than the building
+
+@pytest.fixture
+def dated_checks(checks, monkeypatch):
+    """Building check returning a building date per installation_id (lidar_date is 2022-05-01)."""
+    state = {'dates': {}, 'bulk': set(), 'calls': []}
+
+    def blds(by_tile, cache_dir, dates=False, bulk_share=0.005, **kw):
+        state['calls'].append(dates)
+        flags = {k: True for e in by_tile.values() for k, _ in e}
+        stats = {'tiles_failed': []}
+        if dates:
+            stats['building_date'] = {k: state['dates'].get(k) for k in flags}
+            stats['bulk_days'] = state['bulk']
+        return flags, stats
+
+    monkeypatch.setattr(aggregation.buildings, 'flag_on_building', blds)
+    return state
+
+
+def test_building_newer_than_lidar_goes_to_correl(characterized, dated_checks):
+    agg, out, services = characterized
+    new, old = int(one(out, OUTDATED).installation_id), int(one(out, 8).installation_id)
+    dated_checks['dates'] = {new: '2023-03-01', old: '2015-06-01'}
+    kept = agg.postprocess(out)
+    assert dated_checks['calls'] == [True]
+    r = one(kept, OUTDATED)
+    assert r.lidar_status == 'updated' and r.tilt_method == 'correl' and r.correl_status == 'ok'
+    assert (r.tilt, r.azimuth, r.lidar_date) == (15., 210., '2022-05-01')     # date of the outdated LiDAR
+    assert r.kWp == pytest.approx(0.1319 * 20 / np.cos(np.radians(15)))
+    assert one(kept, 8).lidar_status == 'ok' and one(kept, 8).tilt_method == 'lidar'
+    last = services.calls[-1]
+    assert last[0] == 'fr-correl' and last[1] is False and last[2] == [OUTDATED]
+
+
+def test_building_newer_than_lidar_correl_fails_imputed(characterized, dated_checks):
+    agg, out, _ = characterized
+    dated_checks['dates'] = {int(one(out, OUTDATED_FAIL).installation_id): '2024-01-10'}
+    r = one(agg.postprocess(out), OUTDATED_FAIL)
+    assert r.lidar_status == 'updated' and r.correl_status == 'multimodal'
+    assert r.tilt_method == 'dpt_size_median' and r.tilt == 30. and r.review == False  # noqa: E712
+
+
+def test_bulk_day_ignored(characterized, dated_checks):
+    agg, out, services = characterized
+    n = len(services.calls)
+    dated_checks['dates'] = {int(one(out, OUTDATED).installation_id): '2024-07-17'}
+    dated_checks['bulk'] = {'2024-07-17'}
+    r = one(agg.postprocess(out), OUTDATED)
+    assert r.lidar_status == 'ok' and r.tilt_method == 'lidar'
+    assert len(services.calls) == n                          # no Correl query
+
+
+def test_kwp_window_applied_again(services, dated_checks):
+    agg = aggregation.Aggregation(config(kwp_min=3.0), '0')
+    out = agg.characterize(polygons())                       # LiDAR 30 deg: 3.05 kWp, kept
+    dated_checks['dates'] = {int(one(out, OUTDATED).installation_id): '2023-03-01'}
+    kept = agg.postprocess(out)                              # Correl 15 deg: 2.73 kWp, dropped
+    assert OUTDATED not in kept.polygon_id.values and 8 in kept.polygon_id.values
+
+
+def test_outdated_check_off(characterized, dated_checks):
+    _, out, _ = characterized
+    agg = aggregation.Aggregation(config(lidar_outdated_check=False), '0')
+    agg._polygons, agg._tilt_ref = characterized[0]._polygons, characterized[0]._tilt_ref
+    dated_checks['dates'] = {int(one(out, OUTDATED).installation_id): '2023-03-01'}
+    assert one(agg.postprocess(out), OUTDATED).lidar_status == 'ok'
+    assert dated_checks['calls'] == [False]
