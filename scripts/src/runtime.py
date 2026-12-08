@@ -49,19 +49,24 @@ def effective_cpu_count():
     return max(1, min(candidates))
 
 
-def configure_threads():
-    """Caps torch / OpenCV intra-op threads to the real CPU budget. Returns it."""
+def configure_threads(torch_and_cv2=True):
+    """Caps torch / OpenCV intra-op threads to the real CPU budget. Returns it.
+
+    torch_and_cv2=False (step-3-only run) leaves torch and OpenCV unimported:
+    importing torch loads its own OpenMP runtime next to numpy's / scikit-learn's,
+    which made pypvroof segfault on macOS."""
     n = effective_cpu_count()
-    try:
-        import torch
-        torch.set_num_threads(n)
-    except Exception:
-        pass
-    try:
-        import cv2
-        cv2.setNumThreads(n)
-    except Exception:
-        pass
+    if torch_and_cv2:
+        try:
+            import torch
+            torch.set_num_threads(n)
+        except Exception:
+            pass
+        try:
+            import cv2
+            cv2.setNumThreads(n)
+        except Exception:
+            pass
     print('[runtime] CPU budget: {} (os.cpu_count={}, cgroup quota={})'.format(
         n, os.cpu_count(), cgroup_cpu_quota()), flush=True)
     return n

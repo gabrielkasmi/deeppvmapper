@@ -22,6 +22,15 @@ All notable changes to this project will be documented in this file.
 - The BD TOPO building cache of `temp_dir/buildings_wfs` now stores the
   building attributes; an older cache (geometries only) is fetched again.
 
+### Fixed
+- Step-3-only runs no longer import torch (nor detection / segmentation /
+  OpenCV): torch ships its own OpenMP runtime, and loading it next to the one
+  of numpy / scipy / scikit-learn made pypvroof segfault on macOS as soon as an
+  OpenMP region ran on several threads (data-dependent: a few départements
+  only, also with `dsm_workers: 1`). `configure_threads(torch_and_cv2=...)`;
+  `torch.manual_seed` moved to the runs of step 1 or 2. Setting
+  `KMP_DUPLICATE_LIB_OK=TRUE` only hid the duplicate runtime.
+
 ## [2.0.1] - 2026-12-01
 
 ### Added

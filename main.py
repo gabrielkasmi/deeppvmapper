@@ -32,11 +32,13 @@ import warnings
 import argparse
 
 import yaml
-import torch
 
+# torch (and detection / segmentation, which import it) is imported only when
+# step 1 or 2 runs: torch ships its own OpenMP runtime, and loading it next to
+# the one of numpy / scipy / scikit-learn made pypvroof segfault in step-3-only
+# runs on macOS (data-dependent, as soon as an OpenMP region ran on several
+# threads). A step-3 run never needs torch.
 import preprocessing
-import detection
-import segmentation
 import aggregation
 from timing import TIMINGS
 from runtime import configure_threads
@@ -109,13 +111,21 @@ def main():
 
     dpt = normalize_dpt(args.dpt)
 
-    # Cap torch/OpenCV thread pools to the container's real CPU quota
-    # (os.cpu_count() reports the host's cores on RunPod-style containers).
-    configure_threads()
-
     # ── Configuration ──────────────────────────────────────────────────────────
     with open(args.config, 'rb') as f:
         configuration = yaml.load(f, Loader=yaml.FullLoader)
+
+    run_classification = configuration.get('run_classification', True)
+    run_segmentation   = configuration.get('run_segmentation',   True)
+    run_aggregation    = configuration.get('run_aggregation',    True)
+    use_torch = run_classification or run_segmentation
+
+    # Cap torch/OpenCV thread pools to the container's real CPU quota
+    # (os.cpu_count() reports the host's cores on RunPod-style containers).
+    configure_threads(torch_and_cv2=use_torch)
+    if use_torch:
+        import torch
+        torch.manual_seed(42)
 
     temp_dir    = configuration.get('temp_dir', 'temp')
     outputs_dir = configuration.get('outputs_dir', 'data')
@@ -130,10 +140,6 @@ def main():
 
     os.makedirs(temp_dir,    exist_ok=True)
     os.makedirs(outputs_dir, exist_ok=True)
-
-    run_classification = configuration.get('run_classification', True)
-    run_segmentation   = configuration.get('run_segmentation',   True)
-    run_aggregation    = configuration.get('run_aggregation',    True)
 
     # ── Run ───────────────────────────────────────────────────────────────────
     run_meta = {
@@ -155,6 +161,7 @@ def main():
 
         # Step 1 — classification
         if run_classification:
+            import detection
             with TIMINGS.stage('classification/total'):
                 tiles_tracker = preprocessing.TilesTracker(configuration, dpt)
                 tiles_tracker.limit(args.max_tiles)
@@ -173,6 +180,7 @@ def main():
 
         # Step 2 — segmentation
         if run_segmentation:
+            import segmentation
             print('Starting segmentation...')
             with TIMINGS.stage('segmentation/total'):
                 segmenter = segmentation.Segmentation(configuration, dpt)
@@ -206,5 +214,4 @@ def main():
 
 
 if __name__ == '__main__':
-    torch.manual_seed(42)
     main()
