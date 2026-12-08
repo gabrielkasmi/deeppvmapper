@@ -1,24 +1,28 @@
 # -*- coding: utf-8 -*-
 
 """
-OpenStreetMap car parks, used by the post-processing to keep the solar
-carports (ombrieres): they stand on car parks, which BD TOPO does not map as
-buildings.
+OpenStreetMap layers (car parks, and for the regions without a national
+database buildings and PV plants), read from a Geofabrik extract.
 
-Source: the Geofabrik regional extract (.osm.pbf, 0.1 to 0.6 GB; Geofabrik
-splits France by the former regions) of the department, downloaded once into
-temp_dir and deleted once the car parks are extracted, like the other
-temporary files. The car parks (amenity=parking, as areas) are kept as a
-small cache (WKB, Lambert 93) next to it, so a resumed run reads them again
-without downloading.
+The extract (.osm.pbf) is downloaded once into temp_dir, every OSM layer of
+the region profile is extracted from it in ONE pass (tag filters, see
+layers.OSMLayer), each kept as a small GeoParquet cache in the working CRS,
+then the .osm.pbf is deleted like the other temporary files. A resumed run
+reads the caches again without downloading.
 
-The pipeline input stays the BD ORTHO: this is an auxiliary layer for the
+Extract: a Geofabrik path ('europe/switzerland'), a full .osm.pbf URL, or
+'fr-departments' (the Geofabrik region of a French department: Geofabrik
+splits France by the former regions).
+
+The pipeline input stays the orthophoto: these are auxiliary layers for the
 post-processing, downloaded to avoid querying an online service per tile.
 OSM data (c) OpenStreetMap contributors, ODbL.
 
-    python osm.py 13 --cache temp/D013_2026/osm      # prefetch (run.sh)
+    python osm.py 13 --cache temp/D013_2026/osm               # prefetch (run.sh), France
+    python osm.py any --cache temp/x/osm --region regions/ch.yml
 """
 
+import hashlib
 import json
 import os
 import time
@@ -28,7 +32,7 @@ import numpy as np
 import shapely
 from pyproj import Transformer
 
-GEOFABRIK  = 'https://download.geofabrik.de/europe/france/{0}/{0}-latest.osm.pbf'
+GEOFABRIK  = 'https://download.geofabrik.de/{}-latest.osm.pbf'
 USER_AGENT = 'deeppvmapper'
 
 # Geofabrik regions of France (former regions) -> departments
@@ -65,16 +69,26 @@ DPT_REGION = {d: r for r, dpts in REGIONS.items() for d in dpts}
 
 
 def region_of(dpt):
-    """Geofabrik region of a department code ('13', '013', '2A'...)."""
+    """Geofabrik region of a French department code ('13', '013', '2A'...)."""
     key = str(dpt).strip().upper().lstrip('0') or '0'
     if key not in DPT_REGION:
         raise ValueError('No Geofabrik region for department {!r}'.format(dpt))
     return DPT_REGION[key]
 
 
-def download(region, path, retries=3):
-    """Download the regional extract to path (atomic: .part then rename)."""
-    url = GEOFABRIK.format(region)
+def extract_url(extract, zone=None):
+    """URL of the .osm.pbf for a profile's osm.extract value."""
+    if not extract:
+        raise ValueError('no OSM extract set for this region (osm.extract in the profile)')
+    if extract == 'fr-departments':
+        return GEOFABRIK.format('europe/france/{}'.format(region_of(zone)))
+    if extract.startswith(('http://', 'https://')):
+        return extract
+    return GEOFABRIK.format(extract.strip('/'))
+
+
+def download(url, path, retries=3):
+    """Download url to path (atomic: .part then rename)."""
     tmp = '{}.part{}'.format(path, os.getpid())   # unique: prefetch and run may overlap
     for attempt in range(retries + 1):
         try:
@@ -93,69 +107,142 @@ def download(region, path, retries=3):
             time.sleep(5 * 2 ** attempt)
 
 
-def extract_parkings(pbf):
-    """Car parks (amenity=parking, closed ways and multipolygons) as Lambert 93 geometries."""
+# ---------------------------------------------------------------------------
+# Tag filters
+# ---------------------------------------------------------------------------
+
+def _values(v):
+    return None if v in ('*', None) else ({str(x) for x in v} if isinstance(v, (list, tuple, set)) else {str(v)})
+
+
+def tag_matcher(tags=None, not_tags=None):
+    """
+    Predicate on an OSM tag mapping: every key of `tags` present with one of
+    its values ('*' = any value), no key of `not_tags` with one of its values.
+    """
+    req = [(k, _values(v)) for k, v in (tags or {}).items()]
+    excl = [(k, _values(v)) for k, v in (not_tags or {}).items()]
+
+    def match(t):
+        for k, vals in req:
+            v = t.get(k)
+            if v is None or (vals is not None and v not in vals):
+                return False
+        for k, vals in excl:
+            v = t.get(k)
+            if v is not None and (vals is None or v in vals):
+                return False
+        return True
+    return match
+
+
+def filter_key(spec):
+    """Stable name of a tag filter (cache file name)."""
+    s = json.dumps({'tags': spec.get('tags') or {}, 'not_tags': spec.get('not_tags') or {}}, sort_keys=True)
+    return hashlib.sha1(s.encode()).hexdigest()[:12]
+
+
+def extract_areas(pbf, filters, crs):
+    """
+    One pass over the extract: {key: [geometry in crs]} of the areas (closed
+    ways, multipolygons) matching each filter {key: spec}.
+    """
     import osmium
 
     wkb = osmium.geom.WKBFactory()
+    matchers = {k: tag_matcher(s.get('tags'), s.get('not_tags')) for k, s in filters.items()}
 
     class Handler(osmium.SimpleHandler):
         def __init__(self):
             super().__init__()
-            self.geoms = []
+            self.out = {k: [] for k in filters}
 
         def area(self, a):
-            if a.tags.get('amenity') != 'parking':
+            tags = {t.k: t.v for t in a.tags}
+            hit = [k for k, m in matchers.items() if m(tags)]
+            if not hit:
                 return
             try:
-                self.geoms.append(shapely.from_wkb(bytes.fromhex(wkb.create_multipolygon(a))))
+                g = shapely.from_wkb(bytes.fromhex(wkb.create_multipolygon(a)))
             except Exception:                       # broken OSM geometry
-                pass
+                return
+            for k in hit:
+                self.out[k].append(g)
 
     h = Handler()
     h.apply_file(pbf, locations=True, idx='flex_mem')
-    geoms = np.asarray(h.geoms, dtype=object)
-    if not len(geoms):
-        return []
-    tr = Transformer.from_crs(4326, 2154, always_xy=True)
-    geoms = shapely.transform(geoms, lambda xy: np.column_stack(tr.transform(xy[:, 0], xy[:, 1])))
-    geoms = shapely.make_valid(geoms)
-    return [g for g in geoms if g is not None and not g.is_empty]
+    tr = Transformer.from_crs(4326, crs, always_xy=True)
+    out = {}
+    for k, geoms in h.out.items():
+        geoms = np.asarray(geoms, dtype=object)
+        if len(geoms):
+            geoms = shapely.transform(geoms, lambda xy: np.column_stack(tr.transform(xy[:, 0], xy[:, 1])))
+            geoms = shapely.make_valid(geoms)
+        out[k] = [g for g in geoms if g is not None and not g.is_empty]
+    return out
 
 
-def parkings(dpt, cache_dir, keep_pbf=False):
+def _cache_path(cache_dir, key):
+    return os.path.join(cache_dir, 'osm_{}.parquet'.format(key))
+
+
+def _write(path, geoms, crs):
+    import geopandas as gpd
+    tmp = '{}.tmp{}'.format(path, os.getpid())
+    gpd.GeoDataFrame(geometry=list(geoms), crs=crs).to_parquet(tmp)
+    os.replace(tmp, path)
+
+
+def _read(path):
+    import geopandas as gpd
+    return list(gpd.read_parquet(path).geometry.values)
+
+
+def layer_geometries(extract, zone, cache_dir, filters, key, crs, keep_pbf=False):
     """
-    OSM car parks of the department's region (Lambert 93 geometries), from the
-    cache in cache_dir, else downloaded and extracted (the .osm.pbf is then
-    deleted unless keep_pbf).
+    Geometries of the filter `key` (one of `filters`, {key: spec}), from its
+    cache in cache_dir, else extracted with every other uncached filter in one
+    pass over the downloaded extract.
     """
-    region = region_of(dpt)
     os.makedirs(cache_dir, exist_ok=True)
-    cache = os.path.join(cache_dir, 'parkings_{}.json'.format(region))
-    if os.path.isfile(cache):
-        with open(cache) as f:
-            return [shapely.from_wkb(bytes.fromhex(h)) for h in json.load(f)]
-
-    pbf = os.path.join(cache_dir, '{}-latest.osm.pbf'.format(region))
+    path = _cache_path(cache_dir, key)
+    if os.path.isfile(path):
+        return _read(path)
+    todo = {k: s for k, s in filters.items() if not os.path.isfile(_cache_path(cache_dir, k))}
+    url = extract_url(extract, zone)
+    pbf = os.path.join(cache_dir, os.path.basename(url))
     t0 = time.time()
     if not os.path.isfile(pbf):
-        print('[osm] downloading the {} extract (Geofabrik)...'.format(region), flush=True)
-        download(region, pbf)
-    geoms = extract_parkings(pbf)
-    tmp = '{}.tmp{}'.format(cache, os.getpid())
-    with open(tmp, 'w') as f:
-        json.dump([shapely.to_wkb(g, hex=True) for g in geoms], f)
-    os.replace(tmp, cache)
+        print('[osm] downloading {} ...'.format(url), flush=True)
+        download(url, pbf)
+    got = extract_areas(pbf, todo, crs)
+    for k, geoms in got.items():
+        _write(_cache_path(cache_dir, k), geoms, crs)
     if not keep_pbf and os.path.isfile(pbf):
         os.remove(pbf)
-    print('[osm] {} car parks in {} ({:.0f} s).'.format(len(geoms), region, time.time() - t0), flush=True)
-    return geoms
+    print('[osm] {} ({:.0f} s).'.format(
+        ', '.join('{} {}'.format(len(g), k) for k, g in got.items()), time.time() - t0), flush=True)
+    return got[key]
+
+
+def prefetch(zone, cache_dir, region):
+    """Extract every OSM layer of the region (run.sh prefetch)."""
+    filters = region.osm_filters()
+    if not filters:
+        print('[osm] no OSM layer in region {}.'.format(region.name))
+        return
+    layer_geometries(region.osm_extract, zone, cache_dir, filters, next(iter(filters)), region.crs)
 
 
 if __name__ == '__main__':
     import argparse
-    p = argparse.ArgumentParser(description='Prefetch the OSM car parks of a department.')
-    p.add_argument('dpt')
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from region import load_region
+    p = argparse.ArgumentParser(description='Prefetch the OSM layers of a zone.')
+    p.add_argument('zone')
     p.add_argument('--cache', required=True, help='cache directory (temp_dir/osm)')
+    p.add_argument('--region', default='fr', help='region profile (name or path)')
     a = p.parse_args()
-    parkings(a.dpt, a.cache)
+    reg = load_region({'region': a.region})
+    prefetch(reg.normalize_zone(a.zone), a.cache, reg)

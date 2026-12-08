@@ -1,0 +1,143 @@
+# -*- coding: utf-8 -*-
+
+"""
+Region profile: where each input of the pipeline comes from.
+
+The pipeline itself is country-agnostic; what is specific to a country (CRS,
+imagery layout and download, surface models, reference vector layers, OSM
+extract, zone codes) lives in a profile, regions/{name}.yml, selected by
+`region:` in config.yml (default 'fr', the historical IGN behaviour).
+
+    region = load_region(configuration)
+    region.crs                    # working CRS (EPSG code, metres)
+    region.layers('buildings')    # [VectorLayer, ...] (layers.py)
+    region.dsm_primary            # pypvroof service name, 'auto' or None
+
+See docs/country-agnostic.md for the contract of each section.
+"""
+
+import os
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REGIONS_DIR = os.path.join(ROOT, 'regions')
+ROLES = ('buildings', 'parkings', 'solar_farms', 'rooftop_plants')
+
+
+def _none(v):
+    return None if v in (None, '', 'none', 'None', False) else v
+
+
+def profile_path(name):
+    """regions/{name}.yml, or name itself when it is a path to a .yml."""
+    if name.endswith(('.yml', '.yaml')) or os.sep in name:
+        return name if os.path.isabs(name) or os.path.isfile(name) else os.path.join(ROOT, name)
+    return os.path.join(REGIONS_DIR, '{}.yml'.format(name))
+
+
+class Region:
+
+    def __init__(self, profile, configuration=None):
+        configuration = configuration or {}
+        self.profile = profile
+        self.name = profile.get('name', '?')
+        crs = configuration.get('crs') or profile.get('crs')
+        if not crs:
+            raise ValueError("region '{}': no working CRS (set crs in the profile or config.yml: "
+                             "a projected CRS in metres, the one of the imagery)".format(self.name))
+        self.crs = int(crs)
+
+        zone = profile.get('zone') or {}
+        self.zone_label = zone.get('label', 'zone')
+        self._zone_normalize = zone.get('normalize', 'none')
+
+        im = profile.get('imagery') or {}
+        self.gsd = float(configuration.get('gsd') or im.get('gsd') or 0.2)
+        self.tile_index = configuration.get('tile_index') or im.get('tile_index', 'raster-folder')
+        self.bands = list(im.get('bands') or [1, 2, 3])
+        self.download = im.get('download') or {'kind': 'none'}
+
+        dsm = profile.get('dsm') or {}
+        # config.yml keys win over the profile (an explicit 'none' too)
+        prim = configuration.get('dsm_service')
+        fall = configuration.get('dsm_fallback_service')
+        self.dsm_primary = _none(prim if prim is not None else dsm.get('primary'))
+        self.dsm_fallback = _none(fall if fall is not None else dsm.get('fallback'))
+        self.dsm_date_column = _none(dsm.get('date_column'))
+        dt = configuration.get('default_tilt', dsm.get('default_tilt'))
+        self.default_tilt = None if _none(dt) is None else float(dt)
+
+        self.osm_extract = _none((profile.get('osm') or {}).get('extract'))
+        self._layer_specs = profile.get('layers') or {}
+        unknown = set(self._layer_specs) - set(ROLES)
+        if unknown:
+            raise ValueError("region '{}': unknown layer roles {} (known: {})".format(
+                self.name, sorted(unknown), ROLES))
+        self._layers = {}
+
+    # ------------------------------------------------------------------
+
+    def normalize_zone(self, raw):
+        """Zone code as used in file names ('013' -> '13' for the French departments)."""
+        z = str(raw).strip()
+        if self._zone_normalize == 'strip_zeros':
+            z = z.upper()
+            return z.lstrip('0') or '0'
+        return z
+
+    def layers(self, role, zone=None, cache_dir=None):
+        """VectorLayer sources of a role ([] when the region has none)."""
+        import layers as _layers
+        if role not in ROLES:
+            raise ValueError('unknown layer role {!r}'.format(role))
+        key = (role, zone, cache_dir)
+        if key not in self._layers:
+            self._layers[key] = [
+                _layers.build(spec, crs=self.crs, osm_extract=self.osm_extract, zone=zone,
+                              cache_dir=cache_dir, role=role, index=i,
+                              osm_filters=self.osm_filters())
+                for i, spec in enumerate(self._layer_specs.get(role) or [])]
+        return self._layers[key]
+
+    def osm_filters(self):
+        """{filter key: spec} of every OSM layer of the profile (extracted in one pass)."""
+        import osm
+        return {osm.filter_key(s): s for r in ROLES for s in (self._layer_specs.get(r) or [])
+                if s.get('kind') == 'osm'}
+
+    def has_layers(self, role):
+        return bool(self._layer_specs.get(role))
+
+    def layer_has_date(self, role):
+        return any(s.get('date') for s in (self._layer_specs.get(role) or []))
+
+    def resolve_dsm(self, name, lonlat=None):
+        """
+        pypvroof service name for a profile value: 'auto' -> the most specific
+        catalogue service covering lonlat (None when none covers it).
+        """
+        if name != 'auto':
+            return name
+        if lonlat is None:
+            return None
+        from pypvroof.catalog import services_at
+        hits = services_at(*lonlat)
+        return hits[0] if hits else None
+
+    def describe(self):
+        return {'region': self.name, 'crs': self.crs, 'gsd': self.gsd, 'tile_index': self.tile_index,
+                'dsm_primary': self.dsm_primary, 'dsm_fallback': self.dsm_fallback,
+                'layers': {r: [s.get('kind') for s in (self._layer_specs.get(r) or [])] for r in ROLES}}
+
+
+def load_region(configuration):
+    """Region of a run: configuration['region'] (name or path), default 'fr'."""
+    name = configuration.get('region') or 'fr'
+    path = profile_path(str(name))
+    if not os.path.isfile(path):
+        raise ValueError('region profile not found: {} (available: {})'.format(
+            path, sorted(f[:-4] for f in os.listdir(REGIONS_DIR) if f.endswith('.yml'))))
+    with open(path, encoding='utf-8') as f:
+        profile = yaml.safe_load(f) or {}
+    return Region(profile, configuration)

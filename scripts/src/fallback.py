@@ -42,6 +42,7 @@ CORREL          = 'correl'
 DPT_SIZE_MEDIAN = 'dpt_size_median'
 DPT_MEDIAN      = 'dpt_median'
 BBOX            = 'bbox'
+DEFAULT         = 'default'   # region default_tilt (no tilt measured in the run)
 
 
 def size_class(area):

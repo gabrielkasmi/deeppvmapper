@@ -4,7 +4,7 @@
 SEGMENTATION
 
 Runs the segmentation model on positive classification patches stored in
-temp/segmentation/, converts binary masks to LAMB93 polygon coordinates,
+temp/segmentation/, converts binary masks to polygon coordinates (working CRS),
 merges adjacent polygons into pseudo-arrays, and exports arrays_{dpt}_{year}.geojson.
 """
 
@@ -50,6 +50,10 @@ class Segmentation:
         self.amp               = bool(configuration.get('amp', True))
         self.dpt               = dpt
         self.output_tag        = configuration.get('output_tag') or dpt   # '{dpt}_{year}'
+        from region import load_region
+        import imagery
+        self.region            = load_region(configuration)
+        self.index             = imagery.make_index(configuration, self.region, dpt)
 
     # ------------------------------------------------------------------
 
@@ -125,15 +129,13 @@ class Segmentation:
     # ------------------------------------------------------------------
 
     def convert_to_coordinates(self, outputs, img_names):
-        """Converts binary masks to LAMB93 polygon dicts sorted by tile."""
+        """Converts binary masks to polygon dicts (working CRS) sorted by tile."""
         with TIMINGS.stage('segmentation/masks_to_coordinates'):
             polygons = tiles_processing.masks_to_coordinates(
                 outputs, img_names, os.path.join(self.temp_dir, 'segmentation')
             )
         with TIMINGS.stage('segmentation/sort_polygons'):
-            self._jp2_paths = tiles_processing.jp2_index(self.source_images_dir)
-            coordinates = tiles_processing.sort_polygons(
-                polygons, self.source_images_dir, self._jp2_paths)
+            coordinates = tiles_processing.sort_polygons(polygons, self.index)
 
         # Append to existing raw_segmentation_results.json
         raw_path = os.path.join(self.temp_dir, 'raw_segmentation_results.json')
@@ -157,24 +159,21 @@ class Segmentation:
         """
         print('Merging detection polygons...')
         merged = {}
-        jp2_paths = getattr(self, '_jp2_paths', None) or \
-            tiles_processing.jp2_index(self.source_images_dir)
+        known = set(self.index.names())
 
         for tile in tqdm.tqdm(coordinates):
             merged[tile] = {}
-            jp2 = jp2_paths.get(tile)
-            if not jp2:
+            if tile not in known:
                 continue
-            ds = gdal.Open(jp2)
             merged_polys = data_handlers.aggregate_polygons(
-                list(coordinates[tile].values()), ds
+                list(coordinates[tile].values()), self.index.grid(tile)
             )
             for idx, poly in enumerate(merged_polys):
                 merged[tile][idx] = poly
 
         merged, n_merged = data_handlers.merge_across_tiles(merged)
         print('Polygons merged across tile borders: {}.'.format(n_merged))
-        data_handlers.export_to_geojson(merged, self.output_tag, self.outputs_dir)
+        data_handlers.export_to_geojson(merged, self.output_tag, self.outputs_dir, self.region.crs)
 
     # ------------------------------------------------------------------
 

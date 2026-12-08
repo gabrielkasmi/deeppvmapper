@@ -4,17 +4,19 @@
 """
 DETECTION PIPELINE
 
-Single entry point. Runs in three stages for a given department:
+Single entry point. Runs in three stages for a given zone (a department in
+France), in the region set by `region:` in config.yml (regions/{name}.yml,
+default 'fr': IGN services; see docs/country-agnostic.md):
 
   1. Classification  — in-memory tile classification, positive patches saved to temp/segmentation/
-  2. Segmentation    — segment positive patches → LAMB93 polygons → temp/segmentation/ deleted
-  3. Aggregation     — pypvroof characteristics (IGN LiDAR HD)
-                       + BD TOPO building check (IGN WFS)
+  2. Segmentation    — segment positive patches → polygons (working CRS) → temp/segmentation/ deleted
+  3. Aggregation     — pypvroof characteristics (surface models of the region)
+                       + building / car park / PV plant checks (layers of the region)
                        → outputs written to data/
 
-Inputs: the BD ORTHO tiles only. The LiDAR surface model and the BD TOPO
-buildings are queried on the fly from the IGN Geoplateforme; communes are
-attached downstream from the polygons.
+Inputs: the orthophoto tiles only (France: BD ORTHO). The surface models and
+the reference layers are queried on the fly (France: IGN Geoplateforme) or
+read from OpenStreetMap; communes are attached downstream from the polygons.
 
 On success : temp/ is deleted.
 On crash   : temp/ is kept; rerun the same command to resume from where it stopped.
@@ -42,6 +44,7 @@ import preprocessing
 import aggregation
 from timing import TIMINGS
 from runtime import configure_threads
+from region import load_region
 
 warnings.filterwarnings('ignore')
 
@@ -86,8 +89,9 @@ def main():
 
     # ── Arguments ─────────────────────────────────────────────────────────────
     parser = argparse.ArgumentParser(description='Large-scale PV detection pipeline')
-    parser.add_argument('--dpt',   required=True, type=str,
-                        help="Department to process: number (e.g. 6, 06, 75) or Corsica code (2A, 2B)")
+    parser.add_argument('--dpt', '--zone', dest='dpt', required=True, type=str,
+                        help="Zone to process. France: department number (e.g. 6, 06, 75) or "
+                             "Corsica code (2A, 2B); other regions: any name (used in file names)")
     parser.add_argument('--year', default=None, type=str,
                         help='Vintage of the images (e.g. 2026), appended to the output '
                              'file names. Default: read from source_images_dir (D026_2026).')
@@ -109,8 +113,6 @@ def main():
                              '{outputs_dir}/timings_{dpt}_{year}.json (also on failure)')
     args = parser.parse_args()
 
-    dpt = normalize_dpt(args.dpt)
-
     # ── Configuration ──────────────────────────────────────────────────────────
     with open(args.config, 'rb') as f:
         configuration = yaml.load(f, Loader=yaml.FullLoader)
@@ -126,6 +128,10 @@ def main():
     if use_torch:
         import torch
         torch.manual_seed(42)
+
+    region = load_region(configuration)          # fails early on a bad profile
+    dpt = region.normalize_zone(args.dpt)
+    print('Region: {}'.format(region.describe()))
 
     temp_dir    = configuration.get('temp_dir', 'temp')
     outputs_dir = configuration.get('outputs_dir', 'data')
@@ -144,12 +150,13 @@ def main():
     # ── Run ───────────────────────────────────────────────────────────────────
     run_meta = {
         'dpt'           : dpt,
+        'region'        : region.describe(),
         'output_tag'    : tag,
         'max_tiles'     : args.max_tiles,
         'count'         : args.count,
         'config'        : {k: configuration.get(k) for k in (
             'cls_batch_size', 'seg_batch_size', 'decoder', 'decode_workers', 'amp',
-            'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'hf_revision', 'local_model', 'model_dir',
+            'region', 'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'hf_revision', 'local_model', 'model_dir',
             'dsm_service', 'dsm_fallback_service', 'dsm_workers', 'dsm_retries', 'enable_split',
             'fallback_min_area', 'capacity_method', 'kwp_per_m2', 'ic_clusters', 'kwp_min', 'kwp_max',
             'building_filter', 'filter_building', 'parking_check', 'solar_farm_filter',

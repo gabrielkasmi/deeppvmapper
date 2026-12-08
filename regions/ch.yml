@@ -1,0 +1,50 @@
+# Region profile: Switzerland (swisstopo), an "IGN-like" national geoportal
+# whose orthophotos are downloadable tiles (SWISSIMAGE 10 cm, 1 km COGs on
+# the swisstopo STAC API), like the BD ORTHO.
+#
+# STAC endpoint checked on 2026-12-08. Not run end to end: see
+# docs/country-agnostic.md.
+
+name        : ch
+description : Switzerland, swisstopo (SWISSIMAGE STAC, swissSURFACE3D) + OSM
+
+crs : 2056                        # CH1903+ / LV95
+
+zone :
+  label     : zone
+  normalize : none
+
+imagery :
+  gsd        : 0.2                # SWISSIMAGE is 10 cm: resampled to 20 cm at decode
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind         : stac
+    stac_url     : https://data.geo.admin.ch/api/stac/v0.9
+    collection   : ch.swisstopo.swissimage-dop10
+    asset_regex  : '_0\.1_2056\.tif$'
+
+dsm :
+  primary      : ch-swisssurface3d
+  fallback     : none
+  date_column  : meta_datetime    # STAC item date
+  default_tilt : null
+
+osm :
+  extract : europe/switzerland
+
+layers :
+  buildings :
+    - kind : osm
+      tags : {building: '*'}
+      not_tags : {building: ['no']}
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

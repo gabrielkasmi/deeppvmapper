@@ -16,10 +16,10 @@ def test_overlap_share_best_index():
 
 
 def test_bulk_days():
-    attrs = [{'cleabs': str(i), 'date_creation': '2024-07-17'} for i in range(60)]
+    attrs = [{'id': str(i), 'date': '2024-07-17'} for i in range(60)]
     days = pd.date_range('2000-01-01', periods=9940).strftime('%Y-%m-%d')   # one building a day
-    attrs += [{'cleabs': str(100 + i), 'date_creation': d} for i, d in enumerate(days)]
-    attrs += [{'cleabs': '0', 'date_creation': '2024-07-17'}]  # duplicate across tiles: counted once
+    attrs += [{'id': str(100 + i), 'date': d} for i, d in enumerate(days)]
+    attrs += [{'id': '0', 'date': '2024-07-17'}]  # duplicate across tiles: counted once
     assert buildings.bulk_days(attrs, 0.005) == {'2024-07-17'}   # 60 / 10 000 > 0.5 %
     assert buildings.bulk_days(attrs, 0.01) == set()
 

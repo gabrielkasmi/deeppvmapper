@@ -1,0 +1,58 @@
+# Region profile: Netherlands (PDOK), an "IGN-like" national geoportal.
+#
+# Endpoints checked on 2026-12-08 (BAG WFS answers GeoJSON in EPSG:28992 with
+# bouwjaar; the orthophoto WMS serves yearly layers, image/jpeg only).
+# Not run end to end: see docs/country-agnostic.md.
+
+name        : nl
+description : Netherlands, PDOK (Luchtfoto WMS, AHN DSM, BAG buildings) + OSM
+
+crs : 28992                       # Amersfoort / RD New
+
+zone :
+  label     : zone
+  normalize : none
+
+imagery :
+  gsd        : 0.2                # orthoHR is ~8 cm: requested at 20 cm from the WMS
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind    : wms
+    url     : https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0
+    layer   : '{year}_orthoHR'
+    format  : image/jpeg
+    tile_px : 4000                # 800 m tiles at 20 cm
+
+dsm :
+  primary      : nl-ahn           # pypvroof catalogue (PDOK WCS, 0.5 m)
+  fallback     : none
+  date_column  : null             # the WCS returns no acquisition date
+  default_tilt : null
+
+osm :
+  extract : europe/netherlands
+
+layers :
+  buildings :
+    - kind     : wfs
+      url      : https://service.pdok.nl/lv/bag/wfs/v2_0
+      typename : bag:pand
+      geometry : geom
+      id       : identificatie
+      # bouwjaar (construction year) is an integer, turned into YYYY-01-01;
+      # usable for the outdated-DSM check once AHN dates are available
+      date     : bouwjaar
+      bulk_days : false           # a construction year, not a database load date
+      sort_by  : identificatie
+      page_size : 1000
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

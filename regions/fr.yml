@@ -1,0 +1,95 @@
+# Region profile: France (IGN), the historical behaviour of the pipeline.
+#
+# A region profile says WHERE each input of the pipeline comes from, so that
+# the code itself carries no country-specific URL, CRS or layer name. It is
+# selected by `region:` in config.yml (a name of this folder, or a path to a
+# .yml). Every value here can still be overridden in config.yml for the keys
+# that already exist there (dsm_service, dsm_fallback_service...).
+#
+# See docs/country-agnostic.md for the contract each section must meet.
+
+name        : fr
+description : France, IGN Geoplateforme (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO) + OSM
+
+# Working CRS: projected, in metres. The imagery tiles must be in it (checked
+# when the tiles are indexed), every geometric step (merge tolerance, buffers,
+# areas) runs in it. Outputs are always written in WGS 84.
+crs : 2154
+
+# Zone = the unit of one run (one department here). 'strip_zeros' turns the
+# zero-padded codes of run.sh ('013', '02A') into the historical file names
+# ('13', '2A').
+zone :
+  label     : department
+  normalize : strip_zeros
+
+imagery :
+  # Ground sampling distance (m) the models were trained at (BD ORTHO 20 cm).
+  # Tiles at another resolution are resampled to it when decoded.
+  gsd        : 0.2
+  # ign-dalles   : dalles.shp (tile footprints, NOM field) + .jp2 files
+  # raster-folder: any GDAL-readable rasters (GeoTIFF, COG, JP2...), footprints
+  #                read from the rasters themselves
+  tile_index : ign-dalles
+  bands      : [1, 2, 3]          # R, G, B (1-based)
+  download :
+    kind : ign-bdortho            # download_images.py <dpt> <year>
+
+dsm :
+  primary     : fr-lidar          # pypvroof service, with the split into roof planes
+  fallback    : fr-correl         # pypvroof service, whole polygon, no split
+  # pypvroof metadata column holding the acquisition date of the primary DSM
+  # (LiDAR older than the building check); null = no date, check skipped
+  date_column : meta_date_fin_acquisition
+  # tilt given to the rows nothing could measure nor impute (no LiDAR tilt at
+  # all in the run); null = left empty
+  default_tilt : null
+
+# OpenStreetMap extract used by the 'osm' layers: a Geofabrik path
+# ('europe/switzerland'), a full .osm.pbf URL, or 'fr-departments' (the
+# Geofabrik region of the department, see osm.py).
+osm :
+  extract : fr-departments
+
+# Reference vector layers, by role. Each role is a list of sources, combined
+# with OR (a polygon is "on" the role when any source says so; unknown only
+# when every source failed). Kinds: wfs, osm, file (see layers.py).
+#   buildings      : on_building, and the building date (LiDAR older than the building)
+#   parkings       : on_parking (solar carports)
+#   solar_farms    : in_solar_farm (ground-mounted / floating PV plants)
+#   rooftop_plants : keeps the polygons split at the plane cap (max_split_filter)
+layers :
+  buildings :
+    - kind     : wfs
+      url      : https://data.geopf.fr/wfs/ows
+      typename : BDTOPO_V3:batiment
+      geometry : geometrie
+      id       : cleabs
+      date     : date_creation
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+    - kind     : wfs
+      url      : https://data.geopf.fr/wfs/ows
+      typename : BDTOPO_V3:equipement_de_transport
+      geometry : geometrie
+      id       : cleabs
+      cql      : "nature='Parking'"
+      polygons_only : true
+  solar_farms :
+    - kind     : wfs
+      url      : https://data.geopf.fr/wfs/ows
+      typename : BDTOPO_V3:zone_d_activite_ou_d_interet
+      geometry : geometrie
+      id       : cleabs
+      cql      : "nature='Centrale électrique'"
+      where    : {nature_detaillee: ['Centrale photovoltaïque sol ou agrivoltaïque',
+                                     'Centrale photovoltaïque flottante']}
+  rooftop_plants :
+    - kind     : wfs
+      url      : https://data.geopf.fr/wfs/ows
+      typename : BDTOPO_V3:zone_d_activite_ou_d_interet
+      geometry : geometrie
+      id       : cleabs
+      cql      : "nature='Centrale électrique'"
+      where    : {nature_detaillee: ['Centrale photovoltaïque sur bâti']}

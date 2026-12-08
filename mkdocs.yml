@@ -45,4 +45,5 @@ nav:
   - Characterization and post-processing: postprocessing.md
   - Configuration: configuration.md
   - Running: running.md
+  - Outside France: country-agnostic.md
   - Contributing: contributing.md

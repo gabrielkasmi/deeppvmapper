@@ -1,0 +1,55 @@
+# Region profile: any country, generic services only.
+#
+# Imagery: a folder of georeferenced RGB rasters you provide (or a STAC / WMS
+# source, see ch.yml and nl.yml), all in the working CRS below. Reference
+# layers: OpenStreetMap only. Surface model: the pypvroof catalogue entry
+# covering the zone if there is one ('auto'), else the size-class median of
+# whatever was measured, else default_tilt.
+#
+# Copy this file, set crs / osm.extract (and dsm if known), and point
+# config.yml to it:  region : 'regions/my-country.yml'
+
+name        : osm
+description : 'Generic - local imagery folder, OSM layers, pypvroof DSM catalogue when available'
+
+# Projected CRS in metres covering the zone, the one of the imagery
+# (e.g. a UTM zone, 32631 / 32632..., or the national grid). REQUIRED.
+crs : null
+
+zone :
+  label     : zone
+  normalize : none
+
+imagery :
+  gsd        : 0.2
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind : none                   # imagery already in source_images_dir
+
+dsm :
+  # 'auto' = the first pypvroof catalogue service whose extent covers the
+  # centroid of the detections; 'none' = no surface model (imputation only)
+  primary      : auto
+  fallback     : none
+  date_column  : null
+  default_tilt : 30.0             # used only when no tilt at all was measured
+
+osm :
+  extract : null                  # REQUIRED for the osm layers, e.g. 'europe/spain'
+
+layers :
+  buildings :
+    - kind : osm
+      tags : {building: '*'}
+      not_tags : {building: ['no']}
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

@@ -22,6 +22,9 @@ set -uo pipefail
 #                               download, CPU is enough; a department whose
 #                               characteristics_{d}_{yyyy}.csv exists is skipped
 #                               (default: all steps)
+#   REGION=ch                   region profile (regions/{name}.yml or a path; default
+#                               the region of CONFIG_FILE, 'fr'); written into CONFIG_FILE
+#   BBOX=7.38,46.92,7.48,46.98  zone bbox (lon/lat) for the STAC / WMS imagery sources
 #   TEMP_DIR=/root/dpvm-temp    one sub-folder per department and year (TEMP_DIR/D017_2024):
 #                               a failed department keeps its own state for
 #                               resuming without polluting the next one
@@ -65,6 +68,8 @@ STEPS="${STEPS:-all}"
 # Optional overrides written into CONFIG_FILE (left untouched when unset).
 TEMP_DIR="${TEMP_DIR:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-}"
+REGION="${REGION:-}"
+BBOX="${BBOX:-}"
 # Legacy local weights: MODEL_DIR set -> local_model: True + model_dir
 # (default: weights loaded from Hugging Face).
 MODEL_DIR="${MODEL_DIR:-}"
@@ -156,6 +161,7 @@ update_config() {
     fi
     [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}_${year}"
     [ -n "$OUTPUT_DIR" ]   && set_config_key outputs_dir        "$OUTPUT_DIR"
+    [ -n "$REGION" ]       && set_config_key region             "$REGION"
     local s12=True
     [ "$STEPS" = "3" ] && s12=False
     # unquoted booleans ('False' quoted would be a truthy string)
@@ -179,7 +185,8 @@ download_next() {
         PREFETCH_IMG_PID=""
     else
         echo "[PREFETCH] Images D${dept}_${year}..."
-        (cd "$IMAGES_BASE" && python "${CODE_DIR}/download_images.py" $dept $year) > /tmp/prefetch_img_${dept}.log 2>&1 &
+        (cd "$IMAGES_BASE" && python "${CODE_DIR}/download_images.py" $dept $year \
+            ${REGION:+--region "$REGION"} ${BBOX:+--bbox "$BBOX"}) > /tmp/prefetch_img_${dept}.log 2>&1 &
         PREFETCH_IMG_PID=$!
     fi
     # OSM car parks (post-processing), into the department's temp folder;
@@ -187,7 +194,8 @@ download_next() {
     # Only with TEMP_DIR (one temp folder per department): the shared default
     # temp folder is deleted when the current department succeeds.
     if [ -n "$TEMP_DIR" ]; then
-        (python "${CODE_DIR}/scripts/src/osm.py" "$dept" --cache "${TEMP_DIR}/D${dept}_${year}/osm") \
+        (python "${CODE_DIR}/scripts/src/osm.py" "$dept" --cache "${TEMP_DIR}/D${dept}_${year}/osm" \
+            ${REGION:+--region "$REGION"}) \
             > /tmp/prefetch_osm_${dept}.log 2>&1 &
     fi
 }

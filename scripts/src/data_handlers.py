@@ -13,7 +13,7 @@ from pyproj import Transformer
 # Polygon aggregation  (vectorised with cv2.fillPoly — replaces pixel loop)
 # ---------------------------------------------------------------------------
 
-def aggregate_polygons(arrays, tile):
+def aggregate_polygons(arrays, grid):
     """
     Merges adjacent detection polygons that share raster pixels.
 
@@ -21,11 +21,10 @@ def aggregate_polygons(arrays, tile):
     same output, ~100× faster on real data.
 
     arrays : list of {'PX': [[x,y],...], 'LAMB93': [[x,y],...]}
-    tile   : open GDAL dataset for the parent tile
+    grid   : (geotransform, width, height) of the parent tile at the target
+             GSD (imagery.TileIndex.grid)
     """
-    ulx, xres, _, uly, _, yres = tile.GetGeoTransform()
-    width  = tile.RasterXSize
-    height = tile.RasterYSize
+    (ulx, xres, _, uly, _, yres), width, height = grid
 
     mask = np.zeros((height, width), dtype=np.uint8)
 
@@ -57,7 +56,7 @@ def merge_across_tiles(merged, tol=0.3):
     aggregate_polygons() merges the detections within a tile (across its
     thumbnails), on a mask of that tile: an installation straddling two
     tiles comes out as two polygons, one per tile, touching along the border.
-    Polygons of different tiles closer than `tol` metres (Lambert 93; one
+    Polygons of different tiles closer than `tol` metres (working CRS; one
     pixel is 0.2 m) are merged into one; the merged polygon is attached to
     the tile that holds most of its area.
 
@@ -127,9 +126,9 @@ def merge_across_tiles(merged, tol=0.3):
 # GeoJSON export
 # ---------------------------------------------------------------------------
 
-def convert_polygon_coordinates(merged_coordinates):
-    """Lambert93 → WGS84 for all polygons."""
-    transformer = Transformer.from_crs(2154, 4326, always_xy=True)
+def convert_polygon_coordinates(merged_coordinates, epsg=2154):
+    """Working CRS (epsg) → WGS84 for all polygons."""
+    transformer = Transformer.from_crs(int(epsg), 4326, always_xy=True)
     converted   = {}
     for tile in merged_coordinates:
         converted[tile] = {}
@@ -142,9 +141,9 @@ def convert_polygon_coordinates(merged_coordinates):
     return converted
 
 
-def export_to_geojson(merged_coordinates, tag, directory):
-    """Exports merged polygon dict as arrays_{tag}.geojson (tag = '{dpt}_{year}')."""
-    converted = convert_polygon_coordinates(merged_coordinates)
+def export_to_geojson(merged_coordinates, tag, directory, epsg=2154):
+    """Exports merged polygon dict as arrays_{tag}.geojson (tag = '{dpt}_{year}'), in WGS 84."""
+    converted = convert_polygon_coordinates(merged_coordinates, epsg)
     features  = []
     for tile in converted:
         for inst in converted[tile]:

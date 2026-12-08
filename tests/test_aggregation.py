@@ -316,32 +316,39 @@ def test_csv_and_geojson_have_the_same_columns(characterized, checks, tmp_path):
     assert len(gj['features']) == len(csv)
 
 
-def test_car_parks_bdtopo_alone_when_osm_unavailable(characterized, monkeypatch):
+class FakeLayer:
+    """A reference layer source answering from a fixed list (or failing)."""
+    has_date = False
+
+    def __init__(self, name, geoms=None, fail=False):
+        self.label, self.cache_name, self.spec = name, name, {}
+        self.geoms, self.fail = geoms or [], fail
+
+    def fetch(self, bbox, session=None):
+        if self.fail:
+            raise aggregation.buildings.LayerServiceError('down')
+        return [(g, {'id': None, 'date': None}) for g in self.geoms]
+
+
+def test_car_parks_second_source_alone_when_first_unavailable(characterized, monkeypatch, tmp_path):
     agg, out, _ = characterized
-    def no_osm(*a, **kw):
-        raise RuntimeError('Geofabrik down')
-    monkeypatch.setattr(aggregation.osm, 'parkings', no_osm)
-    first = int(out['installation_id'].iloc[0])
-    monkeypatch.setattr(aggregation.buildings, 'flag_on_parking',
-                        lambda by_tile, cache_dir, **kw: (
-                            {k: k == first for e in by_tile.values() for k, _ in e},
-                            {'tiles_failed': []}))
+    agg.temp_dir = str(tmp_path)
+    layers = [FakeLayer('osm', fail=True), FakeLayer('topo', [out.geometry.iloc[0]])]
+    monkeypatch.setattr(agg, '_layers', lambda role: layers)
     flags = agg._on_parking(out)
     assert flags[0] is True and not any(flags[1:])
 
 
-def test_car_parks_osm_or_bdtopo(characterized, monkeypatch):
+def test_car_parks_any_source(characterized, monkeypatch, tmp_path):
     agg, out, _ = characterized
-    a, b = (int(i) for i in out['installation_id'].iloc[:2])
-    geom_a = out.geometry.iloc[0]
-    monkeypatch.setattr(aggregation.osm, 'parkings', lambda *x, **kw: [geom_a])   # covers row a
-    monkeypatch.setattr(aggregation.buildings, 'flag_on_parking',
-                        lambda by_tile, cache_dir, **kw: (
-                            {k: (None if k == a else k == b) for e in by_tile.values() for k, _ in e},
-                            {'tiles_failed': []}))
+    agg.temp_dir = str(tmp_path)
+    ga, gb = out.geometry.iloc[0], out.geometry.iloc[1]
+    layers = [FakeLayer('osm', [ga]), FakeLayer('topo', [gb])]
+    monkeypatch.setattr(agg, '_layers', lambda role: layers)
     flags = agg._on_parking(out)
-    assert flags[0] is True and flags[1] is True            # OSM only / BD TOPO only
+    assert flags[0] is True and flags[1] is True            # first source only / second only
     assert flags[2] is False
+    assert len(agg._park_geoms) >= 2                        # kept for the carport merge
 
 
 def test_kwp_linear():
@@ -449,3 +456,22 @@ def test_outdated_check_off(characterized, dated_checks):
     dated_checks['dates'] = {int(one(out, OUTDATED).installation_id): '2023-03-01'}
     assert one(agg.postprocess(out), OUTDATED).lidar_status == 'ok'
     assert dated_checks['calls'] == [False]
+
+
+# ------------------------------------------------------------ other regions
+
+def test_region_without_surface_model(monkeypatch, tmp_path):
+    """Generic region, dsm 'none': no pypvroof call, every tilt from default_tilt, OSM-only checks."""
+    def no_call(*a, **kw):
+        raise AssertionError('no surface model should be queried')
+    monkeypatch.setattr(aggregation, 'characterize_roofs', no_call)
+    agg = aggregation.Aggregation(config(region='osm', crs=2154, dsm_service='none',
+                                         temp_dir=str(tmp_path)), 'zone-a')
+    out = agg.characterize(polygons())
+    assert (out.tilt == 30.0).all() and (out.tilt_method == 'default').all()
+    assert (out.lidar_status == aggregation.NO_SERVICE).all() and out.kWp.notna().all()
+    first = out.geometry.iloc[0]
+    monkeypatch.setattr(agg, '_layers', lambda role: [FakeLayer(role, [first] if role == 'buildings' else [])])
+    kept = agg.postprocess(out)
+    assert kept.loc[kept.installation_id == out.installation_id.iloc[0], 'on_building'].iloc[0] == True   # noqa: E712
+    assert 'lidar_date' in kept and kept.lidar_date.isna().all()

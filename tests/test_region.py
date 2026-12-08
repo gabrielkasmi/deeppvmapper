@@ -1,0 +1,194 @@
+"""Region profiles, reference layers, imagery grid (country-agnostic abstractions). No network."""
+import os
+
+import geopandas as gpd
+import numpy as np
+import pytest
+import shapely
+from shapely.geometry import box
+
+import imagery
+import layers
+import osm
+import region
+import sources
+
+
+# ------------------------------------------------------------ profiles
+
+@pytest.mark.parametrize('name', ['fr', 'nl', 'ch'])
+def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
+    r = region.load_region({'region': name})
+    assert r.crs and r.gsd == 0.2
+    for role in region.ROLES:
+        for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
+            assert l.kind in ('wfs', 'osm', 'file') and l.cache_name
+
+
+def test_generic_profile_needs_a_crs():
+    with pytest.raises(ValueError, match='CRS'):
+        region.load_region({'region': 'osm'})
+    r = region.load_region({'region': 'osm', 'crs': 32631})
+    assert r.crs == 32631 and r.dsm_primary == 'auto' and r.default_tilt == 30.0
+
+
+def test_fr_defaults_and_config_overrides():
+    r = region.load_region({})
+    assert (r.name, r.crs, r.dsm_primary, r.dsm_fallback) == ('fr', 2154, 'fr-lidar', 'fr-correl')
+    assert r.normalize_zone('013') == '13' and r.normalize_zone('02a') == '2A'
+    assert r.layer_has_date('buildings')
+    r = region.load_region({'dsm_service': 'none', 'dsm_fallback_service': 'nl-ahn'})
+    assert r.dsm_primary is None and r.dsm_fallback == 'nl-ahn'
+    assert region.load_region({'region': 'nl'}).normalize_zone('013') == '013'
+
+
+def test_unknown_profile():
+    with pytest.raises(ValueError, match='not found'):
+        region.load_region({'region': 'atlantis'})
+
+
+def test_auto_dsm_from_the_pypvroof_catalogue():
+    r = region.load_region({'region': 'osm', 'crs': 28992})
+    assert r.resolve_dsm('auto', (4.9, 52.37)) == 'nl-ahn'      # Amsterdam
+    assert r.resolve_dsm('auto', (-60.0, -10.0)) is None        # nothing there
+
+
+# ------------------------------------------------------------ OSM filters
+
+def test_tag_matcher():
+    farm = osm.tag_matcher({'power': 'plant', 'plant:source': 'solar'}, {'location': ['roof', 'rooftop']})
+    assert farm({'power': 'plant', 'plant:source': 'solar'})
+    assert not farm({'power': 'plant', 'plant:source': 'solar', 'location': 'roof'})
+    assert not farm({'power': 'plant', 'plant:source': 'wind'})
+    bld = osm.tag_matcher({'building': '*'}, {'building': ['no']})
+    assert bld({'building': 'yes'}) and bld({'building': 'house'}) and not bld({'building': 'no'})
+    assert not bld({'amenity': 'parking'})
+
+
+def test_osm_extract_url():
+    assert osm.extract_url('fr-departments', '13').endswith('europe/france/provence-alpes-cote-d-azur-latest.osm.pbf')
+    assert osm.extract_url('europe/switzerland') == 'https://download.geofabrik.de/europe/switzerland-latest.osm.pbf'
+    assert osm.extract_url('https://x/y.osm.pbf') == 'https://x/y.osm.pbf'
+    with pytest.raises(ValueError):
+        osm.extract_url(None)
+
+
+def test_all_osm_layers_extracted_in_one_pass(monkeypatch, tmp_path):
+    r = region.load_region({'region': 'ch'})
+    calls = []
+
+    def fake_extract(pbf, filters, crs):
+        calls.append(set(filters))
+        return {k: [box(0, 0, 10, 10)] for k in filters}
+
+    monkeypatch.setattr(osm, 'download', lambda url, path: open(path, 'w').close())
+    monkeypatch.setattr(osm, 'extract_areas', fake_extract)
+    for role in region.ROLES:
+        got = r.layers(role, zone='x', cache_dir=str(tmp_path))[0].fetch((-5, -5, 5, 5))
+        assert len(got) == 1
+    assert len(calls) == 1 and calls[0] == set(r.osm_filters())      # one pass, every filter
+    assert len(r.osm_filters()) == 4
+
+
+# ------------------------------------------------------------ WFS / file layers
+
+class FakeResponse:
+    status_code = 200
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def json(self):
+        return self.payload
+
+
+class FakeSession:
+    def __init__(self, features):
+        self.features, self.params, self.headers = features, [], {}
+
+    def get(self, url, params=None, timeout=None):
+        self.params.append(params)
+        return FakeResponse({'features': self.features})
+
+
+def feature(geom, **props):
+    return {'type': 'Feature', 'geometry': shapely.geometry.mapping(geom), 'properties': props}
+
+
+def test_wfs_layer_cql_where_and_dates():
+    spec = {'kind': 'wfs', 'url': 'http://wfs', 'typename': 'x:y', 'geometry': 'geom', 'id': 'cid',
+            'date': 'built', 'cql': "nature='P'", 'where': {'sub': ['a']}}
+    l = layers.build(spec, crs=2154)
+    s = FakeSession([feature(box(0, 0, 1, 1), cid='1', built=1991, sub='a'),
+                     feature(box(2, 2, 3, 3), cid='2', built='2023-04-02T10:00:00Z', sub='a'),
+                     feature(box(4, 4, 5, 5), cid='3', built=None, sub='b')])      # filtered out
+    got = l.fetch((0, 0, 10, 10), session=s)
+    assert [a for _, a in got] == [{'id': '1', 'date': '1991-01-01'}, {'id': '2', 'date': '2023-04-02'}]
+    p = s.params[0]
+    assert p['CQL_FILTER'].startswith("(nature='P') AND BBOX(geom,0,0,10,10,'EPSG:2154')")
+    assert p['SRSNAME'] == 'EPSG:2154' and p['SORTBY'] == 'cid'
+    assert set(p['PROPERTYNAME'].split(',')) == {'geom', 'cid', 'built', 'sub'}
+
+
+def test_wfs_layer_requested_in_another_crs():
+    l = layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't', 'srs': 4326}, crs=2154)
+    lon, lat = 2.35, 48.85
+    s = FakeSession([feature(shapely.Point(lon, lat).buffer(1e-4))])
+    got = l.fetch((651000, 6861000, 653000, 6863000), session=s)
+    assert s.params[0]['SRSNAME'] == 'EPSG:4326'
+    x, y = got[0][0].centroid.coords[0]
+    assert 640000 < x < 665000 and 6850000 < y < 6875000                   # back in Lambert 93
+
+
+def test_wfs_service_error_is_a_layer_error():
+    class Down(FakeSession):
+        def get(self, url, params=None, timeout=None):
+            r = FakeResponse({})
+            r.status_code = 404
+            return r
+    l = layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't'}, crs=2154)
+    with pytest.raises(layers.LayerServiceError):
+        l.fetch((0, 0, 1, 1), session=Down([]))
+
+
+def test_file_layer(tmp_path):
+    path = str(tmp_path / 'b.gpkg')
+    gpd.GeoDataFrame({'ref': ['a', 'b'], 'year': [2001, 2020]},
+                     geometry=[box(0, 0, 10, 10), box(100, 100, 110, 110)], crs=2154).to_file(path)
+    l = layers.build({'kind': 'file', 'path': path, 'id': 'ref', 'date': 'year'}, crs=2154)
+    got = l.fetch((-1, -1, 20, 20))
+    assert len(got) == 1 and got[0][1] == {'id': 'a', 'date': '2001-01-01'}
+
+
+# ------------------------------------------------------------ imagery grid
+
+def test_target_grid_resamples_10cm_to_20cm():
+    gt = (2600000.0, 0.1, 0.0, 1200000.0, 0.0, -0.1)
+    assert imagery.needs_resampling(gt, 0.2)
+    gt2, w, h = imagery.target_grid(gt, 10000, 10000, 0.2)
+    assert (w, h) == (5000, 5000) and gt2[1] == 0.2 and gt2[5] == -0.2 and gt2[0] == gt[0]
+    assert imagery.footprint(gt, 10000, 10000).equals(imagery.footprint(gt2, w, h))
+
+
+def test_target_grid_unchanged_within_tolerance():
+    gt = (0.0, 0.2005, 0.0, 0.0, 0.0, -0.2005)
+    assert imagery.target_grid(gt, 25000, 25000, 0.2) == (gt, 25000, 25000)
+
+
+def test_header_checks():
+    ok = ((0, 0.2, 0, 0, 0, -0.2), 10, 10, 2154, 3, 'Byte')
+    imagery.check_header('t.tif', ok, 2154, [1, 2, 3])
+    with pytest.raises(ValueError, match='EPSG:4326'):
+        imagery.check_header('t.tif', ok[:3] + (4326, 3, 'Byte'), 2154, [1, 2, 3])
+    imagery.check_header('t.tif', ok[:3] + (9794, 3, 'Byte'), 2154, [1, 2, 3])   # Lambert 93 on RGF93 v2b
+    with pytest.raises(ValueError, match='8-bit'):
+        imagery.check_header('t.tif', ok[:5] + ('UInt16',), 2154, [1, 2, 3])
+    with pytest.raises(ValueError, match='bands'):
+        imagery.check_header('t.tif', ok[:4] + (3, 'Byte'), 2154, [1, 2, 4])
+
+
+def test_wms_grid_covers_the_bbox():
+    tiles = imagery_tiles = sources.wms_grid((1000.0, 2000.0, 2700.0, 2900.0), 0.2, 4000)   # 800 m tiles
+    assert all(abs((t[2] - t[0]) - 800) < 1e-9 for t in tiles)
+    u = shapely.union_all([box(*t) for t in imagery_tiles])
+    assert u.contains(box(1000, 2000, 2700, 2900)) and len(tiles) == 3 * 2

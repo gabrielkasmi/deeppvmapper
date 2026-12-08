@@ -5,16 +5,14 @@ Tile-level geometry helpers.
 
 Key functions:
   save_geotiff               — writes a patch as a geo-referenced GeoTIFF
-  masks_to_coordinates       — converts segmentation masks to LAMB93 polygons
+  masks_to_coordinates       — converts segmentation masks to polygons (working CRS)
   sort_polygons              — assigns polygons to their parent tile (STRtree-accelerated)
-  translate_thumbnail_point_to_geo — pixel → LAMB93 for a single point
+  translate_thumbnail_point_to_geo — pixel → working CRS for a single point
 """
 
 import os
-import glob
 import numpy as np
 import cv2
-from fiona import collection
 from shapely.geometry import Polygon
 from shapely.strtree import STRtree
 
@@ -29,9 +27,9 @@ except ImportError:
 # GeoTIFF I/O
 # ---------------------------------------------------------------------------
 
-def save_geotiff(R, G, B, xNN, yNN, patch_size, geotransform, filename):
+def save_geotiff(R, G, B, xNN, yNN, patch_size, geotransform, filename, epsg=2154):
     """
-    Saves a patch as a Lambert93 GeoTIFF.
+    Saves a patch as a GeoTIFF in the working CRS (epsg).
 
     R, G, B      : (patch_size, patch_size) uint8 arrays
     xNN, yNN     : pixel-space centre of the patch (float)
@@ -58,7 +56,7 @@ def save_geotiff(R, G, B, xNN, yNN, patch_size, geotransform, filename):
     )
     dst.SetGeoTransform(geotrans)
     srs = osr.SpatialReference()
-    srs.ImportFromEPSG(2154)
+    srs.ImportFromEPSG(int(epsg))
     dst.SetProjection(srs.ExportToWkt())
     dst.GetRasterBand(1).WriteArray(R)
     dst.GetRasterBand(2).WriteArray(G)
@@ -73,13 +71,13 @@ def save_geotiff(R, G, B, xNN, yNN, patch_size, geotransform, filename):
 
 def masks_to_coordinates(outputs, img_names, img_dir):
     """
-    Converts binary segmentation masks to LAMB93 polygon coordinates.
+    Converts binary segmentation masks to polygon coordinates in the working CRS.
 
     outputs   : np.ndarray (N, H, W) binary masks
     img_names : list of N GeoTIFF filenames
     img_dir   : directory containing those GeoTIFFs
 
-    Returns {img_name: {polygon_id: ndarray (K, 2) LAMB93}}
+    Returns {img_name: {polygon_id: ndarray (K, 2), working CRS}}
     """
     polygons = {}
     _id = 0
@@ -104,46 +102,27 @@ def masks_to_coordinates(outputs, img_names, img_dir):
     return polygons
 
 
-def jp2_index(source_images_dir):
+def sort_polygons(polygons, index):
     """
-    {tile stem: jp2 path} for every .jp2 under source_images_dir, from a
-    single walk of the tree. Looking a tile up by a recursive glob instead
-    walks the whole tree once per tile: O(tiles x files), seconds per lookup
-    on a network volume.
-    """
-    return {os.path.splitext(os.path.basename(p))[0]: p
-            for p in glob.glob(source_images_dir + '/**/*.jp2', recursive=True)}
+    Assigns each detected polygon to its parent tile (the one whose footprint
+    contains it). Uses an STRtree for fast spatial lookup instead of
+    O(polygons x tiles).
 
-
-def sort_polygons(polygons, source_images_dir, jp2_paths=None):
-    """
-    Assigns each detected polygon to its parent tile.
-    Uses an STRtree for fast spatial lookup instead of O(polygons × tiles).
-
-    jp2_paths : optional {tile: jp2 path} (see jp2_index), built if omitted.
+    index : imagery.TileIndex (footprints and grids at the target GSD)
 
     Returns {tile_name: {polygon_id: {'LAMB93': [...], 'PX': [...]}}}
+    ('LAMB93' historically: coordinates in the working CRS of the region;
+    'PX': pixel coordinates in the tile grid at the target GSD)
     """
-    dnsSHP = glob.glob(source_images_dir + '/**/dalles.shp', recursive=True)
-    if not dnsSHP:
-        return {}
-
-    # Build flat list of all annotation polygons
     all_items = []   # (img_name, polygon_id, Polygon object, raw ndarray)
     for img in polygons:
         for pid, ann in polygons[img].items():
             if ann.shape[0] > 2:
                 all_items.append((img, pid, Polygon(ann), ann))
-
     if not all_items:
         return {}
-    if jp2_paths is None:
-        jp2_paths = jp2_index(source_images_dir)
 
     poly_objects = [item[2] for item in all_items]
-    # id() is stable while poly_objects keeps them alive
-    id_to_meta   = {id(p): (all_items[k][0], all_items[k][1], all_items[k][3])
-                    for k, p in enumerate(poly_objects)}
     tree = STRtree(poly_objects)
 
     def lamb_to_px(coord, gt):
@@ -151,27 +130,17 @@ def sort_polygons(polygons, source_images_dir, jp2_paths=None):
         return int((coord[0] - ulx) / xres), int((coord[1] - uly) / yres)
 
     raw_polygons = {}
-
-    with collection(dnsSHP[0], 'r') as shp:
-        for rec in shp:
-            tile = rec['properties']['NOM'][2:-4]
-            path = jp2_paths.get(tile)
-            if not path:
-                continue
-
-            Tile = Polygon(rec['geometry']['coordinates'][0])
-            ds   = gdal.Open(path)
-            gt   = ds.GetGeoTransform()
-
-            raw_polygons[tile] = {}
-            for idx in tree.query(Tile):           # shapely 2.x returns indices
-                cand = poly_objects[idx]
-                if Tile.contains(cand):
-                    img, pid, ann = id_to_meta[id(cand)]
-                    raw_polygons[tile][pid] = {
-                        'LAMB93': ann.tolist(),
-                        'PX':     [lamb_to_px(pt, gt) for pt in ann],
-                    }
+    for tile, Tile in index.footprints().items():
+        gt = index.grid(tile)[0]
+        raw_polygons[tile] = {}
+        for idx in tree.query(Tile):           # shapely 2.x returns indices
+            cand = poly_objects[idx]
+            if Tile.contains(cand):
+                img, pid, cand, ann = all_items[idx]
+                raw_polygons[tile][pid] = {
+                    'LAMB93': ann.tolist(),
+                    'PX':     [lamb_to_px(pt, gt) for pt in ann],
+                }
 
     return {t: v for t, v in raw_polygons.items() if v}
 
