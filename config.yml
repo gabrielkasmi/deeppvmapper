@@ -76,10 +76,13 @@ seg_model      : 'model_bdappv_seg'
 #   only on what the previous one left empty:
 #   1. LiDAR HD (dsm_service), with the split of the polygons covering several
 #      roof planes (enable_split); a plane left without a value while its
-#      polygon has measured planes is set to too_few_points
+#      polygon has measured planes is set to too_few_points; a plane steeper
+#      than max_lidar_tilt is not kept (lidar_status too_steep: beyond, mostly
+#      facades and fitting artefacts on small polygons)
 #   2. MNS Correl (dsm_fallback_service), computed from the BD ORTHO images,
 #      on the original polygon, without split, for the polygons with no LiDAR
-#      estimate and at least fallback_min_area m2 (projected)
+#      estimate and at least fallback_min_area m2 (projected); a Correl tilt
+#      above max_lidar_tilt is not kept either (correl_status too_steep)
 #   3. imputation: tilt_fallback / azimuth_fallback (scripts/src/fallback.py)
 #   Both surface models: Theil-Sen, a plane below 5 deg is 'flat' (azimuth
 #   empty: undefined, never imputed). Azimuth in degrees, 0 = north, clockwise.
@@ -92,6 +95,8 @@ seg_model      : 'model_bdappv_seg'
 # enable_split         : split a polygon that covers several roof planes (LiDAR
 #                        only); each plane becomes its own installation
 # fallback_min_area    : min projected area (m2) to query the Correl
+# max_lidar_tilt       : max plausible roof tilt (deg) for the LiDAR and the
+#                        Correl; null = no cap
 # capacity_method      : 'linear' (default): kWp = kwp_per_m2 x surface (panel
 #                        surface) | 'clustered': pypvroof's clustered regression
 #                        (ic_clusters surface classes, one coefficient each)
@@ -104,6 +109,7 @@ dsm_workers          : 8
 dsm_retries          : 1
 enable_split         : True
 fallback_min_area    : 4.0
+max_lidar_tilt       : 60.0
 capacity_method      : 'linear'
 kwp_per_m2           : 0.1319
 ic_clusters          : 4                   # 'clustered' only
@@ -167,8 +173,19 @@ solar_farm_filter : 'drop'
 # building_buffer_m    : buildings and car parks grown by this margin
 #                        (orthophoto / BD TOPO misregistration)
 # building_min_overlap : share of the polygon area that must lie on them
+# lidar_outdated_check : with the building check, the same WFS query returns
+#   the BD TOPO date_creation of the building each row overlaps most; a
+#   LiDAR-measured row whose building was created after the LiDAR acquisition
+#   is characterized again (whole polygon, Correl, then imputation;
+#   lidar_status 'updated'), and the kWp window is applied again to it.
+#   Needs dsm_fallback_service; skipped when the building check is off.
+# bulk_date_share      : days on which more than this share of the fetched
+#   buildings were created (BD TOPO database loads, not constructions) are
+#   ignored
 building_filter      : 'drop'
 parking_check        : True
+lidar_outdated_check : True
+bulk_date_share      : 0.005
 # carport_merge : the installations on a car park and off buildings (solar
 #   carports, one row per canopy row) are merged into one row per car park:
 #   MultiPolygon of the detected polygons, surface = sum of the members,

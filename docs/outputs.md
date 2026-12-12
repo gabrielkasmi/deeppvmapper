@@ -41,14 +41,14 @@ départements is also left downstream.
 | `tile_name` | | IGN tile (e.g. `0890_6270`) |
 | `tilt_method` | | `lidar`, `correl`, `dpt_size_median`, `dpt_median`, or empty |
 | `azimuth_method` | | `lidar`, `correl`, `bbox`, or empty |
-| `lidar_status` | | outcome of the LiDAR estimate: `ok`, `flat`, `too_few_points`, `fit_failed`, `multimodal`, `no_coverage`, `service_error` ([meaning](postprocessing.md#1-lidar-hd)) |
+| `lidar_status` | | outcome of the LiDAR estimate: `ok`, `flat`, `too_few_points`, `fit_failed`, `multimodal`, `no_coverage`, `service_error`, `too_steep` (above `max_lidar_tilt`), `updated` (LiDAR older than the building, characterized again) ([meaning](postprocessing.md#1-lidar-hd)) |
 | `correl_status` | | outcome of the Correl estimate (same values); empty when the Correl was not queried |
 | `lidar_date` | | end of the LiDAR acquisition of the tile; LiDAR rows only |
 | `on_building` | | on a BD TOPO building: True / False / empty (check failed or off) |
 | `on_parking` | | on a car park, OSM or BD TOPO: True / False / empty (both sources failed, or check off) |
 | `is_carport` | | solar carport: on a car park and not on a building (the rule of the carport merge); empty when `on_parking` is empty |
 | `in_solar_farm` | | in a BD TOPO ground-mounted / floating PV plant: False, or empty (check off or failed); True rows are dropped unless `solar_farm_filter: flag` |
-| `review` | | True when the row should come first in the manual review: an ambiguous split merged back (2 planes of no clear pattern, 3+ planes), or a polygon at the plane cap kept on a roof |
+| `review` | | True when the row should come first in the manual review: an ambiguous split merged back (2 planes of no clear pattern, 3+ planes), or a polygon at the plane cap kept on a roof. Tilts imputed after a `too_steep` or `updated` LiDAR are not flagged: `tilt_method` gives them |
 
 With the default `building_filter: drop`, every row has `on_building` or
 `on_parking` True, or an empty flag (check failed, row kept).

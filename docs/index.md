@@ -36,6 +36,8 @@ Post-processing filters out installations below 1 kWp, ground-mounted or floatin
 
 2.0.1 adds the `is_carport` column and renames `dsm_status` to `lidar_status`
 (outputs of 2.0.0 runs: `dsm_status`, carports from `on_parking` / `on_building`).
+Unreleased: LiDAR tilts above 60° are not kept (`too_steep`), and the rows on a
+building more recent than the LiDAR are measured again on the Correl (`updated`).
 
 ## Pages
 

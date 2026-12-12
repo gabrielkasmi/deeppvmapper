@@ -19,6 +19,14 @@ Fail-soft: a tile whose query still fails after the retries gets None
 (unknown) for its polygons instead of stopping the run. Responses are cached
 in temp_dir so a resumed run does not query again.
 
+The building check can also return, for each polygon on a building, the
+date_creation of the building it overlaps most (creation of the object in the
+BD TOPO, filled for nearly all buildings; date_d_apparition, the construction
+date, is rarely filled for recent buildings), plus the 'bulk days' of the
+fetched buildings: days on which a large share of them was created at once
+(database loads, not constructions). Used to spot the buildings more recent
+than the LiDAR acquisition (aggregation, lidar_status 'updated').
+
 Note: the WFS serves the CURRENT BD TOPO edition, not the one matching the
 orthophoto year. Acceptable for a noise filter.
 """
@@ -27,6 +35,7 @@ import json
 import os
 import random
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -103,6 +112,16 @@ def fetch_buildings(bbox, session=None, **kw):
     return [g for g, _ in fetch_features(bbox, LAYER, session=session, **kw)]
 
 
+def fetch_buildings_dated(bbox, session=None, **kw):
+    """
+    BD TOPO building footprints intersecting bbox, with their attributes:
+    list of (geometry, {'cleabs', 'date_creation' ('YYYY-MM-DD' or None)}).
+    """
+    feats = fetch_features(bbox, LAYER, session=session, properties='geometrie,cleabs,date_creation', **kw)
+    return [(g, {'cleabs': p.get('cleabs'), 'date_creation': (p.get('date_creation') or '')[:10] or None})
+            for g, p in feats]
+
+
 def fetch_pv_plants(bbox, natures, session=None, **kw):
     """BD TOPO power plants intersecting bbox whose nature_detaillee is in natures."""
     feats = fetch_features(bbox, ZONES, session=session, cql="nature='Centrale \u00e9lectrique'",
@@ -126,11 +145,16 @@ def fetch_rooftop_plants(bbox, session=None, **kw):
     return fetch_pv_plants(bbox, ROOFTOP_PLANTS, session=session, **kw)
 
 
-def overlap_share(polygons, buildings, buffer_m):
-    """Share of each polygon's area lying on the (buffered) buildings."""
+def overlap_share(polygons, buildings, buffer_m, best=False):
+    """
+    Share of each polygon's area lying on the (buffered) buildings. With
+    best=True, also the index (in buildings) of the building each polygon
+    overlaps most, -1 when none: returns (shares, best_index).
+    """
     shares = np.zeros(len(polygons))
+    best_idx = np.full(len(polygons), -1)
     if not buildings:
-        return shares
+        return (shares, best_idx) if best else shares
     grown = shapely.buffer(np.asarray(buildings, dtype=object), buffer_m)
     tree  = shapely.STRtree(grown)
     for i, poly in enumerate(polygons):
@@ -144,16 +168,34 @@ def overlap_share(polygons, buildings, buffer_m):
                 covered = shapely.make_valid(shapely.union_all(shapely.make_valid(grown[idx]))) \
                     .intersection(shapely.make_valid(poly)).area
             shares[i] = covered / poly.area
-    return shares
+            if best:
+                try:
+                    each = shapely.area(shapely.intersection(grown[idx], poly))
+                except shapely.errors.GEOSException:
+                    each = shapely.area(shapely.intersection(shapely.make_valid(grown[idx]), shapely.make_valid(poly)))
+                best_idx[i] = int(idx[int(np.argmax(each))])
+    return (shares, best_idx) if best else shares
+
+
+def _read_cache(path):
+    """(geometries, attributes or None) of a tile cache; attributes only in the dated format."""
+    with open(path) as f:
+        data = json.load(f)
+    if isinstance(data, dict):              # {'wkb': [...], 'attrs': [...]}
+        return [shapely.from_wkb(bytes.fromhex(h)) for h in data['wkb']], data['attrs']
+    return [shapely.from_wkb(bytes.fromhex(h)) for h in data], None
 
 
 def flag_overlap(polygons_by_tile, fetch, cache_dir, buffer_m=1.0, min_overlap=0.5,
-                 margin_m=50.0, workers=4, label='buildings'):
+                 margin_m=50.0, workers=4, label='buildings', with_attrs=False):
     """
     polygons_by_tile : {tile: [(key, shapely polygon in EPSG:2154), ...]}
-    fetch            : bbox -> list of geometries (EPSG:2154), e.g. fetch_buildings
+    fetch            : bbox -> list of geometries (EPSG:2154), e.g. fetch_buildings;
+                       with with_attrs, a list of (geometry, attributes dict)
     Returns ({key: True | False | None}, stats). None = service unavailable
-    for that tile (kept, flagged unknown).
+    for that tile (kept, flagged unknown). With with_attrs, stats also holds
+    'attrs' ({key: attributes of the feature the polygon overlaps most, for the
+    polygons flagged True}) and 'all_attrs' (attributes of every fetched feature).
     """
     os.makedirs(cache_dir, exist_ok=True)
 
@@ -162,42 +204,74 @@ def flag_overlap(polygons_by_tile, fetch, cache_dir, buffer_m=1.0, min_overlap=0
         polys = [p for _, p in entries]
         cache = os.path.join(cache_dir, '{}.json'.format(tile))
         try:
-            if os.path.isfile(cache):
-                with open(cache) as f:
-                    feats = [shapely.from_wkb(bytes.fromhex(h)) for h in json.load(f)]
-            else:
+            feats, attrs = _read_cache(cache) if os.path.isfile(cache) else (None, None)
+            if feats is None or (with_attrs and attrs is None):    # no cache, or one without attributes
                 minx, miny, maxx, maxy = shapely.total_bounds(np.asarray(polys, dtype=object))
                 bbox = (minx - margin_m, miny - margin_m, maxx + margin_m, maxy + margin_m)
                 # one Session per tile: requests sessions are not thread-safe
                 with requests.Session() as session:
-                    feats = fetch(bbox, session=session)
+                    got = fetch(bbox, session=session)
+                feats, attrs = ([g for g, _ in got], [a for _, a in got]) if with_attrs else (got, None)
+                wkb = [shapely.to_wkb(b, hex=True) for b in feats]
                 with open(cache + '.tmp', 'w') as f:
-                    json.dump([shapely.to_wkb(b, hex=True) for b in feats], f)
+                    json.dump({'wkb': wkb, 'attrs': attrs} if with_attrs else wkb, f)
                 os.replace(cache + '.tmp', cache)
         except BuildingServiceError as e:
             print('[{}] tile {}: service unavailable ({}), {} polygons left '
                   'unflagged'.format(label, tile, e, len(entries)), flush=True)
-            return tile, [(k, None) for k, _ in entries], None
-        shares = overlap_share(polys, feats, buffer_m)
-        return tile, [(k, bool(s >= min_overlap)) for (k, _), s in zip(entries, shares)], len(feats)
+            return tile, [(k, None) for k, _ in entries], None, {}, []
+        if not with_attrs:
+            shares = overlap_share(polys, feats, buffer_m)
+            return tile, [(k, bool(s >= min_overlap)) for (k, _), s in zip(entries, shares)], len(feats), {}, []
+        shares, best = overlap_share(polys, feats, buffer_m, best=True)
+        on = [(k, bool(s >= min_overlap)) for (k, _), s in zip(entries, shares)]
+        best_attrs = {k: attrs[b] for (k, flag), b in zip(on, best) if flag and b >= 0}
+        return tile, on, len(feats), best_attrs, attrs
 
-    flags, n_feats, failed = {}, 0, []
+    flags, n_feats, failed, best_attrs, all_attrs = {}, 0, [], {}, []
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        for tile, res, nb in ex.map(work, polygons_by_tile.items()):
+        for tile, res, nb, ba, aa in ex.map(work, polygons_by_tile.items()):
             flags.update(res)
+            best_attrs.update(ba)
+            all_attrs += aa
             if nb is None:
                 failed.append(tile)
             else:
                 n_feats += nb
     stats = {'tiles': len(polygons_by_tile), 'tiles_failed': failed, 'features_fetched': n_feats}
+    if with_attrs:
+        stats['attrs'], stats['all_attrs'] = best_attrs, all_attrs
     return flags, stats
 
 
+def bulk_days(attrs, min_share=0.005, field='date_creation'):
+    """
+    Days on which more than min_share of the buildings (unique cleabs) were
+    created in the BD TOPO: database loads, whose date_creation says nothing
+    about the construction. Returns a set of 'YYYY-MM-DD'.
+    """
+    unique = {a.get('cleabs'): a.get(field) for a in attrs if a}
+    days = Counter(d for d in unique.values() if d)
+    n = len(unique)
+    return {d for d, c in days.items() if n and c > min_share * n}
+
+
 def flag_on_building(polygons_by_tile, cache_dir, buffer_m=1.0, min_overlap=0.5,
-                     margin_m=50.0, workers=4):
-    """on_building flags (see flag_overlap)."""
-    flags, stats = flag_overlap(polygons_by_tile, fetch_buildings, cache_dir, buffer_m,
-                                min_overlap, margin_m, workers, 'buildings')
+                     margin_m=50.0, workers=4, dates=False, bulk_share=0.005):
+    """
+    on_building flags (see flag_overlap). With dates=True, stats also holds
+    'building_date' ({key: date_creation 'YYYY-MM-DD' of the building the
+    polygon overlaps most, for the polygons on a building}) and 'bulk_days'
+    (see bulk_days), from the same WFS query: no extra call.
+    """
+    if not dates:
+        flags, stats = flag_overlap(polygons_by_tile, fetch_buildings, cache_dir, buffer_m,
+                                    min_overlap, margin_m, workers, 'buildings')
+    else:
+        flags, stats = flag_overlap(polygons_by_tile, fetch_buildings_dated, cache_dir, buffer_m,
+                                    min_overlap, margin_m, workers, 'buildings', with_attrs=True)
+        stats['building_date'] = {k: a.get('date_creation') for k, a in stats.pop('attrs').items()}
+        stats['bulk_days'] = bulk_days(stats.pop('all_attrs'), bulk_share)
     stats['buildings_fetched'] = stats['features_fetched']
     return flags, stats
 
@@ -229,6 +303,5 @@ def cached_features(cache_dir, tiles):
     for tile in tiles:
         path = os.path.join(cache_dir, '{}.json'.format(tile))
         if os.path.isfile(path):
-            with open(path) as f:
-                out += [shapely.from_wkb(bytes.fromhex(h)) for h in json.load(f)]
+            out += _read_cache(path)[0]
     return out

@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- `max_lidar_tilt` (60°): a LiDAR plane steeper than that is not kept
+  (`lidar_status = too_steep`) and goes to the Correl, then imputation; a
+  Correl tilt above it is not kept either (`correl_status = too_steep`).
+  Fixes surfaces / kWp blown up by tilts near 90° (facades, fitting
+  artefacts on small polygons).
+- `lidar_outdated_check`: the BD TOPO building query also returns the
+  building `date_creation`; a LiDAR-measured row whose building was created
+  after the LiDAR acquisition is characterized again (whole polygon, Correl,
+  then imputation; `lidar_status = updated`), then the kWp window is applied
+  again. Bulk days of the BD TOPO (database loads, `bulk_date_share`) are
+  ignored. No extra WFS call.
+- Timing stage `aggregation/lidar_outdated`.
+
+### Changed
+- The BD TOPO building cache of `temp_dir/buildings_wfs` now stores the
+  building attributes; an older cache (geometries only) is fetched again.
+
 ## [2.0.1] - 2026-12-01
 
 ### Added
