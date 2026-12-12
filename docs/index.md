@@ -1,6 +1,6 @@
 # DeepPVMapper
 
-Documentation of version **2.1.0**.
+Documentation of DeepPVMapper **v2** (current release: see the [releases](https://github.com/gabrielkasmi/deeppvmapper/releases)).
 
 DeepPVMapper (DPVM) maps rooftop photovoltaic installations from IGN aerial
 images. For one département and one image vintage, it returns one row per
