@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
 ### Added
 - `max_lidar_tilt` (60°): a LiDAR plane steeper than that is not kept
   (`lidar_status = too_steep`) and goes to the Correl, then imputation; a
