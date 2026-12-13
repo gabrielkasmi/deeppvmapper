@@ -24,7 +24,7 @@ set -uo pipefail
 #                               (default: all steps)
 #   REGION=ch                   region profile (regions/{name}.yml or a path; default
 #                               the region of CONFIG_FILE, 'fr'); written into CONFIG_FILE
-#   BBOX=7.38,46.92,7.48,46.98  zone bbox (lon/lat) for the STAC / WMS imagery sources
+#   BBOX=7.38,46.92,7.48,46.98  bbox (lon/lat) instead of the zone polygon (STAC imagery source)
 #   TEMP_DIR=/root/dpvm-temp    one sub-folder per department and year (TEMP_DIR/D017_2024):
 #                               a failed department keeps its own state for
 #                               resuming without polluting the next one

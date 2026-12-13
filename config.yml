@@ -3,8 +3,8 @@
 # -------- Region --------
 # region : what is country-specific (CRS, imagery layout and download, surface
 #   models, building / car park / PV plant layers, OSM extract) comes from a
-#   profile: a name of regions/ ('fr' = IGN, the default; 'osm' = any country
-#   with generic services; 'nl', 'ch' = examples) or a path to a .yml.
+#   profile: a name of regions/ ('fr' = IGN, the default; 'ch' = swisstopo)
+#   or a path to a .yml. A config.yml key set below wins over the profile.
 #   See docs/country-agnostic.md.
 region : 'fr'
 
@@ -26,6 +26,13 @@ hf_subfolder : 'deeppvmapper'
 hf_revision  : '51db26116fa258d71aa451638e8de1724901b948'   # commit of the production weights
 local_model  : False
 model_dir    :
+
+# gsd : ground sampling distance (m) the tiles are read at, before the models.
+#       0.2 = the GSD of the BD ORTHO the models were trained on: finer or
+#       coarser imagery is resampled to it (average). Empty = the native GSD
+#       of the imagery, as is (e.g. SWISSIMAGE at 0.1 m). The models run
+#       whatever the GSD: nothing checks it against the training GSD.
+gsd : 0.2
 
 temp_dir    : 'temp'
 outputs_dir : 'data'

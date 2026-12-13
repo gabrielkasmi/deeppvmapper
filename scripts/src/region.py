@@ -16,13 +16,20 @@ extract, zone codes) lives in a profile, regions/{name}.yml, selected by
 See docs/country-agnostic.md for the contract of each section.
 """
 
+import hashlib
 import os
+import urllib.request
 
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REGIONS_DIR = os.path.join(ROOT, 'regions')
 ROLES = ('buildings', 'parkings', 'solar_farms', 'rooftop_plants')
+DEFAULT_GSD = 0.2   # the GSD the current models were trained on (BD ORTHO)
+# Eurostat GISCO NUTS 2021, level 3, 1:1M, lon/lat: departements in France,
+# cantons in Switzerland, provinces / arrondissements / COROP elsewhere.
+NUTS3_URL = ('https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/'
+             'NUTS_RG_01M_2021_4326_LEVL_3.geojson')
 
 
 def _none(v):
@@ -51,9 +58,15 @@ class Region:
         zone = profile.get('zone') or {}
         self.zone_label = zone.get('label', 'zone')
         self._zone_normalize = zone.get('normalize', 'none')
+        self.zones = zone.get('polygons') or {}
+
+        # GSD the tiles are read at: a property of the run (config.yml), not of
+        # the country. Empty = the native GSD of the imagery. The model runs
+        # whatever the GSD: no check against the one it was trained on.
+        gsd = configuration.get('gsd', DEFAULT_GSD)
+        self.gsd = None if _none(gsd) is None else float(gsd)
 
         im = profile.get('imagery') or {}
-        self.gsd = float(configuration.get('gsd') or im.get('gsd') or 0.2)
         self.tile_index = configuration.get('tile_index') or im.get('tile_index', 'raster-folder')
         self.bands = list(im.get('bands') or [1, 2, 3])
         self.download = im.get('download') or {'kind': 'none'}
@@ -84,7 +97,45 @@ class Region:
         if self._zone_normalize == 'strip_zeros':
             z = z.upper()
             return z.lstrip('0') or '0'
+        if self._zone_normalize == 'upper':
+            return z.upper()
         return z
+
+    def zone_geometry(self, zone, buffer_m=0, cache_dir=None):
+        """
+        Polygon (lon/lat) of a zone, from the zone polygons of the profile
+        (zone.polygons: {source: nuts3} or {url, id}), buffered by buffer_m
+        metres. The polygon file is downloaded once into cache_dir.
+        """
+        import geopandas as gpd
+        if not self.zones:
+            raise ValueError("region '{}' has no zone polygons (zone.polygons): give the bbox "
+                             "(--bbox lon_min,lat_min,lon_max,lat_max)".format(self.name))
+        if self.zones.get('source') == 'nuts3':
+            url, field = NUTS3_URL, 'NUTS_ID'
+        else:
+            url, field = self.zones['url'], self.zones['id']
+        cache_dir = os.path.join(cache_dir or os.path.join(ROOT, 'temp'), 'zones')
+        path = os.path.join(cache_dir, hashlib.sha1(url.encode()).hexdigest()[:12] + '.geojson')
+        if not os.path.isfile(path):
+            os.makedirs(cache_dir, exist_ok=True)
+            req = urllib.request.Request(url, headers={'User-Agent': 'deeppvmapper'})
+            with urllib.request.urlopen(req, timeout=600) as r, open(path + '.part', 'wb') as f:
+                f.write(r.read())
+            os.replace(path + '.part', path)
+        gdf = gpd.read_file(path).to_crs(4326)
+        ids = gdf[field].astype(str).str.upper()
+        sel = gdf[ids == self.normalize_zone(zone).upper()]
+        if sel.empty:
+            prefix = str(self.zones.get('prefix', ''))
+            known = sorted(i for i in ids if i.startswith(prefix))
+            raise ValueError("zone {!r} not in the zone polygons of region '{}' ({}{})".format(
+                zone, self.name, ', '.join(known[:40]), ', ...' if len(known) > 40 else ''))
+        geom = sel.geometry.union_all()
+        if buffer_m:
+            geom = (gpd.GeoSeries([geom], crs=4326).to_crs(self.crs).buffer(buffer_m)
+                    .to_crs(4326).iloc[0])
+        return geom
 
     def layers(self, role, zone=None, cache_dir=None):
         """VectorLayer sources of a role ([] when the region has none)."""

@@ -11,25 +11,51 @@ import imagery
 import layers
 import osm
 import region
-import sources
 
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'nl', 'ch'])
+@pytest.mark.parametrize('name', ['fr', 'ch'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
     assert r.crs and r.gsd == 0.2
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
-            assert l.kind in ('wfs', 'osm', 'file') and l.cache_name
+            assert l.kind in ('wfs', 'osm') and l.cache_name
 
 
-def test_generic_profile_needs_a_crs():
+def test_profile_needs_a_crs(tmp_path):
+    path = tmp_path / 'xx.yml'
+    path.write_text('name: xx\n')
     with pytest.raises(ValueError, match='CRS'):
-        region.load_region({'region': 'osm'})
-    r = region.load_region({'region': 'osm', 'crs': 32631})
-    assert r.crs == 32631 and r.dsm_primary == 'auto' and r.default_tilt == 30.0
+        region.load_region({'region': str(path)})
+    assert region.load_region({'region': str(path), 'crs': 32631}).crs == 32631
+
+
+def test_gsd_is_a_run_setting():
+    assert region.load_region({}).gsd == 0.2                   # key absent: training GSD
+    assert region.load_region({'gsd': None}).gsd is None       # empty: native GSD
+    assert region.load_region({'region': 'ch', 'gsd': 0.1}).gsd == 0.1
+
+
+def test_zone_polygon_from_nuts3(tmp_path, monkeypatch):
+    r = region.load_region({'region': 'ch'})
+    assert r.normalize_zone('ch013') == 'CH013'
+    cache = tmp_path / 'zones'
+    cache.mkdir()
+    name = region.hashlib.sha1(region.NUTS3_URL.encode()).hexdigest()[:12] + '.geojson'
+    gpd.GeoDataFrame({'NUTS_ID': ['CH013', 'CH021']},
+                     geometry=[box(6.0, 46.1, 6.3, 46.4), box(7.0, 46.5, 7.5, 47.0)],
+                     crs=4326).to_file(cache / name, driver='GeoJSON')
+    monkeypatch.setattr(region.urllib.request, 'urlopen', lambda *a, **k: pytest.fail('no download'))
+    g = r.zone_geometry('ch013', cache_dir=str(tmp_path))
+    assert g.equals(box(6.0, 46.1, 6.3, 46.4))
+    gb = r.zone_geometry('CH013', buffer_m=500, cache_dir=str(tmp_path))
+    assert gb.contains(g) and gb.bounds[0] < 5.995
+    with pytest.raises(ValueError, match='CH013, CH021'):
+        r.zone_geometry('CH999', cache_dir=str(tmp_path))
+    with pytest.raises(ValueError, match='bbox'):
+        region.load_region({}).zone_geometry('13')
 
 
 def test_fr_defaults_and_config_overrides():
@@ -39,7 +65,6 @@ def test_fr_defaults_and_config_overrides():
     assert r.layer_has_date('buildings')
     r = region.load_region({'dsm_service': 'none', 'dsm_fallback_service': 'nl-ahn'})
     assert r.dsm_primary is None and r.dsm_fallback == 'nl-ahn'
-    assert region.load_region({'region': 'nl'}).normalize_zone('013') == '013'
 
 
 def test_unknown_profile():
@@ -48,7 +73,7 @@ def test_unknown_profile():
 
 
 def test_auto_dsm_from_the_pypvroof_catalogue():
-    r = region.load_region({'region': 'osm', 'crs': 28992})
+    r = region.load_region({'region': 'ch'})
     assert r.resolve_dsm('auto', (4.9, 52.37)) == 'nl-ahn'      # Amsterdam
     assert r.resolve_dsm('auto', (-60.0, -10.0)) is None        # nothing there
 
@@ -151,15 +176,6 @@ def test_wfs_service_error_is_a_layer_error():
         l.fetch((0, 0, 1, 1), session=Down([]))
 
 
-def test_file_layer(tmp_path):
-    path = str(tmp_path / 'b.gpkg')
-    gpd.GeoDataFrame({'ref': ['a', 'b'], 'year': [2001, 2020]},
-                     geometry=[box(0, 0, 10, 10), box(100, 100, 110, 110)], crs=2154).to_file(path)
-    l = layers.build({'kind': 'file', 'path': path, 'id': 'ref', 'date': 'year'}, crs=2154)
-    got = l.fetch((-1, -1, 20, 20))
-    assert len(got) == 1 and got[0][1] == {'id': 'a', 'date': '2001-01-01'}
-
-
 # ------------------------------------------------------------ imagery grid
 
 def test_target_grid_resamples_10cm_to_20cm():
@@ -185,10 +201,3 @@ def test_header_checks():
         imagery.check_header('t.tif', ok[:5] + ('UInt16',), 2154, [1, 2, 3])
     with pytest.raises(ValueError, match='bands'):
         imagery.check_header('t.tif', ok[:4] + (3, 'Byte'), 2154, [1, 2, 4])
-
-
-def test_wms_grid_covers_the_bbox():
-    tiles = imagery_tiles = sources.wms_grid((1000.0, 2000.0, 2700.0, 2900.0), 0.2, 4000)   # 800 m tiles
-    assert all(abs((t[2] - t[0]) - 800) < 1e-9 for t in tiles)
-    u = shapely.union_all([box(*t) for t in imagery_tiles])
-    assert u.contains(box(1000, 2000, 2700, 2900)) and len(tiles) == 3 * 2

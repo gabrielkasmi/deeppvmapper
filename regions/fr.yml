@@ -24,9 +24,6 @@ zone :
   normalize : strip_zeros
 
 imagery :
-  # Ground sampling distance (m) the models were trained at (BD ORTHO 20 cm).
-  # Tiles at another resolution are resampled to it when decoded.
-  gsd        : 0.2
   # ign-dalles   : dalles.shp (tile footprints, NOM field) + .jp2 files
   # raster-folder: any GDAL-readable rasters (GeoTIFF, COG, JP2...), footprints
   #                read from the rasters themselves

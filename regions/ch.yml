@@ -10,12 +10,14 @@ description : Switzerland, swisstopo (SWISSIMAGE STAC, swissSURFACE3D) + OSM
 
 crs : 2056                        # CH1903+ / LV95
 
+# A zone is a canton (NUTS-3 code, e.g. CH013 Geneve, CH021 Bern): the
+# imagery tiles intersecting it are downloaded.
 zone :
-  label     : zone
-  normalize : none
+  label     : canton
+  normalize : upper
+  polygons  : {source: nuts3, prefix: CH}
 
 imagery :
-  gsd        : 0.2                # SWISSIMAGE is 10 cm: resampled to 20 cm at decode
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :

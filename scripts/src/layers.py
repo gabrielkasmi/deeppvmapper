@@ -21,10 +21,6 @@ Kinds (one entry of a role in the region profile):
         srs (request CRS, default the working CRS), polygons_only
   osm   tag filter on the region's OpenStreetMap extract: tags, not_tags
         (see osm.tag_matcher); all OSM layers come out of one pass
-  file  any OGR-readable file or URL (GeoPackage, FlatGeobuf, GeoParquet,
-        Shapefile, /vsicurl/...): path, layer, id, date, where; e.g. a
-        national building database downloaded once, Overture / Microsoft /
-        Google building footprints exported for the zone
 """
 
 import random
@@ -221,21 +217,6 @@ class OSMLayer(_IndexedLayer):
         return [(g, {}) for g in geoms]
 
 
-class FileLayer(_IndexedLayer):
-    kind = 'file'
-
-    def _load(self):
-        import geopandas as gpd
-        kw = {'layer': self.spec['layer']} if self.spec.get('layer') else {}
-        gdf = gpd.read_file(self.spec['path'], **kw)
-        if gdf.crs is None:
-            raise LayerServiceError('{}: no CRS'.format(self.spec['path']))
-        gdf = gdf.to_crs(self.crs)
-        gdf['geometry'] = shapely.force_2d(gdf.geometry.values)
-        props = gdf.drop(columns='geometry').to_dict('records')
-        return list(zip(gdf.geometry.values, props))
-
-
 def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', index=0,
           osm_filters=None):
     kind = spec.get('kind')
@@ -246,6 +227,4 @@ def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', 
         return OSMLayer(spec, crs, role, index, extract=osm_extract, zone=zone,
                         cache_dir=os.path.join(cache_dir, 'osm') if cache_dir else None,
                         filters=osm_filters)
-    if kind == 'file':
-        return FileLayer(spec, crs, role, index)
-    raise ValueError('unknown layer kind {!r} (wfs, osm, file)'.format(kind))
+    raise ValueError('unknown layer kind {!r} (wfs, osm)'.format(kind))
