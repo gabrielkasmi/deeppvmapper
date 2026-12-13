@@ -46,4 +46,5 @@ nav:
   - Configuration: configuration.md
   - Running: running.md
   - Outside France: country-agnostic.md
+  - Country equivalences: countries.md
   - Contributing: contributing.md

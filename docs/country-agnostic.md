@@ -94,6 +94,8 @@ not depend on the GSD.
 
 ## Profiles
 
+The layer-by-layer comparison of the profiles: [Country equivalences](countries.md).
+
 | Profile | Imagery | Zone | Surface model | Layers |
 |---|---|---|---|---|
 | `fr` | BD ORTHO 20 cm, `ign-bdortho` | département | LiDAR HD, then MNS Correl | BD TOPO (WFS) + OSM |
