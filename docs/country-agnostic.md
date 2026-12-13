@@ -15,7 +15,7 @@ itself knows no country.
 | Where | What it describes | Examples |
 |---|---|---|
 | `regions/{name}.yml` | the country: how to get and read its imagery, what a zone is, its reference layers, the default parameters of the characterization | CRS, imagery download, zone polygons, DSM services, building / car park / PV plant layers |
-| `config.yml` | the run: which zone and year, the model and how it is fed, the hardware | `region`, `gsd`, model weights, workers; a DSM key set here wins over the profile |
+| `config.yml` | the run: which zone and year, the model, the hardware | `region`, model weights, workers, `downloads_dir`; a DSM key set here wins over the profile |
 
 A section missing from a profile falls back to the generic behaviour: no
 reference layer for a role, the check is skipped; no surface model, the tilt
@@ -67,15 +67,14 @@ run, with the GDAL command that fixes it (`gdalwarp`, `gdal_translate`).
 
 ## GSD
 
-- The **native GSD** is a property of the imagery, read from the files
-  (BD ORTHO 0.20 m, SWISSIMAGE 0.10 m).
-- The **GSD the tiles are read at** is a run setting, `gsd` in `config.yml`:
-  `0.2` (default) resamples to the GSD of the BD ORTHO the models were
-  trained on; empty reads the imagery at its native GSD, as is.
+The profile declares the native GSD of its imagery (`imagery.gsd`: BD ORTHO
+0.20 m, SWISSIMAGE 0.10 m). The tiles are read as they are, and the model
+runs on them whatever the GSD it was trained at (0.20 m): a Swiss run feeds
+10 cm images to a 20 cm model. No resampling, no check.
 
-The model runs whatever the GSD: nothing compares it to the training GSD.
-A finer GSD costs more GPU time (×4 from 0.2 m to 0.1 m). The polygons, the
-areas and everything downstream are in metres and do not depend on it.
+A finer GSD means more pixels per km² (×4 from 0.2 m to 0.1 m), so more GPU
+time. The polygons, the areas and everything downstream are in metres and do
+not depend on the GSD.
 
 ## Surface models and reference layers
 
@@ -83,23 +82,46 @@ areas and everything downstream are in metres and do not depend on it.
   service (`dsm.primary`, `dsm.fallback`), `auto` (the service covering the
   zone) or `none`; `default_tilt` when nothing is measured.
 - **Reference layers**, per role (`buildings`, `parkings`, `solar_farms`,
-  `rooftop_plants`): `wfs` (OGC WFS 2.0, GeoJSON) or `osm` (tag filter on
-  the Geofabrik extract of `osm.extract`). The sources of a role are combined
-  with OR.
+  `rooftop_plants`). What a role means is common to every country; how a
+  country serves it is set by the profile:
+    - `wfs`: an OGC WFS 2.0 service, queried by bbox (France: BD TOPO);
+    - `download`: the same, on a national dataset a country only publishes
+      as a file (Switzerland: swissTLM3D, a 10 GB GeoPackage). Downloaded once
+      into `downloads_dir`, kept across zones and runs, then read by bbox;
+    - `osm`: a tag filter on the Geofabrik extract of `osm.extract`.
+
+  The sources of a role are combined with OR.
 
 ## Profiles
 
 | Profile | Imagery | Zone | Surface model | Layers |
 |---|---|---|---|---|
 | `fr` | BD ORTHO 20 cm, `ign-bdortho` | département | LiDAR HD, then MNS Correl | BD TOPO (WFS) + OSM |
-| `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | OSM |
+| `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
 
-## Output columns
+## Outputs
+
+The same three files as in France, named after the zone and the year:
+`arrays_{zone}_{year}.geojson` (segmentation),
+`arrays_characteristics_{zone}_{year}.geojson` and
+`characteristics_{zone}_{year}.csv` (e.g. `characteristics_CH013_2023.csv`).
 
 The schema does not change. Outside France, `lidar_status` and
 `correl_status` are the status of the primary and fallback surface models.
 Values added: `lidar_status = no_service` (no surface model) and
 `tilt_method = default` (`default_tilt`).
+
+## Validation of the Swiss test run
+
+Not in the pipeline, for checking a run:
+
+- **Detection and capacity**: the register of the electricity production
+  plants of the Swiss Federal Office of Energy (`ch.bfe.elektrizitaetsproduktionsanlagen`,
+  geo.admin.ch API): every PV plant with its power (kW), commissioning date
+  and building id (`egid`). Precision, recall, kWp.
+- **Characterization**: Sonnendach (`ch.bfe.solarenergie-eignung-daecher`,
+  STAC): roof planes with tilt and orientation, to compare with the tilt and
+  azimuth of the run.
 
 ## Not done on purpose
 
@@ -107,5 +129,8 @@ Values added: `lidar_status = no_service` (no surface model) and
   country that needs one.
 - No reprojection or retiling of the imagery: the input contract is checked
   instead.
-- No check of the GSD against the model.
+- No resampling and no check of the GSD against the model.
+- No building dates in Switzerland (the GWR building register is left
+  aside): the check of buildings more recent than the surface model is
+  skipped there.
 - The downstream (`rnb_id`, communes, publication) stays France only.

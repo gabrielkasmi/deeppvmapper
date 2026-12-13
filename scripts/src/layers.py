@@ -21,6 +21,10 @@ Kinds (one entry of a role in the region profile):
         srs (request CRS, default the working CRS), polygons_only
   osm   tag filter on the region's OpenStreetMap extract: tags, not_tags
         (see osm.tag_matcher); all OSM layers come out of one pass
+  download  same as wfs, on a national dataset a country only publishes as a
+        file (e.g. swissTLM3D): url (file or .zip), member (file inside the
+        zip, default the first .gpkg), layer, id, date, where. Downloaded
+        once into downloads_dir, then read by bbox (spatial index)
 """
 
 import random
@@ -67,7 +71,7 @@ class VectorLayer:
         self.date_field = spec.get('date')
         self.where = spec.get('where') or {}
         self.polygons_only = bool(spec.get('polygons_only', False))
-        self.label = '{} ({})'.format(role, spec.get('typename') or spec.get('path') or self.kind)
+        self.label = '{} ({})'.format(role, spec.get('typename') or spec.get('layer') or self.kind)
         # cache folder name of flag_overlap (one per source)
         self.cache_name = '{}_{}_{}'.format(role, index, self.kind)
 
@@ -217,8 +221,103 @@ class OSMLayer(_IndexedLayer):
         return [(g, {}) for g in geoms]
 
 
+class DownloadLayer(VectorLayer):
+    """A national dataset downloaded once (file or zip), queried by bbox like a WFS."""
+    kind = 'download'
+    _locks = {}
+    _locks_guard = threading.Lock()
+
+    def __init__(self, spec, crs, role='layer', index=0, downloads_dir=None):
+        super().__init__(spec, crs, role, index)
+        self.url = spec['url']
+        self.layer = spec.get('layer')
+        self.member = spec.get('member')
+        self.downloads_dir = downloads_dir
+        self.columns = list(dict.fromkeys(f for f in [self.id_field, self.date_field] + list(self.where) if f))
+        self._path = None
+        self._to_file = None
+        self._rename = None     # file column -> spec name (case-insensitive match)
+
+    def _local_path(self):
+        """Path of the dataset on disk, downloaded (and unzipped) by the first caller."""
+        import hashlib
+        import os
+        import zipfile
+        if self._path:
+            return self._path
+        if not self.downloads_dir:
+            raise LayerServiceError('no downloads_dir for {}'.format(self.url))
+        folder = os.path.join(self.downloads_dir, hashlib.sha1(self.url.encode()).hexdigest()[:12])
+        done = os.path.join(folder, '.done')
+        with self._locks_guard:
+            lock = self._locks.setdefault(folder, threading.Lock())
+        with lock:
+            if not os.path.isfile(done):
+                os.makedirs(folder, exist_ok=True)
+                name = os.path.join(folder, os.path.basename(self.url.split('?')[0]))
+                print('[{}] downloading {} (once)...'.format(self.role, self.url), flush=True)
+                with requests.get(self.url, stream=True, timeout=120,
+                                  headers={'User-Agent': USER_AGENT}) as r:
+                    r.raise_for_status()
+                    with open(name + '.part', 'wb') as f:
+                        for chunk in r.iter_content(1 << 22):
+                            f.write(chunk)
+                os.replace(name + '.part', name)
+                if name.lower().endswith('.zip'):
+                    with zipfile.ZipFile(name) as z:
+                        z.extractall(folder)
+                    os.remove(name)
+                with open(done, 'w') as f:
+                    f.write(self.url + '\n')
+            files = [os.path.join(d, f) for d, _, fs in os.walk(folder) for f in fs]
+            if self.member:
+                hits = [f for f in files if f.endswith(self.member)]
+            else:
+                hits = [f for f in files if f.lower().endswith('.gpkg')] or \
+                       [f for f in files if not f.endswith('.done')]
+            if not hits:
+                raise LayerServiceError('{} not found in {}'.format(self.member or 'a .gpkg', folder))
+            self._path = sorted(hits)[0]
+        return self._path
+
+    def fetch(self, bbox, session=None):
+        import pyogrio
+        try:
+            path = self._local_path()
+            if self._rename is None:
+                info = pyogrio.read_info(path, layer=self.layer)
+                from pyproj import CRS, Transformer
+                fcrs = CRS.from_user_input(info['crs'])
+                self._to_file = (None if fcrs.to_epsg() == self.crs else
+                                 Transformer.from_crs(self.crs, fcrs, always_xy=True))
+                lut = {f.lower(): f for f in info['fields']}
+                missing = [c for c in self.columns if c.lower() not in lut]
+                if missing:
+                    raise LayerServiceError('{}: no column {} (columns: {})'.format(
+                        self.layer, missing, ', '.join(info['fields'])))
+                self._rename = {lut[c.lower()]: c for c in self.columns}
+            qbox = bbox
+            if self._to_file is not None:
+                qbox = shapely.bounds(shapely.transform(
+                    shapely.box(*bbox).segmentize(10.0),
+                    lambda xy: np.column_stack(self._to_file.transform(xy[:, 0], xy[:, 1]))))
+            gdf = pyogrio.read_dataframe(path, layer=self.layer, bbox=tuple(qbox),
+                                         columns=list(self._rename)).rename(columns=self._rename)
+        except LayerServiceError:
+            raise
+        except Exception as e:
+            raise LayerServiceError(repr(e))
+        if gdf.empty:
+            return []
+        if self._to_file is not None:
+            gdf = gdf.to_crs(self.crs)
+        geoms = shapely.force_2d(gdf.geometry.values)
+        props = gdf.drop(columns=gdf.geometry.name).to_dict('records')
+        return self._post(list(zip(geoms, props)))
+
+
 def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', index=0,
-          osm_filters=None):
+          osm_filters=None, downloads_dir=None):
     kind = spec.get('kind')
     if kind == 'wfs':
         return WFSLayer(spec, crs, role, index)
@@ -227,4 +326,6 @@ def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', 
         return OSMLayer(spec, crs, role, index, extract=osm_extract, zone=zone,
                         cache_dir=os.path.join(cache_dir, 'osm') if cache_dir else None,
                         filters=osm_filters)
-    raise ValueError('unknown layer kind {!r} (wfs, osm)'.format(kind))
+    if kind == 'download':
+        return DownloadLayer(spec, crs, role, index, downloads_dir=downloads_dir)
+    raise ValueError('unknown layer kind {!r} (wfs, osm, download)'.format(kind))

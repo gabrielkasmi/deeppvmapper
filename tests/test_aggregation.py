@@ -461,12 +461,13 @@ def test_outdated_check_off(characterized, dated_checks):
 # ------------------------------------------------------------ other regions
 
 def test_region_without_surface_model(monkeypatch, tmp_path):
-    """Region with OSM layers only, dsm 'none': no pypvroof call, every tilt from default_tilt."""
+    """Region without a surface model (dsm 'none'): no pypvroof call, every tilt from default_tilt."""
     def no_call(*a, **kw):
         raise AssertionError('no surface model should be queried')
     monkeypatch.setattr(aggregation, 'characterize_roofs', no_call)
     agg = aggregation.Aggregation(config(region='ch', crs=2154, dsm_service='none',
                                          default_tilt=30, temp_dir=str(tmp_path)), 'zone-a')
+    monkeypatch.setattr(agg, '_layers', lambda role: [])           # no network
     out = agg.characterize(polygons())
     assert (out.tilt == 30.0).all() and (out.tilt_method == 'default').all()
     assert (out.lidar_status == aggregation.NO_SERVICE).all() and out.kWp.notna().all()

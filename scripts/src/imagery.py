@@ -10,10 +10,10 @@ The contract (see docs/country-agnostic.md):
     merged across tile borders);
   - in the region's working CRS (projected, metres) -- checked;
   - 8-bit, R, G, B in the bands named by the profile (`bands`) -- checked;
-  - any ground sampling distance: tiles are read resampled (average) to the
-    GSD the models were trained at (`gsd`, 0.2 m), so every downstream step
-    sees one grid per tile, `grid(name)` = (geotransform, width, height) at
-    that GSD.
+  - any ground sampling distance: tiles are read at their native GSD,
+    whatever the GSD the models were trained at (0.2 m, BD ORTHO); the
+    profile only declares it (imagery.gsd). `grid(name)` = (geotransform,
+    width, height) of the tile.
 
 Tile indexes:
   ign-dalles     dalles.shp (IGN BD ORTHO: footprint + NOM per tile) + .jp2
@@ -32,33 +32,6 @@ import numpy as np
 import shapely
 
 RASTER_EXT = ('.tif', '.tiff', '.jp2', '.vrt', '.img')
-GSD_TOLERANCE = 0.02      # native GSD within 2 % of the target: read as is
-
-
-# ---------------------------------------------------------------------------
-# Grid at the target GSD (pure functions, no GDAL)
-# ---------------------------------------------------------------------------
-
-def needs_resampling(geotransform, gsd, tol=GSD_TOLERANCE):
-    """True when the native pixel size differs from gsd by more than tol (relative)."""
-    xres, yres = abs(geotransform[1]), abs(geotransform[5])
-    return abs(xres - gsd) / gsd > tol or abs(yres - gsd) / gsd > tol
-
-
-def target_grid(geotransform, width, height, gsd, tol=GSD_TOLERANCE):
-    """
-    (geotransform, width, height) of the tile read at gsd: same extent, pixel
-    size as close to gsd as the integer size allows. Unchanged within tol.
-    """
-    if gsd is None or not needs_resampling(geotransform, gsd, tol):
-        return tuple(geotransform), int(width), int(height)
-    ulx, xres, rx, uly, ry, yres = geotransform
-    if rx or ry:
-        raise ValueError('rotated rasters are not supported (geotransform {})'.format(geotransform))
-    ext_x, ext_y = width * abs(xres), height * abs(yres)
-    w, h = max(1, int(round(ext_x / gsd))), max(1, int(round(ext_y / gsd)))
-    gt = (ulx, ext_x / w * np.sign(xres), 0.0, uly, 0.0, ext_y / h * np.sign(yres))
-    return tuple(float(v) for v in gt), w, h
 
 
 def footprint(geotransform, width, height):
@@ -138,22 +111,15 @@ def check_header(path, header, crs, bands):
         raise ValueError('{}: rotated geotransform not supported'.format(path))
 
 
-def read_tile(path, gsd=None, bands=(1, 2, 3)):
-    """
-    (3, H, W) uint8 array of the tile at gsd (average resampling when the
-    native GSD differs), its geotransform, width and height.
-    """
+def read_tile(path, bands=(1, 2, 3)):
+    """(3, H, W) uint8 array of the tile (native GSD), its geotransform, width and height."""
     gdal = _gdal()
     ds = gdal.Open(path)
-    gt0, w0, h0 = ds.GetGeoTransform(), ds.RasterXSize, ds.RasterYSize
-    gt, w, h = target_grid(gt0, w0, h0, gsd)
+    gt, w, h = ds.GetGeoTransform(), ds.RasterXSize, ds.RasterYSize
     bands = list(bands)
     if ds.RasterCount < 3 and bands == [1, 2, 3]:      # single band edge case: grey
         bands = [1]
-    kw = {}
-    if (w, h) != (w0, h0):
-        kw = dict(buf_xsize=w, buf_ysize=h, resample_alg=gdal.GRIORA_Average)
-    arr = ds.ReadAsArray(band_list=bands, **kw)
+    arr = ds.ReadAsArray(band_list=bands)
     ds = None
     if arr.ndim == 2:
         arr = np.stack([arr, arr, arr])
@@ -168,14 +134,14 @@ def read_tile(path, gsd=None, bands=(1, 2, 3)):
 
 class TileIndex:
     """
-    {tile name: {'path', 'gt', 'w', 'h' (grid at the target GSD), 'native_gt',
-    'footprint' (WKT, working CRS)}} of a source folder.
+    {tile name: {'path', 'gt', 'w', 'h', 'footprint' (WKT, working CRS)}}
+    of a source folder.
     """
     kind = None
 
-    def __init__(self, source_dir, crs, gsd, bands=(1, 2, 3), cache_path=None, check=True):
+    def __init__(self, source_dir, crs, bands=(1, 2, 3), cache_path=None, check=True):
         self.source_dir = str(source_dir) if source_dir else source_dir
-        self.crs, self.gsd, self.bands = crs, gsd, list(bands)
+        self.crs, self.bands = crs, list(bands)
         self.cache_path = cache_path
         self.check = check
         self._entries = None
@@ -192,15 +158,12 @@ class TileIndex:
                 header = raster_header(path)
                 if self.check:
                     check_header(path, header, self.crs, self.bands)
-                gt0, w0, h0 = header[:3]
-                gt, w, h = target_grid(gt0, w0, h0, self.gsd)
-                fp = fp if fp is not None else footprint(gt0, w0, h0)
-                entries[name] = {'path': path, 'gt': list(gt), 'w': w, 'h': h,
-                                 'native_gt': list(gt0), 'footprint': fp.wkt}
-        resampled = sum(1 for e in entries.values() if e['gt'] != e['native_gt'])
-        print('Tile index ({}): {} tiles{}.'.format(
-            self.kind, len(entries),
-            ', {} resampled to {} m'.format(resampled, self.gsd) if resampled else ''))
+                gt, w, h = header[:3]
+                fp = fp if fp is not None else footprint(gt, w, h)
+                entries[name] = {'path': path, 'gt': list(gt), 'w': w, 'h': h, 'footprint': fp.wkt}
+        gsds = sorted({round(abs(e['gt'][1]), 3) for e in entries.values()})
+        print('Tile index ({}): {} tiles, GSD {} m.'.format(
+            self.kind, len(entries), ', '.join(str(g) for g in gsds)))
         return entries
 
     @property
@@ -280,5 +243,5 @@ def make_index(configuration, region, zone):
     if kind not in INDEXES:
         raise ValueError('unknown tile_index {!r} ({})'.format(kind, ', '.join(INDEXES)))
     cache = os.path.join(configuration.get('temp_dir'), 'tiles_index_{}.json'.format(zone))
-    return INDEXES[kind](configuration.get('source_images_dir'), region.crs, region.gsd,
+    return INDEXES[kind](configuration.get('source_images_dir'), region.crs,
                          region.bands, cache_path=cache)

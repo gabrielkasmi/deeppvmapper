@@ -18,10 +18,10 @@ import region
 @pytest.mark.parametrize('name', ['fr', 'ch'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
-    assert r.crs and r.gsd == 0.2
+    assert r.crs and r.gsd in (0.1, 0.2)       # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
-            assert l.kind in ('wfs', 'osm') and l.cache_name
+            assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
 
 
 def test_profile_needs_a_crs(tmp_path):
@@ -30,12 +30,6 @@ def test_profile_needs_a_crs(tmp_path):
     with pytest.raises(ValueError, match='CRS'):
         region.load_region({'region': str(path)})
     assert region.load_region({'region': str(path), 'crs': 32631}).crs == 32631
-
-
-def test_gsd_is_a_run_setting():
-    assert region.load_region({}).gsd == 0.2                   # key absent: training GSD
-    assert region.load_region({'gsd': None}).gsd is None       # empty: native GSD
-    assert region.load_region({'region': 'ch', 'gsd': 0.1}).gsd == 0.1
 
 
 def test_zone_polygon_from_nuts3(tmp_path, monkeypatch):
@@ -109,13 +103,14 @@ def test_all_osm_layers_extracted_in_one_pass(monkeypatch, tmp_path):
     monkeypatch.setattr(osm, 'download', lambda url, path: open(path, 'w').close())
     monkeypatch.setattr(osm, 'extract_areas', fake_extract)
     for role in region.ROLES:
-        got = r.layers(role, zone='x', cache_dir=str(tmp_path))[0].fetch((-5, -5, 5, 5))
+        osm_layer = [l for l in r.layers(role, zone='x', cache_dir=str(tmp_path)) if l.kind == 'osm'][0]
+        got = osm_layer.fetch((-5, -5, 5, 5))
         assert len(got) == 1
     assert len(calls) == 1 and calls[0] == set(r.osm_filters())      # one pass, every filter
     assert len(r.osm_filters()) == 4
 
 
-# ------------------------------------------------------------ WFS / file layers
+# ------------------------------------------------------------ WFS layers
 
 class FakeResponse:
     status_code = 200
@@ -176,20 +171,7 @@ def test_wfs_service_error_is_a_layer_error():
         l.fetch((0, 0, 1, 1), session=Down([]))
 
 
-# ------------------------------------------------------------ imagery grid
-
-def test_target_grid_resamples_10cm_to_20cm():
-    gt = (2600000.0, 0.1, 0.0, 1200000.0, 0.0, -0.1)
-    assert imagery.needs_resampling(gt, 0.2)
-    gt2, w, h = imagery.target_grid(gt, 10000, 10000, 0.2)
-    assert (w, h) == (5000, 5000) and gt2[1] == 0.2 and gt2[5] == -0.2 and gt2[0] == gt[0]
-    assert imagery.footprint(gt, 10000, 10000).equals(imagery.footprint(gt2, w, h))
-
-
-def test_target_grid_unchanged_within_tolerance():
-    gt = (0.0, 0.2005, 0.0, 0.0, 0.0, -0.2005)
-    assert imagery.target_grid(gt, 25000, 25000, 0.2) == (gt, 25000, 25000)
-
+# ------------------------------------------------------------ imagery contract
 
 def test_header_checks():
     ok = ((0, 0.2, 0, 0, 0, -0.2), 10, 10, 2154, 3, 'Byte')
@@ -201,3 +183,44 @@ def test_header_checks():
         imagery.check_header('t.tif', ok[:5] + ('UInt16',), 2154, [1, 2, 3])
     with pytest.raises(ValueError, match='bands'):
         imagery.check_header('t.tif', ok[:4] + (3, 'Byte'), 2154, [1, 2, 4])
+
+
+# ------------------------------------------------------------ downloaded dataset
+
+def test_download_layer_reads_by_bbox_and_downloads_once(tmp_path, monkeypatch):
+    import zipfile
+    src = tmp_path / 'tlm.gpkg'
+    gpd.GeoDataFrame({'UUID': ['a', 'b', 'c'],
+                      'OBJEKTART': ['Privates Parkplatzareal', 'Gleisareal', 'Privates Parkplatzareal']},
+                     geometry=[box(0, 0, 10, 10), box(20, 0, 30, 10), box(1000, 1000, 1010, 1010)],
+                     crs=2056).to_file(src, layer='tlm_areale_verkehrsareal', driver='GPKG')
+    archive = tmp_path / 'tlm.gpkg.zip'
+    with zipfile.ZipFile(archive, 'w') as z:
+        z.write(src, 'TLM.gpkg')
+    calls = []
+
+    class Resp:
+        def __init__(self, url):
+            calls.append(url)
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def raise_for_status(self):
+            pass
+        def iter_content(self, n):
+            yield archive.read_bytes()
+    monkeypatch.setattr(layers.requests, 'get', lambda url, **kw: Resp(url))
+    spec = {'kind': 'download', 'url': 'https://example.org/tlm.gpkg.zip',
+            'layer': 'tlm_areale_verkehrsareal', 'id': 'uuid',
+            'where': {'objektart': ['Privates Parkplatzareal']}}
+    dl = str(tmp_path / 'downloads')
+    l = layers.build(spec, crs=2056, role='parkings', downloads_dir=dl)
+    got = l.fetch((-5, -5, 50, 50))
+    assert [a['id'] for _, a in got] == ['a']                # bbox + where, columns matched case-insensitively
+    l2 = layers.build(spec, crs=2056, role='parkings', index=1, downloads_dir=dl)
+    assert [a['id'] for _, a in l2.fetch((900, 900, 1100, 1100))] == ['c']
+    assert len(calls) == 1                                   # downloaded once
+    bad = layers.build(dict(spec, id='egid'), crs=2056, downloads_dir=dl)
+    with pytest.raises(layers.LayerServiceError, match='no column'):
+        bad.fetch((0, 0, 1, 1))

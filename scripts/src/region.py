@@ -25,7 +25,6 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REGIONS_DIR = os.path.join(ROOT, 'regions')
 ROLES = ('buildings', 'parkings', 'solar_farms', 'rooftop_plants')
-DEFAULT_GSD = 0.2   # the GSD the current models were trained on (BD ORTHO)
 # Eurostat GISCO NUTS 2021, level 3, 1:1M, lon/lat: departements in France,
 # cantons in Switzerland, provinces / arrondissements / COROP elsewhere.
 NUTS3_URL = ('https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/'
@@ -60,13 +59,10 @@ class Region:
         self._zone_normalize = zone.get('normalize', 'none')
         self.zones = zone.get('polygons') or {}
 
-        # GSD the tiles are read at: a property of the run (config.yml), not of
-        # the country. Empty = the native GSD of the imagery. The model runs
-        # whatever the GSD: no check against the one it was trained on.
-        gsd = configuration.get('gsd', DEFAULT_GSD)
-        self.gsd = None if _none(gsd) is None else float(gsd)
-
         im = profile.get('imagery') or {}
+        # native GSD of the imagery (m), declared only: the tiles are read as
+        # they are, the models run whatever the GSD they were trained at
+        self.gsd = float(im['gsd']) if im.get('gsd') else None
         self.tile_index = configuration.get('tile_index') or im.get('tile_index', 'raster-folder')
         self.bands = list(im.get('bands') or [1, 2, 3])
         self.download = im.get('download') or {'kind': 'none'}
@@ -88,6 +84,8 @@ class Region:
             raise ValueError("region '{}': unknown layer roles {} (known: {})".format(
                 self.name, sorted(unknown), ROLES))
         self._layers = {}
+        # national datasets of the 'download' layers: kept across zones and runs
+        self.downloads_dir = configuration.get('downloads_dir') or os.path.join(ROOT, 'downloads')
 
     # ------------------------------------------------------------------
 
@@ -147,7 +145,7 @@ class Region:
             self._layers[key] = [
                 _layers.build(spec, crs=self.crs, osm_extract=self.osm_extract, zone=zone,
                               cache_dir=cache_dir, role=role, index=i,
-                              osm_filters=self.osm_filters())
+                              osm_filters=self.osm_filters(), downloads_dir=self.downloads_dir)
                 for i, spec in enumerate(self._layer_specs.get(role) or [])]
         return self._layers[key]
 

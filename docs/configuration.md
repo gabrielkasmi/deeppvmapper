@@ -9,7 +9,6 @@ other values are used as they are.
 | key | default | meaning |
 |---|---|---|
 | `region` | `fr` | region profile (`regions/{name}.yml` or a path): CRS, imagery, surface models, reference layers; see [Outside France](country-agnostic.md) |
-| `gsd` | `0.2` | GSD (m) the tiles are read at: `0.2` = the BD ORTHO GSD the models were trained on (other imagery resampled to it); empty = native GSD of the imagery. The models run whatever the GSD |
 | `source_images_dir` | (set by run.sh) | folder with the tiles (France: JP2 tiles and `dalles.shp`) |
 | `temp_dir` | `temp` | intermediate files; deleted on success, kept on crash |
 | `outputs_dir` | `data` | final outputs |

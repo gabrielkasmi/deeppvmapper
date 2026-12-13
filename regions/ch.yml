@@ -18,6 +18,7 @@ zone :
   polygons  : {source: nuts3, prefix: CH}
 
 imagery :
+  gsd        : 0.1                # native GSD (m), declared: SWISSIMAGE 10 cm, read as is
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
@@ -35,15 +36,27 @@ dsm :
 osm :
   extract : europe/switzerland
 
+# Reference layers. swisstopo publishes no WFS: swissTLM3D (the Swiss
+# BD TOPO) is a national GeoPackage (4.6 GB zip, 10 GB unzipped), downloaded
+# once into downloads_dir and read by bbox, like a WFS. OSM in OR.
 layers :
   buildings :
+    - kind  : download
+      url   : &tlm https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2024-03/swisstlm3d_2024-03_2056_5728.gpkg.zip
+      layer : tlm_bauten_gebaeude_footprint
+      id    : uuid
     - kind : osm
       tags : {building: '*'}
       not_tags : {building: ['no']}
   parkings :
+    - kind  : download
+      url   : *tlm
+      layer : tlm_areale_verkehrsareal
+      id    : uuid
+      where : {objektart: [Oeffentliches Parkplatzareal, Privates Parkplatzareal]}
     - kind : osm
       tags : {amenity: parking}
-  solar_farms :
+  solar_farms :            # ground-mounted plants (filtered out): OSM only
     - kind : osm
       tags : {power: plant, 'plant:source': solar}
       not_tags : {location: [roof, rooftop]}

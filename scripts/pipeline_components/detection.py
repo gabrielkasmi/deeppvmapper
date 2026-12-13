@@ -62,9 +62,9 @@ def _init_decode_worker():
     os.environ['GDAL_NUM_THREADS'] = '1'
 
 
-def _decode_tile_to_disk(jp2_path, out_path, gsd=None, bands=(1, 2, 3)):
+def _decode_tile_to_disk(jp2_path, out_path, bands=(1, 2, 3)):
     """
-    Decodes one tile (JP2, GeoTIFF... at the target gsd, see imagery.read_tile)
+    Decodes one tile (JP2, GeoTIFF..., native GSD, see imagery.read_tile)
     and writes it back out as an uncompressed GeoTIFF.
 
     Runs in a separate OS process (see _init_decode_worker for why). Returns
@@ -74,7 +74,7 @@ def _decode_tile_to_disk(jp2_path, out_path, gsd=None, bands=(1, 2, 3)):
     """
     from imagery import read_tile
     t0 = time.perf_counter()
-    tile_arr, geotransform, width, height = read_tile(jp2_path, gsd, bands)   # the expensive part
+    tile_arr, geotransform, width, height = read_tile(jp2_path, bands)   # the expensive part
     decode_s = time.perf_counter() - t0
 
     t1     = time.perf_counter()
@@ -131,23 +131,17 @@ def _decode_tile_gpu(jp2_path):
     return _as_chw(arr), geotransform, width, height, time.perf_counter() - t0
 
 
-def _decode_tile_gdal(jp2_path, gsd=None, bands=(1, 2, 3)):
-    """In-process GDAL decode at the target gsd (fallback of the GPU path)."""
+def _decode_tile_gdal(jp2_path, bands=(1, 2, 3)):
+    """In-process GDAL decode (fallback of the GPU path)."""
     from imagery import read_tile
     t0 = time.perf_counter()
-    arr, geotransform, width, height = read_tile(jp2_path, gsd, bands)
+    arr, geotransform, width, height = read_tile(jp2_path, bands)
     return arr, geotransform, width, height, time.perf_counter() - t0
 
 
-def gpu_decodable(path, gsd, bands):
-    """
-    nvJPEG2000 decodes JP2 at native resolution, RGB in bands 1-3: anything
-    else (GeoTIFF, resampling, other bands) goes through GDAL.
-    """
-    from imagery import needs_resampling
-    if not path.lower().endswith('.jp2') or list(bands) != [1, 2, 3]:
-        return False
-    return not (gsd and needs_resampling(_tile_header(path)[0], gsd))
+def gpu_decodable(path, bands):
+    """nvJPEG2000 decodes JP2, RGB in bands 1-3: anything else (GeoTIFF, other bands) goes through GDAL."""
+    return path.lower().endswith('.jp2') and list(bands) == [1, 2, 3]
 
 
 def _prepare_batch(dataset, idx_batch, pin_memory=False):
@@ -201,10 +195,11 @@ class Detection:
         self.threshold      = configuration.get('cls_threshold')
         self.patch_size     = configuration.get('patch_size')
         self.model_name     = configuration.get('cls_model')
-        # imagery contract of the region: models' GSD and RGB bands (imagery.py)
+        # imagery contract of the region: RGB bands (imagery.py); tiles are
+        # read at their native GSD, whatever the GSD the models were trained at
         from region import load_region
         region              = load_region(configuration)
-        self.gsd, self.bands = region.gsd, region.bands
+        self.bands          = region.bands
         self.crs            = region.crs
         # Number of JP2 tiles decoded concurrently (separate processes, see
         # _init_decode_worker). Size this to roughly match the CPU quota you
@@ -273,8 +268,8 @@ class Detection:
         n = len(jp2_paths)
 
         def decode(path):
-            if not gpu_decodable(path, self.gsd, self.bands):
-                return _decode_tile_gdal(path, self.gsd, self.bands) + ('gdal',)
+            if not gpu_decodable(path, self.bands):
+                return _decode_tile_gdal(path, self.bands) + ('gdal',)
             try:
                 return _decode_tile_gpu(path) + ('gpu',)
             except Exception as e:
@@ -282,7 +277,7 @@ class Detection:
                 # only recoverable decode errors land here in practice
                 print('  [decoder] GPU decode failed for {} ({}), GDAL fallback'.format(
                     os.path.basename(path), e), flush=True)
-                return _decode_tile_gdal(path, self.gsd, self.bands) + ('gdal-fallback',)
+                return _decode_tile_gdal(path, self.bands) + ('gdal-fallback',)
 
         with ThreadPoolExecutor(max_workers=1) as ex:
             fut = ex.submit(decode, jp2_paths[0]) if n else None
@@ -320,7 +315,7 @@ class Detection:
                 if next_idx < n:
                     cache_path = os.path.join(cache_dir, '{}.tif'.format(tile_names[next_idx]))
                     pending.append(pool.submit(_decode_tile_to_disk, jp2_paths[next_idx], cache_path,
-                                               self.gsd, self.bands))
+                                               self.bands))
                     next_idx += 1
 
             def pump():

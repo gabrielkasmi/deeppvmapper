@@ -18,3 +18,16 @@ try:
     import cv2  # noqa: F401
 except Exception:
     sys.modules['cv2'] = types.ModuleType('cv2')
+
+
+import socket  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Unit tests never reach the network (a missing fake would download real data)."""
+    def guard(*a, **k):
+        raise RuntimeError('network call in a unit test')
+    monkeypatch.setattr(socket.socket, 'connect', guard)

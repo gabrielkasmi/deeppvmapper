@@ -24,6 +24,7 @@ zone :
   normalize : strip_zeros
 
 imagery :
+  gsd        : 0.2                # native GSD (m), declared: BD ORTHO 20 cm
   # ign-dalles   : dalles.shp (tile footprints, NOM field) + .jp2 files
   # raster-folder: any GDAL-readable rasters (GeoTIFF, COG, JP2...), footprints
   #                read from the rasters themselves
