@@ -1,0 +1,25 @@
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:url" content="{{ site.canonical_host }}{{ page.url }}">
+    <meta property="twitter:title" content="{{ page.og_title | default: page.title }}">
+    <meta property="twitter:description" content="{{ page.og_description | default: page.description }}">
+    <meta property="twitter:image" content="https://deeppvmapper.fr/static/images/teaser.webp">
+<style>
+        .release { max-width:860px; margin:0 auto 40px auto; background:#fff; border:1px solid #e9ecef; border-radius:12px; padding:26px 30px; }
+        .release-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 14px; margin-bottom:6px; }
+        .release-head h2 { margin:0; }
+        .rtag { font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; border-radius:6px; padding:3px 9px; }
+        .rtag.current { background:#257de0; color:#fff; }
+        .rtag.past { background:#e9ecef; color:#495057; }
+        .release .meta { color:#6c757d; font-size:0.9rem; margin-bottom:14px; }
+        .release h3 { font-size:1.02rem; margin:22px 0 6px 0; color:#2c3e50; }
+        .release ul { padding-left:20px; margin:0; }
+        .release li { margin:5px 0; line-height:1.6; font-size:0.93rem; }
+        .release .links-row { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+        .btn.disabled { opacity:0.5; pointer-events:none; }
+        .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0 4px 0; }
+        .kv div { background:#f8f9fa; border-radius:8px; padding:10px 14px; }
+        .kv b { display:block; font-size:1.15rem; color:#2c3e50; font-variant-numeric:tabular-nums; }
+        .kv span { font-size:0.8rem; color:#6c757d; }
+        .release code { font-size:0.85em; }
+        @media (max-width:600px) { .release { padding:20px 16px; } }
+    </style>

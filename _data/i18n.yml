@@ -21,7 +21,8 @@ en:
   cite: "Cite"
   github_label: "GitHub repository"
   legal: "Legal"
-  maintained: "Maintained by Gabriel Kasmi. This work is licensed under"
+  maintained: "Maintained by Gabriel Kasmi. Code under"
+  data_licence: ", OpenPVMapper data under"
   language: "Language"
 fr:
   home_label: "DeepPVMapper — Accueil"
@@ -44,5 +45,6 @@ fr:
   cite: "Citer"
   github_label: "Dépôt GitHub"
   legal: "Mentions légales"
-  maintained: "Maintenu par Gabriel Kasmi. Ce travail est publié sous licence"
+  maintained: "Maintenu par Gabriel Kasmi. Code sous licence"
+  data_licence: ", données OpenPVMapper sous licence"
   language: "Langue"

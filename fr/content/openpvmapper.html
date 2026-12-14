@@ -2,9 +2,9 @@
 layout: default
 lang: fr
 title: "OpenPVMapper &middot; DeepPVMapper"
-description: "OpenPVMapper : une base de données nationale et multi-sources des installations PV en toiture en France, construite en réconciliant DeepPVMapper, FRPV et OpenStreetMap."
+description: "OpenPVMapper : une base de données ouverte et collaborative des installations PV en toiture en France. Chaque installation est identifiée par son contour, avec sa puissance, son inclinaison, son azimut et son année d'apparition estimés."
 keywords: "multi-source photovoltaic database France, open data solar registry, OpenStreetMap solar reconciliation, FRPV DeepPVMapper database, cadastre solaire national, open source solar database France, registre national panneaux photovoltaïques"
-og_description: "Une base de données nationale et multi-sources des installations PV en toiture en France, construite en réconciliant DeepPVMapper, FRPV et OpenStreetMap."
+og_description: "Une base de données ouverte et collaborative du PV en toiture en France : 1,33 million d'installations, 13,7 GWc, chacune avec son contour, ses caractéristiques et l'année de sa première apparition sur les images aériennes."
 og_type: "article"
 body_class: "has-back-to-top"
 nav_active: "openpvmapper"
@@ -14,198 +14,495 @@ header_html: |2-
       <h1 class="title">OpenPVMapper</h1>
   </div>
 ---
-    <!-- ============ 1. Motivation ============ -->
+    <!-- ============ 0. Version ============ -->
+    <style>
+.src-mix{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:28px;margin:22px 0 6px}
+.src-mix-charts{display:flex;gap:18px;flex-wrap:wrap;justify-content:center}
+.src-mix-legend{list-style:none;padding:0;margin:0;font-size:.92rem;min-width:0}
+.src-mix-legend li{display:grid;grid-template-columns:14px minmax(140px,auto) 80px 80px;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid #eef0f2}
+.src-mix-legend li.h{font-size:.78rem;color:#6c757d;font-weight:600;border-bottom:1px solid #dee2e6}
+.src-mix-legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.src-mix-legend .v{text-align:right;font-variant-numeric:tabular-nums}
+section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align:center;max-width:760px;margin:0 auto 20px}
+</style>
+
     <section class="abstract" style="padding-bottom: 0;">
         <div class="container">
-            <h2><span class="section-number">1.</span>Motivation</h2>
-            <p>
-                La dernière version de DeepPVMapper constituait un bon point de départ, mais elle ne reflétait pas
-                toute l'information disponible sur le PV en toiture en France. D'abord, l'instantané unique ne
-                comportait aucune information temporelle, pourtant disponible de façon latente puisque plusieurs
-                couvertures avaient été réalisées. Ensuite, <strong>DeepPVMapper est limité au PV en toiture
-                inférieur à 36 kWc</strong>, ce qui ne recouvre pas tout le PV en toiture, notamment des
-                installations comme les ombrières de parking ou les grands systèmes industriels, de plus en plus
-                déployés.
-            </p>
-            <p>
-                D'un autre côté, d'autres sources fournissaient de l'information sur le PV en toiture. La première
-                source additionnelle est la couverture du <strong>French Rooftop Photovoltaic dataset (FRPV,
-                Th&eacute;bault et al., 2025)</strong>, qui calcule une probabilité de présence d'une installation PV
-                en toiture sur l'ensemble des bâtiments français. Enfin, une autre source est constituée des
-                annotations présentes dans <strong>OpenStreetMap (OSM)</strong>. Les données participatives d'OSM
-                offrent une qualité élevée par enregistrement — les installations sont vérifiées par des
-                contributeurs humains — mais leur couverture est par nature inégale.
-            </p>
-            <p>
-                La question qui sous-tend la construction d'OpenPVMapper est la suivante : comment agréger ces sources
-                en un seul jeu de données, en intégrant le plus d'information possible sur les installations PV en
-                toiture en France ?
-            </p>
-        </div>
-    </section>
-
-    <!-- ============ 2. Sources ============ -->
-    <section class="method">
-        <div class="container">
-            <h2><span class="section-number">2.</span>Trois sources indépendantes</h2>
-            <div class="method-content">
-                <div class="method-text">
-                    <p>
-                        OpenPVMapper recoupe deux efforts de cartographie indépendants à grande échelle et en intègre un
-                        troisième, plus petit mais très fiable :
-                    </p>
-                </div>
+            <div class="version-banner">
+                <span class="vtag">2027.01</span>
+                <span>Version actuelle, janvier 2027. La version précédente (2026.07) reste disponible.</span>
+                <a class="text-link" href="../../content/changelog.html">Historique et toutes les versions &rarr;</a>
             </div>
-            <div class="source-cards">
-                <div class="source-card">
-                    <span class="source-tag">Pipeline de détection</span>
-                    <h4>DeepPVMapper</h4>
-                    <p>La couche de base : un pipeline de deep learning en deux étapes déployé sur les 96
-                    départements métropolitains à partir de l'imagerie aérienne nationale. OpenPVMapper intègre
-                    <i>toutes</i> les 209 cartographies départementales, soit un total de 803&nbsp;953 détections.
-                    Chaque détection porte un attribut <code>first_seen</code>, correspondant à la date de l'imagerie,
-                    ainsi que ses caractéristiques techniques. Limité aux installations &le;&nbsp;36&nbsp;kWc et, pris
-                    seul, de précision la plus faible des trois sources (&sim;45&nbsp;%) — c'est la corroboration qui
-                    le rend fiable à grande échelle.
-                </p>
-                </div>
-                <div class="source-card">
-                    <span class="source-tag">Probabilité par bâtiment</span>
-                    <h4>FRPV</h4>
-                    <p>Un jeu de détections indépendant (Th&eacute;bault et al., 2025) couvrant 95 départements sur 96
-                    (705&nbsp;120 bâtiments candidats), qui fournit une probabilité de PV par bâtiment plutôt qu'une
-                    détection prête à l'emploi. Un seuil de promotion de 0,5 — calibré sur &sim;1&nbsp;200 parcelles
-                    étiquetées manuellement par une analyse du compromis précision/rappel — décide quelles parcelles
-                    sont promues comme nouvelles installations candidates.</p>
-                </div>
-                <div class="source-card">
-                    <span class="source-tag">Cartographié par la communauté</span>
-                    <h4>OpenStreetMap</h4>
-                    <p>66&nbsp;293 installations cartographiées et étiquetées manuellement par des contributeurs,
-                    concentrées principalement dans le sud-ouest. D'ampleur modeste — ce n'est jamais la source
-                    principale dans aucune région — mais, comme cette géométrie est vérifiée par des humains
-                    (&sim;98&nbsp;% de précision à elle seule), elle est traitée comme la source disponible la plus
-                    fiable chaque fois qu'elle recoupe une détection existante.</p>
-                </div>
-            </div>
-            <figure style="margin-top: 40px; text-align: center;">
-                <img src="../../static/images/assets/source-composition.webp" alt="Part des installations attribuables à chaque source ou combinaison de sources, globalement et par classe de puissance" style="max-width: 750px; width: 100%; border-radius: 8px;">
-                <figcaption class="caption">DeepPVMapper et FRPV représentent ensemble &sim;95&nbsp;% de la base, avec un recouvrement important ; OpenStreetMap apporte une part réduite mais d'une fiabilité disproportionnée, concentrée sur les installations plus grandes.</figcaption>
-            </figure>
         </div>
     </section>
 
-    <!-- ============ 3. Data fusion ============ -->
-    <section class="abstract">
+    <!-- ============ 1. What it is ============ -->
+    <section class="abstract" style="padding-bottom: 0;">
         <div class="container">
-            <h2><span class="section-number">3.</span>Fusion et enrichissement des données</h2>
+            <h2><span class="section-number">1.</span>Ce qu'est OpenPVMapper</h2>
             <p>
-                Combiner des sources hétérogènes en une base cohérente se fait en trois étapes. D'abord, la
-                <strong>déduplication</strong> : les installations sont rapprochées entre sources par recouvrement
-                géométrique et proximité des centroïdes ; 8&nbsp;659 paires de doublons ont ainsi été identifiées et
-                fusionnées. Ensuite, la <strong>primauté de la géométrie</strong> : lorsque deux sources décrivent
-                la même installation réelle, un seul polygone est conservé comme référence, selon une hiérarchie fixe.
-            </p>
-            <div class="hierarchy-box">
-                Correction manuelle &nbsp;&gt;&nbsp; OpenStreetMap &nbsp;&gt;&nbsp; DeepPVMapper &nbsp;&gt;&nbsp;
-                détections tierces
-                <br><span style="font-size: 0.85rem; color: #6c757d;">(FRPV n'apporte qu'un signal de probabilité — il n'est jamais utilisé comme source de géométrie)</span>
-            </div>
-            <p style="margin-top: 24px;">
-                Enfin, l'<strong>enrichissement</strong> : combiner les sources apporte une information qu'aucune ne
-                porte seule. Les millésimes successifs d'imagerie de DeepPVMapper sont rapprochés pour donner à chaque
-                installation une période <code>first_seen</code> / <code>last_seen</code>, et chaque installation
-                enregistre les sources qui la corroborent — un indicateur direct de confiance, enregistrement par
-                enregistrement. Le résultat est un schéma unique et uniforme quelle que soit la source ayant
-                identifié une installation, documenté en détail avec la publication Zenodo.
-            </p>
-            <figure style="margin-top: 40px; text-align: center;">
-                <img src="../../static/images/assets/construction-pipeline.webp" alt="Vue d'ensemble du pipeline de construction d'OpenPVMapper : sources de données, uniformisation, validation et archives de sortie" class="teaser-image" style="max-width: 750px;">
-                <figcaption class="caption">Le pipeline de construction en trois étapes : déduplication et rapprochement entre sources, primauté de la géométrie, et enrichissement par des attributs de validation terrain.</figcaption>
-            </figure>
-
-            <p>
-                Le pipeline est conçu pour évoluer. D'autres sources pourraient s'intégrer à ce cadre pour améliorer
-                la qualité et la couverture des données.
-            </p>
-        </div>
-    </section>
-
-    <!-- ============ 4. Validation ============ -->
-    <section class="results">
-        <div class="container">
-            <h2><span class="section-number">4.</span>Validation</h2>
-            <p>
-                Une campagne d'annotation manuelle indépendante quantifie la précision de la base.
-                <strong>1&nbsp;862 installations</strong> — stratifiées à la fois par combinaison de sources et par
-                classe de puissance, et annotées en aveugle sur des images haute résolution — ont servi à estimer
-                directement la précision, repondérée par le poids réel de chaque strate dans la population.
+                OpenPVMapper est une <strong>base de données ouverte et collaborative des installations
+                photovoltaïques en toiture en France métropolitaine</strong>. Chaque installation est identifiée par son
+                polygone, le contour des panneaux sur le toit, et accompagnée de caractéristiques estimées : puissance,
+                inclinaison, azimut, bâtiment porteur et année de première apparition sur les images aériennes. Elle
+                couvre le PV sur bâtiment et les ombrières de parking.
             </p>
             <p>
-                La <strong>précision globale de la base est d'environ 74 à 75&nbsp;%</strong>. La corroboration est le
-                principal moteur de ce chiffre : la précision n'est que de 71,5&nbsp;% pour les installations
-                confirmées par une seule source, et monte à 96,9&nbsp;% avec deux sources indépendantes et à
-                98,2&nbsp;% avec les trois — presque tout le gain se produit entre une et deux sources. C'est
-                important, car la précision propre à chaque source varie beaucoup (DeepPVMapper &sim;45&nbsp;%,
-                FRPV &sim;78&nbsp;%, OpenStreetMap &sim;98&nbsp;%) : combiner des sources indépendantes, avec des
-                biais différents, est ce qui hisse la plus faible des trois à un résultat fiable, davantage que la
-                précision propre de chaque source.
+                <strong>Son but est de refléter la meilleure connaissance disponible sur le PV en toiture en
+                France</strong>, en croisant plusieurs sources : la détection automatique sur images aériennes,
+                OpenStreetMap, des jeux de données indépendants et les diagnostics de performance énergétique (DPE).
+                Les modèles d'IA font le gros du travail : ils détectent les installations et signalent les cas
+                ambigus, pour que la vérification humaine porte là où elle est le plus utile. Les installations
+                validées remontent ensuite dans OpenStreetMap, pour que toute la communauté profite du travail de
+                vérification des contributeurs. La base n'est pas parfaite (des installations manquent, certaines
+                lignes sont fausses, les puissances sont estimées), mais elle s'améliore à chaque version.
             </p>
-            <p>
-                Le rappel est validé indirectement, en comparant la puissance raccordée de la base au registre
-                public de raccordement d'Enedis. Globalement, <strong>environ 67&nbsp;% de la puissance inférieure à
-                250 kWc est couverte</strong> dans le jeu de données, dont, dans le détail, 40&nbsp;% de la puissance
-                entre 100 et 250 kWc, et 97&nbsp;% de la puissance inférieure à 36 kWc.
-            </p>
-        </div>
-    </section>
-
-    <!-- ============ 5. Database at a glance ============ -->
-    <section class="abstract">
-        <div class="container">
-            <h2><span class="section-number">5.</span>Résultats</h2>
-            <figure style="margin-top: 10px;">
-                {% include aggmap.html mode="simple" base="../../" fallback="static/images/assets/density-map.webp" alt="Densité des installations PV recensées dans OpenPVMapper, agrégées sur une grille de carreaux, sur la France métropolitaine" %}
-                <figcaption class="caption" style="text-align: center;">Le PV en toiture recensé dans OpenPVMapper, agrégé sur une grille de carreaux. Faites glisser le curseur pour changer la taille des carreaux, ou cartographiez la puissance installée et normalisez-la par la population, les ménages ou le revenu. Survolez (ou touchez) un carreau pour lire ses valeurs. <a href="data.html#aggregated">Ouvrir le visualiseur agrégé complet &rarr;</a></figcaption>
-            </figure>
-
-            <p>
-                OpenPVMapper offre la meilleure couverture dans le segment de puissance le moins documenté par les
-                données publiques : les <strong>installations inférieures à 36 kWc</strong>, comblant ainsi un
-                véritable manque des statistiques officielles sur le PV.
-            </p>
-            <p>
-                La fusion de trois sources différentes a accru la couverture des données et fourni une description
-                harmonisée des systèmes. DeepPVMapper compte environ 800&nbsp;k systèmes (avec estimation de
-                l'inclinaison, de l'azimut et de la puissance installée), FRPV 700&nbsp;k détections ponctuelles et
-                OSM environ 66&nbsp;k polygones. <strong>OpenPVMapper compte 1,1&nbsp;M de détections</strong>, avec
-                leurs caractéristiques techniques, leur année de première détection et leur redondance de sources.
-            </p>
-            <p>
-                La redondance de couverture a aussi eu un second effet : une nette amélioration de la qualité des
-                données, puisqu'une détection corroborée par 2 sources ou plus présente <strong>une précision de
-                97&nbsp;%</strong>, proche de celle des étiquettes OpenStreetMap (98&nbsp;%) et bien supérieure à
-                celle des détections prises individuellement (environ 75&nbsp;%).
-            </p>
-            <p>
-                Parmi les améliorations à venir : améliorer la couverture du segment 100-250 kWc et intégrer au jeu de
-                données la validation participative pour en améliorer la qualité globale. Envie de contribuer ?
-                Consultez la page <a href="contribute.html">Contribuer</a> !
-            </p>
-
             <div class="validation-stats" style="margin-top: 30px;">
                 <div class="stat-item">
-                    <span class="stat-number">1&nbsp;135&nbsp;850</span>
+                    <span class="stat-number">13,7 GWc</span>
+                    <span class="stat-label">Puissance estimée</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-number">1,33 M</span>
                     <span class="stat-label">Installations</span>
                 </div>
                 <div class="stat-item">
-                    <span class="stat-number">15,0 GWc</span>
-                    <span class="stat-label">Puissance installée estimée</span>
+                    <span class="stat-number">87 %</span>
+                    <span class="stat-label">Précision, pondérée par la puissance</span>
                 </div>
-                <div class="stat-item">
-                    <span class="stat-number">97&nbsp;%</span>
-                    <span class="stat-label">Couverture de la puissance &lt; 36 kWc</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 2. How it works ============ -->
+    <section class="method">
+        <div class="container">
+            <h2><span class="section-number">2.</span>Comment ça marche</h2>
+            <p>
+                OpenPVMapper repose sur quatre piliers : <strong>DeepPVMapper</strong> et <strong>OpenStreetMap</strong>,
+                qui définissent ensemble le parc d'installations ; <strong>PV Check</strong>, notre outil pour les
+                vérifier ; et <strong>OpenPVMapper</strong> lui-même, où tout se rejoint. Autour d'eux, d'autres
+                inventaires ajoutent des candidats, et des sources de validation (DPE, vérification experte, campagnes
+                d'annotation) confirment et corrigent les lignes existantes. Tout passe par une couche
+                d'harmonisation qui apparie les sources et garde, pour chaque installation, le meilleur contour :
+                d'abord les annotations manuelles, puis OpenStreetMap, puis les modèles de segmentation.
+            </p>
+            <figure class="eco-figure">
+                <svg class="eco-svg" viewBox="0 0 1000 690" role="img" aria-labelledby="eco-title eco-desc">
+                    <title id="eco-title">Fonctionnement d'OpenPVMapper</title>
+                    <desc id="eco-desc">Quatre piliers : OpenStreetMap, DeepPVMapper, PV Check et OpenPVMapper. Les sources d'inventaire (OpenStreetMap, DeepPVMapper, autres inventaires) ajoutent des installations. Les sources de validation (DPE, vérification experte, campagnes d'annotation) les confirment et les corrigent. PV Check les vérifie. Tout passe par une couche d'harmonisation, qui garde une ligne par installation avec le contour pris d'abord dans les annotations manuelles, puis OpenStreetMap, puis la segmentation, et produit OpenPVMapper. OpenPVMapper cible les lignes à vérifier sur PV Check. OpenPVMapper envoie des candidats vers OpenStreetMap via MapRoulette, où les contributeurs OSM les vérifient et les cartographient. En cours : les installations validées passent de PV Check à OpenStreetMap. Prévu : les annotations de PV Check deviennent des données d'entraînement pour DeepPVMapper.</desc>
+                    <defs>
+                        <marker id="ah-built" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2c3e50"/></marker>
+                        <marker id="ah-prog" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6fcc"/></marker>
+                        <marker id="ah-plan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#868e96"/></marker>
+                    </defs>
+
+                    <!-- source groups -->
+                    <g class="eco-group">
+                        <rect x="90" y="48" width="250" height="210" rx="12"/>
+                        <text x="106" y="70" class="gt">Sources d'inventaire</text>
+                        <rect x="90" y="338" width="250" height="176" rx="12"/>
+                        <text x="106" y="360" class="gt">Sources de validation</text>
+                    </g>
+
+                    <!-- edges -->
+                    <g fill="none" stroke-width="2">
+                        <line x1="342" y1="164" x2="418" y2="164" stroke="#2c3e50" marker-end="url(#ah-built)"/>
+                        <line x1="342" y1="426" x2="418" y2="426" stroke="#2c3e50" marker-end="url(#ah-built)"/>
+                        <line x1="326" y1="590" x2="418" y2="590" stroke="#2c3e50" marker-end="url(#ah-built)"/>
+                        <line x1="602" y1="350" x2="688" y2="350" stroke="#2c3e50" marker-end="url(#ah-built)"/>
+                        <path d="M720,298 V30 H300 V78" stroke="#2c3e50" marker-end="url(#ah-built)"/>
+                        <path d="M720,402 V660 H215 V624" stroke="#2c3e50" marker-end="url(#ah-built)"/>
+                        <path d="M104,606 H26 V105 H102" stroke="#1f6fcc" stroke-dasharray="7 5" marker-end="url(#ah-prog)"/>
+                        <path d="M104,576 H58 V161 H102" stroke="#868e96" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#ah-plan)"/>
+                    </g>
+
+                    <!-- edge labels -->
+                    <g class="eco-lab">
+                        <text x="380" y="140" text-anchor="middle">ajoutent des</text>
+                        <text x="380" y="155" text-anchor="middle">installations</text>
+                        <text x="380" y="402" text-anchor="middle">confirment,</text>
+                        <text x="380" y="417" text-anchor="middle">corrigent</text>
+                        <text x="372" y="580" text-anchor="middle">vérifie</text>
+                        <text x="510" y="22" text-anchor="middle" class="b">via MapRoulette : les contributeurs OSM vérifient et cartographient les candidats</text>
+                        <text x="470" y="652" text-anchor="middle">cible les lignes à vérifier</text>
+                        <text x="44" y="350" text-anchor="middle" class="prog" transform="rotate(-90 44 350)">installations validées &#8594; OSM</text>
+                        <text x="76" y="374" text-anchor="middle" class="plan" transform="rotate(-90 76 374)">données d'entraînement</text>
+                    </g>
+
+                    <!-- nodes -->
+                    <g class="eco-node">
+                        <rect x="106" y="80" width="218" height="50" rx="9" class="pillar"/>
+                        <text x="215" y="111" text-anchor="middle" class="tp">OpenStreetMap</text>
+                        <rect x="106" y="136" width="218" height="50" rx="9" class="pillar"/>
+                        <text x="215" y="167" text-anchor="middle" class="tp">DeepPVMapper</text>
+                        <rect x="106" y="192" width="218" height="50" rx="9" class="open"/>
+                        <text x="215" y="222" text-anchor="middle" class="s">+ autres inventaires</text>
+                        <rect x="106" y="372" width="218" height="38" rx="9"/>
+                        <text x="215" y="396" text-anchor="middle" class="t2">Diagnostics (DPE)</text>
+                        <rect x="106" y="416" width="218" height="38" rx="9"/>
+                        <text x="215" y="440" text-anchor="middle" class="t2">Vérification experte</text>
+                        <rect x="106" y="460" width="218" height="38" rx="9"/>
+                        <text x="215" y="484" text-anchor="middle" class="t2">Campagnes d'annotation</text>
+                        <rect x="106" y="556" width="218" height="66" rx="10" class="pillar"/>
+                        <text x="215" y="586" text-anchor="middle" class="tp">PV Check</text>
+                        <text x="215" y="606" text-anchor="middle" class="s">outil de vérification collaboratif</text>
+                    </g>
+                    <g class="eco-node harm">
+                        <rect x="420" y="150" width="180" height="462" rx="12"/>
+                        <text x="510" y="316" text-anchor="middle" class="t">Harmonisation</text>
+                        <text x="510" y="342" text-anchor="middle" class="s">apparie les sources,</text>
+                        <text x="510" y="359" text-anchor="middle" class="s">une ligne par installation</text>
+                        <line x1="450" y1="380" x2="570" y2="380" stroke="#ced4da"/>
+                        <text x="510" y="402" text-anchor="middle" class="s b">priorité des contours</text>
+                        <text x="510" y="421" text-anchor="middle" class="s">annotations manuelles</text>
+                        <text x="510" y="438" text-anchor="middle" class="s">&gt; OpenStreetMap</text>
+                        <text x="510" y="455" text-anchor="middle" class="s">&gt; segmentation</text>
+                    </g>
+                    <g class="eco-node core">
+                        <rect x="690" y="298" width="220" height="104" rx="12"/>
+                        <text x="800" y="343" text-anchor="middle" class="t">OpenPVMapper</text>
+                        <text x="800" y="365" text-anchor="middle" class="s">base ouverte &#183; ODbL</text>
+                    </g>
+                </svg>
+                <div class="eco-legend">
+                    <span><i class="ln built"></i>En place</span>
+                    <span><i class="ln prog"></i>En cours</span>
+                    <span><i class="ln plan"></i>Prévu</span>
                 </div>
+            </figure>
+
+            <h3 class="sub">Construire la base</h3>
+            <ol class="flow-list">
+                <li><strong>Définir l'ensemble des installations.</strong> DeepPVMapper, notre chaîne de détection et de
+                segmentation lancée sur les images aériennes les plus récentes de l'IGN dans chaque département, et OpenStreetMap
+                fournissent l'essentiel des installations ; d'autres inventaires comme FRPV les complètent, et de
+                nouveaux peuvent s'y ajouter (voir <a href="#sources">les sources plus bas</a>). Une fois
+                dédoublonnées, elles donnent une première liste d'installations.</li>
+                <li><strong>Ajouter de l'information.</strong> D'autres sources n'ajoutent pas d'installation par
+                elles-mêmes : elles apportent des annotations ou une validation indépendante. Surtout des annotations
+                manuelles (votes PV Check, vérification experte, campagnes d'annotation, contributions extérieures),
+                mais aussi les DPE, qui confirment des installations et bornent leur date. Chaque installation reçoit
+                ainsi son statut de validation et un premier jeu de filtres ; les centrales au sol, fréquentes dans
+                OpenStreetMap, sont retirées à cette étape.</li>
+                <li><strong>Harmoniser.</strong> Les sources suivent des conventions différentes (points ou polygones
+                OSM, probabilités par bâtiment de FRPV, contours de DeepPVMapper) et dessinent souvent la même
+                installation différemment. L'harmonisation garde un contour par installation (annotations manuelles
+                d'abord, puis OpenStreetMap, puis la segmentation), calcule ses caractéristiques (inclinaison mesurée
+                sur le LiDAR HD quand il est disponible, orientation, puissance), la date à partir de la série
+                d'images, et traite les cas particuliers comme les ombrières de parking, gardées en une ligne par
+                parking.</li>
+                <li><strong>Le résultat est OpenPVMapper</strong> : une ligne par installation, chaque décision
+                conservée d'une version à l'autre.</li>
+            </ol>
+
+            <h3 class="sub">Boucles de retour</h3>
+            <p>
+                La base est juste dans l'ensemble mais bruitée localement : partout où l'on regarde, il y a quelque
+                chose à corriger. L'objectif est de recueillir le plus possible de ces petites corrections. C'est pour
+                cela que les cartes du site sont modifiables : sur la <a href="data.html">carte</a>, chacun peut
+                ajouter, redessiner ou supprimer une installation (228 corrections envoyées à ce jour, vérifiées avant
+                d'entrer dans la base). Les vérifications à plus grande échelle passent par trois boucles :
+            </p>
+            <ul class="note-list">
+                <li><strong>Vers PV Check.</strong> La redondance entre sources et toute l'information disponible
+                donnent à chaque installation un score <code>confidence</code>, la probabilité qu'il s'agisse bien de
+                PV. Ce score décide des installations envoyées sur <a href="contribute.html">PV Check</a> pour un vote
+                rapide. La première saison portait sur des installations vues par une seule source : 210 contributeurs
+                ont exprimé 19&nbsp;326 votes sur 3&nbsp;834 d'entre elles ; 50&nbsp;% ont été confirmées, 34&nbsp;%
+                retirées et 16&nbsp;% sont restées sans consensus. Parmi les installations tranchées, 60&nbsp;% étaient
+                réelles, proche des 64&nbsp;% mesurés à l'aveugle sur l'ensemble des lignes à une seule source : la
+                première saison n'était pas ciblée. Avec le score, environ 9 des lignes les moins sûres sur 10 sont
+                des faux positifs : la prochaine saison retirera les erreurs bien plus vite.</li>
+                <li><strong>Vers OpenStreetMap.</strong> Les installations absentes d'OSM et bien notées sont publiées
+                comme tâches sur <a href="https://maproulette.org/browse/projects/64195" target="_blank">MapRoulette</a>,
+                où les contributeurs OSM les vérifient, les redessinent et les ajoutent eux-mêmes à OSM. Depuis la
+                version précédente, 2&nbsp;243 installations détectées par DeepPVMapper et alors absentes d'OSM y ont
+                été cartographiées, une partie de cette façon.</li>
+                <li><strong>Vers des données d'entraînement.</strong> Toutes ces annotations formeront un jeu
+                d'entraînement pour les prochaines versions des modèles de détection (voir la
+                <a href="pipeline.html">feuille de route de DeepPVMapper</a>).</li>
+            </ul>
+
+            <h3 class="sub">Dans le fichier</h3>
+            <ul class="note-list">
+                <li><strong>Une ligne, une installation.</strong> Une ligne est un contour PV. Les champs répartis sur
+                plusieurs pans de toit ou bâtiments sont des lignes distinctes ; les ombrières sont regroupées par
+                parking.</li>
+                <li><strong>Toutes les sources sont gardées.</strong> Une ligne a un seul contour, mais liste toutes les
+                sources qui l'ont vue (<code>sources_list</code>, <code>n_sources</code>).</li>
+                <li><strong>Rien ne disparaît en silence.</strong> Le fichier contient toutes les lignes, avec une
+                colonne <code>validated</code> à trois états : confirmée, retirée ou non revue. La vue par défaut,
+                utilisée pour tous les chiffres du site, est <code>validated != False</code>. Les centrales au sol et
+                l'agrivoltaïsme sont hors périmètre et marqués comme retirés.</li>
+            </ul>
+            <p>Chaque colonne est décrite dans la <a href="data-documentation.html">documentation des données</a>.</p>
+        </div>
+    </section>
+
+    <!-- ============ 3. Sources ============ -->
+    <section class="abstract" id="sources">
+        <div class="container">
+            <h2><span class="section-number">3.</span>Sources à ce jour</h2>
+            <p>
+                Huit sources contribuent à la version actuelle, regroupées comme dans le schéma ci-dessus. Les nombres
+                sont les lignes de la vue par défaut auxquelles chaque source contribue ; une ligne peut avoir
+                plusieurs sources.
+            </p>
+            <div class="src-mix">
+                <div class="src-mix-charts"><svg viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Installations"><path d="M80.0,10.0 A70,70 0 0 1 137.5,119.9 L116.2,105.1 A44,44 0 0 0 80.0,36.0 Z" fill="#1f6fcc"><title>DPVM + FRPV: 34.8%</title></path><path d="M137.1,120.6 A70,70 0 0 1 11.9,63.7 L37.2,69.8 A44,44 0 0 0 115.9,105.5 Z" fill="#5c9ce6"><title>DPVM seul: 44.1%</title></path><path d="M12.1,62.9 A70,70 0 0 1 62.5,12.2 L69.0,37.4 A44,44 0 0 0 37.3,69.3 Z" fill="#a9cdf4"><title>FRPV seul: 17.2%</title></path><path d="M63.3,12.0 A70,70 0 0 1 68.6,10.9 L72.8,36.6 A44,44 0 0 0 69.5,37.3 Z" fill="#2c3e50"><title>OSM + DPVM + FRPV: 1.4%</title></path><path d="M69.4,10.8 A70,70 0 0 1 74.3,10.2 L76.4,36.1 A44,44 0 0 0 73.4,36.5 Z" fill="#4a6178"><title>OSM + DPVM: 1.3%</title></path><path d="M75.7,10.1 A70,70 0 0 1 79.6,10.0 L79.7,36.0 A44,44 0 0 0 77.3,36.1 Z" fill="#b8c2cc"><title>OSM seul: 0.9%</title></path><text x="80" y="84" text-anchor="middle" font-size="12" fill="#2c3e50">Installations</text></svg><svg viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Puissance"><path d="M80.0,10.0 A70,70 0 0 1 149.1,91.3 L123.4,87.1 A44,44 0 0 0 80.0,36.0 Z" fill="#1f6fcc"><title>DPVM + FRPV: 27.8%</title></path><path d="M148.9,92.1 A70,70 0 0 1 10.2,85.0 L36.1,83.1 A44,44 0 0 0 123.3,87.6 Z" fill="#5c9ce6"><title>DPVM seul: 46.3%</title></path><path d="M10.1,84.1 A70,70 0 0 1 12.9,60.1 L37.8,67.5 A44,44 0 0 0 36.1,82.6 Z" fill="#a9cdf4"><title>FRPV seul: 5.7%</title></path><path d="M13.1,59.3 A70,70 0 0 1 26.3,35.1 L46.3,51.7 A44,44 0 0 0 38.0,67.0 Z" fill="#2c3e50"><title>OSM + DPVM + FRPV: 6.5%</title></path><path d="M26.9,34.4 A70,70 0 0 1 59.5,13.1 L67.1,37.9 A44,44 0 0 0 46.6,51.3 Z" fill="#4a6178"><title>OSM + DPVM: 9.2%</title></path><path d="M60.3,12.8 A70,70 0 0 1 62.4,12.2 L68.9,37.4 A44,44 0 0 0 67.6,37.8 Z" fill="#7f8c9d"><title>OSM + FRPV: 0.5%</title></path><path d="M62.7,12.2 A70,70 0 0 1 78.9,10.0 L79.3,36.0 A44,44 0 0 0 69.1,37.4 Z" fill="#b8c2cc"><title>OSM seul: 3.9%</title></path><text x="80" y="84" text-anchor="middle" font-size="12" fill="#2c3e50">Puissance</text></svg></div>
+                <ul class="src-mix-legend"><li class="h"><span></span><span class="nm"></span><span class="v">Installations</span><span class="v">Puissance</span></li><li><i style="background:#1f6fcc"></i><span class="nm">DPVM + FRPV</span><span class="v">35&nbsp;%</span><span class="v">28&nbsp;%</span></li><li><i style="background:#5c9ce6"></i><span class="nm">DPVM seul</span><span class="v">44&nbsp;%</span><span class="v">46&nbsp;%</span></li><li><i style="background:#a9cdf4"></i><span class="nm">FRPV seul</span><span class="v">17&nbsp;%</span><span class="v">5,7&nbsp;%</span></li><li><i style="background:#2c3e50"></i><span class="nm">OSM + DPVM + FRPV</span><span class="v">1,4&nbsp;%</span><span class="v">6,5&nbsp;%</span></li><li><i style="background:#4a6178"></i><span class="nm">OSM + DPVM</span><span class="v">1,3&nbsp;%</span><span class="v">9,2&nbsp;%</span></li><li><i style="background:#7f8c9d"></i><span class="nm">OSM + FRPV</span><span class="v">0,1&nbsp;%</span><span class="v">0,5&nbsp;%</span></li><li><i style="background:#b8c2cc"></i><span class="nm">OSM seul</span><span class="v">0,9&nbsp;%</span><span class="v">3,9&nbsp;%</span></li><li><i style="background:#dee2e6"></i><span class="nm">Autres</span><span class="v">&lt;0,1&nbsp;%</span><span class="v">0,1&nbsp;%</span></li></ul>
+            </div>
+            <p class="src-mix-note">Combinaison des sources d'inventaire de chaque ligne de la vue par défaut. Les sources de validation (DPE, PV Check, vérification experte) ne sont pas comptées ici. OpenStreetMap n'est présent que dans 4&nbsp;% des lignes mais 20&nbsp;% de la puissance : les contributeurs OSM tracent surtout les grandes installations.</p>
+            
+            <div class="table-wrap">
+            <table class="data-table sources-table">
+                <thead><tr><th>Source</th><th>Ce qu'elle apporte</th><th>Lignes</th></tr></thead>
+                <tbody>
+                    <tr class="grp"><td colspan="3">Sources d'inventaire &middot; définissent le parc</td></tr>
+                    <tr><td><strong>DeepPVMapper</strong><br><span class="muted-s">Détection sur les images aériennes de l'IGN, 2005&ndash;2026</span></td><td>Contours, puissance, inclinaison, azimut, datation</td><td>1&nbsp;088&nbsp;967</td></tr>
+                    <tr><td><strong>FRPV</strong><br><span class="muted-s">Probabilité de PV par bâtiment, Thébault et al., 2025</span></td><td>Candidats au-dessus d'un seuil calibré ; corroboration indépendante</td><td>715&nbsp;281</td></tr>
+                    <tr><td><strong>OpenStreetMap</strong><br><span class="muted-s">Cartographie collaborative</span></td><td>Contours tracés à la main ; confirmation</td><td>50&nbsp;793</td></tr>
+                    <tr class="grp"><td colspan="3">Sources de validation &middot; confirment et corrigent</td></tr>
+                    <tr><td><strong>Diagnostics de performance énergétique (DPE)</strong><br><span class="muted-s">ADEME</span></td><td>Confirmation ; une borne datée sur la date d'installation</td><td>48&nbsp;863</td></tr>
+                    <tr><td><strong>Vérification experte</strong><br><span class="muted-s">Ma&euml;lis Renault, Universit&eacute; Paris Dauphine</span></td><td>Confirmations et retraits</td><td>2&nbsp;942</td></tr>
+                    <tr><td><strong>Campagnes d'annotation du rappel</strong></td><td>Installations manquées par toutes les autres sources</td><td>544</td></tr>
+                    <tr><td><strong>Corrections manuelles</strong><br><span class="muted-s">Contributeurs DeepPVMapper</span></td><td>Contours redessinés, dates vérifiées</td><td>75</td></tr>
+                    <tr class="grp"><td colspan="3">PV Check &middot; outil de vérification collaboratif</td></tr>
+                    <tr><td><strong>PV Check</strong><br><span class="muted-s">Votes de la communauté</span></td><td>Confirmations et retraits</td><td>2&nbsp;049</td></tr>
+                </tbody>
+            </table>
+            </div>
+            <div class="share-box">
+                <h4>Vous voulez partager vos données sur des installations PV ?</h4>
+                <p>Installateurs, gestionnaires de réseau, collectivités, agences de l'énergie, collectifs citoyens :
+                localisations, contours, puissances ou dates de mise en service, même partielles, améliorent la base
+                pour tout le monde. <a href="mailto:gabriel.kasmi@deeppvmapper.fr">Écrivez-nous</a> et nous verrons
+                ensemble comment les intégrer.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 4. Explore ============ -->
+    <section class="abstract">
+        <div class="container">
+            <h2><span class="section-number">4.</span>Explorer la base</h2>
+            <figure style="margin-top: 10px;">
+                {% include aggmap.html mode="simple" base="../../" fallback="static/images/assets/density-map.webp" alt="Densité des installations PV recensées dans OpenPVMapper, agrégées sur une grille de carreaux, en France métropolitaine" %}
+                <figcaption class="caption" style="text-align: center;">PV en toiture recensé dans OpenPVMapper, agrégé sur une grille de carreaux. Faites glisser le curseur pour changer la taille des carreaux, ou cartographiez la puissance installée et rapportez-la à la population, aux ménages ou aux revenus. Survolez (ou touchez) un carreau pour voir ses valeurs. <a href="data.html#aggregated">Ouvrir la vue agrégée complète &rarr;</a> &middot; <a href="data.html">Explorer les installations sur la carte &rarr;</a></figcaption>
+            </figure>
+
+            <h3 class="sub"><span class="section-number">4.1</span>Année d'installation</h3>
+            <p>
+                Chaque installation est recherchée sur tous les millésimes d'images de l'IGN depuis 2005 avec le
+                modèle de classification de DeepPVMapper : elle est donc datée par la première image sur laquelle elle
+                est visible (<code>first_seen</code>). 88&nbsp;% des
+                installations, et 92&nbsp;% de la puissance, sont datées. C'est une borne haute de la date
+                d'installation, dans l'intervalle entre deux images (environ trois ans, l'IGN renouvelant chaque
+                département à tour de rôle).
+            </p>
+            <div class="chart-card" id="dating-chart">
+                <div class="chart-controls" role="group" aria-label="Options du graphique">
+                    <div class="seg">
+                        <button type="button" data-metric="mw" aria-pressed="true">Puissance</button>
+                        <button type="button" data-metric="n" aria-pressed="false">Installations</button>
+                    </div>
+                    <div class="seg">
+                        <button type="button" data-mode="year" aria-pressed="true">Par année</button>
+                        <button type="button" data-mode="cum" aria-pressed="false">Cumulé</button>
+                    </div>
+                    <div class="seg">
+                        <button type="button" data-split="all" aria-pressed="true">Total</button>
+                        <button type="button" data-split="pc" aria-pressed="false">Par puissance</button>
+                    </div>
+                </div>
+                <div class="chart-title" data-role="title"></div>
+                <div class="trust-legend" data-role="legend" style="display:none"></div>
+                <div class="chart-plot" data-role="plot"></div>
+                <div class="chart-note">Première année vue sur les images, vue par défaut. 2005&ndash;2008 : peu de
+                millésimes, et les installations déjà visibles sur l'image la plus ancienne sont comptées dans son
+                année. 2026 : partiel, seulement les départements photographiés à ce jour.</div>
+            </div>
+            <p style="margin-top: 20px;">
+                Aucune autre source ne donne cette information à cette échelle. Les contrats d'obligation d'achat
+                durent 20 ans : environ <strong>1,0&nbsp;GWc</strong> de PV en toiture était déjà visible en 2011, et
+                arrivera en fin de contrat au début des années 2030. La datation dit où.
+            </p>
+
+            <h3 class="sub"><span class="section-number">4.2</span>Orientation</h3>
+            <p>
+                L'inclinaison et l'azimut sont mesurés sur le nuage de points LiDAR HD pour la plupart des
+                installations : l'inclinaison de 91&nbsp;% des lignes et l'azimut de 83&nbsp;% (les toits plats n'ont
+                pas d'azimut). Ailleurs, ils sont estimés à partir d'installations semblables.
+            </p>
+            <div class="chart-card" id="orient-chart">
+                <div class="chart-controls" role="group" aria-label="Options du graphique">
+                    <div class="seg">
+                        <button type="button" data-metric="mw" aria-pressed="true">Puissance</button>
+                        <button type="button" data-metric="n" aria-pressed="false">Installations</button>
+                    </div>
+                    <div class="seg">
+                        <button type="button" data-seg="small" aria-pressed="true">&le; 36 kWc</button>
+                        <button type="button" data-seg="large" aria-pressed="false">&gt; 36 kWc</button>
+                    </div>
+                </div>
+                <div class="orient-grid">
+                    <div>
+                        <div class="chart-title" data-role="rose-title"></div>
+                        <div class="chart-plot" data-role="rose"></div>
+                    </div>
+                    <div>
+                        <div class="chart-title" data-role="hist-title"></div>
+                        <div class="chart-plot" data-role="hist"></div>
+                    </div>
+                </div>
+                <div class="chart-note">Mesures LiDAR uniquement, vue par défaut. Azimut en degrés depuis le nord
+                (180&deg; = sud), par secteurs de 15&deg; ; la distance au centre est proportionnelle à la racine carrée
+                de la part, pour que les surfaces se comparent. Inclinaison par classes de 2&deg;.</div>
+            </div>
+            <p style="margin-top: 20px;">
+                <strong>La plupart des panneaux sont orientés au sud</strong> : 57&nbsp;% des installations, et
+                63&nbsp;% de la puissance, regardent le sud à 45&deg; près. Les grandes installations sont alignées bien
+                plus strictement : le secteur de 15&deg; autour du plein sud concentre 27&nbsp;% de leur puissance,
+                contre 11&nbsp;% pour le résidentiel, signe de bâtiments conçus pour le PV. <strong>Les toits
+                résidentiels</strong> ont une inclinaison médiane de 19&deg;, avec des pics aux pentes de toit
+                habituelles (vers 18&deg;, 35&deg; et 45&deg;) ; <strong>les grandes installations sont plus
+                plates</strong> (médiane 14&deg;), et 19&nbsp;% de toute la puissance est sur des toits inclinés de
+                moins de 5&deg;.
+            </p>
+            <div class="chart-card" id="orient-map">
+                <div class="chart-controls" role="group" aria-label="Options de la carte">
+                    <div class="seg">
+                        <button type="button" data-var="0" aria-pressed="true">Inclinaison médiane</button>
+                        <button type="button" data-var="2" aria-pressed="false">Orientées sud</button>
+                        <button type="button" data-var="1" aria-pressed="false">Toits plats</button>
+                    </div>
+                </div>
+                <div class="chart-title" data-role="title"></div>
+                <div class="omap-wrap">
+                    <div class="omap" data-role="map"></div>
+                    <div class="omap-legend" data-role="legend"></div>
+                </div>
+                <div class="chart-note">Par département, mesures LiDAR uniquement. Inclinaison médiane des
+                installations jusqu'à 36&nbsp;kWc ; orientée sud = azimut entre 135&deg; et 225&deg; ; plat =
+                inclinaison inférieure à 5&deg;. Hachuré : le LiDAR HD couvre pour l'instant moins de 60&nbsp;% des
+                installations, la valeur est moins fiable.</div>
+            </div>
+            <p style="margin-top: 20px;">
+                La pente des toits suit les traditions régionales : toits de tuiles peu pentus autour de la
+                Méditerranée (Var et Alpes-Maritimes, environ 16&deg;), toits plus raides dans le Centre, en Normandie
+                et en Alsace (35&deg; et plus). À Paris et dans les Hauts-de-Seine, les toits plats dominent :
+                45&nbsp;% et 35&nbsp;% des installations sont inclinées de moins de 5&deg;.
+            </p>
+
+            <h3 class="sub"><span class="section-number">4.3</span>Confirmation et redondance</h3>
+            <p>
+                Une ligne est fiable pour deux raisons. Elle est <strong>validée</strong> quand une personne ou
+                OpenStreetMap la confirme : 72&nbsp;596 installations, 22&nbsp;% de la puissance. Elle est
+                <strong>corroborée</strong> quand des sources indépendantes s'accordent sur elle sans vérification
+                humaine, une forme d'auto-validation : DeepPVMapper et FRPV, construits à partir de données et de
+                modèles différents, s'accordent sur 483&nbsp;629 installations (4,7&nbsp;GWc). Sur cette version,
+                une vérification à l'aveugle de 1&nbsp;600 installations donne une précision de 95&nbsp;% pour les
+                installations vues par au moins deux sources, contre 77&nbsp;% au total (87&nbsp;% de la puissance).
+            </p>
+            <div class="chart-card" id="trust-chart">
+                <div class="chart-controls" role="group" aria-label="Options du graphique">
+                    <div class="seg">
+                        <button type="button" data-metric="mw" aria-pressed="true">Puissance</button>
+                        <button type="button" data-metric="n" aria-pressed="false">Installations</button>
+                    </div>
+                </div>
+                <div class="chart-title" data-role="title"></div>
+                <div class="trust-legend">
+                    <span><i style="background:#1c6dc9"></i>Validée par une personne ou OSM</span>
+                    <span><i style="background:#9cc4ef"></i>Corroborée par au moins deux sources</span>
+                    <span><i style="background:#dfe3e8"></i>Source unique</span>
+                </div>
+                <div class="trust-rows" data-role="plot"></div>
+            </div>
+            <p style="margin-top: 20px;">
+                Au total, <strong>49&nbsp;% de la puissance</strong> est validée ou corroborée, et 61&nbsp;% au-delà
+                de 250&nbsp;kWc, où les vérifications se sont concentrées. Les petites installations résidentielles
+                sont les moins vérifiées une à une, mais plus d'un tiers est corroboré par deux sources. Le reste,
+                c'est à cela que sert PV Check.
+            </p>
+
+            <h3 class="sub"><span class="section-number">4.4</span>Complétude</h3>
+            <p>
+                Le registre national des installations de production (RNI, ODRÉ, édition du 30/09/2026) donne la
+                puissance raccordée dans chaque commune. Nous le comparons à OpenPVMapper <strong>tel que chaque
+                département a été vu sur sa dernière image</strong>, sans les installations mises en service après la
+                date de l'image.
+            </p>
+            <div class="rni-chart" role="img" aria-label="Puissance détectée et puissance déclarée par classe de puissance">
+                <div class="rni-row"><span class="lab">&lt; 36 kWc</span><div class="rni-bars"><div class="rni-bar dpvm" style="width:99.3%" title="OpenPVMapper : 4 568 MWc"></div><div class="rni-bar rni" style="width:99.7%" title="Registre : 4 586 MWc"></div></div><span class="ratio">1,00</span></div>
+                <div class="rni-row"><span class="lab">36&ndash;100</span><div class="rni-bars"><div class="rni-bar dpvm" style="width:76.3%" title="OpenPVMapper : 3 511 MWc"></div><div class="rni-bar rni" style="width:66.3%" title="Registre : 3 051 MWc"></div></div><span class="ratio">1,15</span></div>
+                <div class="rni-row"><span class="lab">100&ndash;250</span><div class="rni-bars"><div class="rni-bar dpvm" style="width:72.7%" title="OpenPVMapper : 3 343 MWc"></div><div class="rni-bar rni" style="width:89.2%" title="Registre : 4 103 MWc"></div></div><span class="ratio">0,81</span></div>
+                <div class="rni-row"><span class="lab">250&ndash;500</span><div class="rni-bars"><div class="rni-bar dpvm" style="width:22.4%" title="OpenPVMapper : 1 032 MWc"></div><div class="rni-bar rni" style="width:24.6%" title="Registre : 1 132 MWc"></div></div><span class="ratio">0,91</span></div>
+                <div class="rni-row"><span class="lab">500&ndash;1000</span><div class="rni-bars"><div class="rni-bar dpvm" style="width:9.0%" title="OpenPVMapper : 415 MWc"></div><div class="rni-bar rni" style="width:9.4%" title="Registre : 431 MWc"></div></div><span class="ratio">0,96</span></div>
+                <div class="rni-legend"><span><i style="background:#257de0"></i>OpenPVMapper</span><span><i style="background:#868e96"></i>Registre (RNI) à la date de l'image</span><span>ratio = OpenPVMapper / registre</span></div>
+            </div>
+            <p style="margin-top: 24px;">
+                <strong>À l'échelle nationale, la puissance est là :</strong> en dessous de 1&nbsp;MWc, 13,3&nbsp;GWc
+                étaient déclarés à la date des images et OpenPVMapper en trouve 12,9&nbsp;GWc, sans aucun recalage.
+                C'est une mesure grossière de la complétude, pas un rappel installation par installation :
+            </p>
+            <ul class="note-list">
+                <li>les puissances sont estimées à partir de la surface et tendent à être basses (0,83 de la puissance
+                déclarée en médiane sur les installations appariées), tandis que les effectifs sont élevés dans les
+                petites classes (champs découpés, très petites installations, faux positifs résiduels) : les deux se
+                compensent en partie sous 36&nbsp;kWc ;</li>
+                <li>la classe 100&ndash;250&nbsp;kWc est la moins complète (0,81), surtout à cause des serres
+                photovoltaïques ;</li>
+                <li>les installations sont visibles avant leur mise en service : les départements photographiés en 2023
+                ont des ratios supérieurs à 1, ceux photographiés en 2026 des ratios plus bas (environ 0,77).</li>
+            </ul>
+        </div>
+    </section>
+
+    <!-- ============ 5. Roadmap ============ -->
+    <section class="method" id="roadmap">
+        <div class="container">
+            <h2><span class="section-number">5.</span>Feuille de route</h2>
+            <p>
+                <strong>Tenir la base à jour fait partie de chaque version</strong> : chaque nouvelle version intègre
+                les derniers millésimes d'images de l'IGN (prochainement, les 18 départements encore vus sur des images
+                de 2023) et toute nouvelle source de données. Si vous avez des données sur des installations PV à
+                partager, <a href="mailto:gabriel.kasmi@deeppvmapper.fr">n'hésitez pas à nous écrire</a>.
+            </p>
+            <p>
+                La feuille de route d'OpenPVMapper consiste à <strong>boucler la boucle</strong> montrée plus haut,
+                pour que chaque vérification faite par quelqu'un améliore à la fois la base, OpenStreetMap et les
+                modèles de détection. Les améliorations de la détection et de la caractérisation (meilleur rappel,
+                distinction entre solaire thermique et PV, estimation des puissances) relèvent de
+                <a href="pipeline.html">DeepPVMapper</a>.
+            </p>
+            <ul class="road-list">
+                <li><span class="chip prog">En cours</span><strong>Les installations validées vont vers OpenStreetMap.</strong>
+                Une intégration allégée des installations confirmées sur PV Check, sur le modèle
+                d'<a href="https://github.com/hagatopaxi/atp2osm-import" target="_blank">atp2osm</a>, pour faciliter
+                leur arrivée dans OSM : pas d'import de masse, chaque objet vérifié par une personne avant d'arriver
+                dans OSM.</li>
+                <li><span class="chip plan">Prévu</span><strong>Un jeu de données d'entraînement.</strong> Les
+                annotations recueillies sur PV Check, sur la carte et lors des campagnes, exportées comme jeu
+                d'entraînement documenté pour les prochains modèles de DeepPVMapper.</li>
+                <li><span class="chip plan">Prévu</span><strong>Des outils d'édition.</strong> Afficher et modifier
+                OpenPVMapper dans QGIS sans le télécharger, avec les outils habituels ; envoyer des corrections par
+                l'API, et depuis un assistant IA via le serveur MCP d'OpenPVMapper, aujourd'hui en lecture seule.
+                Chaque modification est une proposition, qui passe par les mêmes vérifications que les corrections de
+                la carte et PV Check avant d'entrer dans la base.</li>
+                <li><span class="chip plan">Prévu</span><strong>Une datation plus fine des grandes installations.</strong>
+                Les grandes toitures et les ombrières sont visibles sur les images satellite (Sentinel-2 tous les
+                quelques jours depuis 2015&ndash;2017, SPOT à plus haute résolution) : leur date peut être resserrée
+                bien en deçà de l'intervalle entre deux images aériennes.</li>
+            </ul>
+            <div class="share-box">
+                <h4>Vous pouvez aider</h4>
+                <p>Vérifiez des installations sur <a href="contribute.html">PV Check</a>, cartographiez-les sur
+                <a href="https://maproulette.org/browse/projects/64195" target="_blank">MapRoulette</a>,
+                <a href="mailto:gabriel.kasmi@deeppvmapper.fr">partagez vos données</a>, ou discutez d'idées et
+                signalez des problèmes sur <a href="https://github.com/gabrielkasmi/deeppvmapper/discussions" target="_blank">GitHub
+                Discussions</a>.</p>
             </div>
         </div>
     </section>
@@ -213,19 +510,30 @@ header_html: |2-
     <!-- ============ 6. Access ============ -->
     <section class="results">
         <div class="container">
-            <h2><span class="section-number">6.</span>Accès et citation</h2>
+            <h2><span class="section-number">6.</span>Accès, versions et citation</h2>
             <p>
-                OpenPVMapper est publié sous licence ouverte (CC-BY 4.0) et accessible sur Zenodo et HuggingFace.
+                OpenPVMapper est publié sur Zenodo et Hugging Face sous <strong>licence ODbL 1.0 (Open Database
+                License)</strong>, car il contient des données OpenStreetMap (2026.07 était sous CC-BY 4.0). Un seul
+                fichier (<code>full.parquet</code>, GeoParquet, EPSG:4326) contient toutes les lignes ; filtrez sur
+                <code>validated != False</code> pour la vue par défaut. Chaque colonne est décrite dans la
+                <a href="data-documentation.html">documentation des données</a>. Chaque version est listée dans
+                l'<a href="../../content/changelog.html">historique des versions</a> (en anglais), avec ses changements
+                et ses liens de téléchargement.
             </p>
             <div class="badge-row" style="margin-top: 30px;">
                 <a href="https://doi.org/10.5281/zenodo.21534856" target="_blank"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21534856.svg" alt="DOI"></a>
-                <a href="https://huggingface.co/datasets/gabrielkasmi/openpvmapper" target="_blank"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Dataset-FFD21E" alt="Jeu de données Hugging Face"></a>
+                <a href="https://huggingface.co/datasets/gabrielkasmi/openpvmapper" target="_blank"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Dataset-FFD21E" alt="Hugging Face dataset"></a>
             </div>
             <div class="badge-row" style="margin-top: 14px;">
-                <a class="btn" href="../../content/map.html">Explorer la carte &rarr;</a>
-                <a class="btn" href="../../static/images/assets/poster-openpvmapper.pdf" target="_blank">Voir le poster SOTM 2026 (en anglais) &rarr;</a>
+                <a class="btn" href="data-documentation.html">Documentation des données &rarr;</a>
+                <a class="btn" href="../../content/changelog.html">Historique des versions &rarr;</a>
+                <a class="btn" href="data.html">Explorer la carte &rarr;</a>
+                <a class="btn" href="../../static/images/assets/poster-openpvmapper.pdf" target="_blank">Voir le poster SOTM 2026 &rarr;</a>
             </div>
-            <div class="citation-box" style="margin-top: 40px;">
+            <p style="margin-top: 30px;">
+                Le principe de la base est décrit dans l'article ci-dessous (écrit pour 2026.07).
+            </p>
+            <div class="citation-box" style="margin-top: 16px;">
                     <pre><code>@article{kasmi2026openpvmapper,
   title={OpenPVMapper: A Multi-source, Nationwide Database of Rooftop Photovoltaic Systems in France},
   author={Kasmi, Gabriel},
@@ -237,4 +545,25 @@ header_html: |2-
         </div>
     </section>
 
-    
+    <div class="chart-tip" id="chart-tip" role="status" aria-live="polite"></div>
+    <script>
+    window.OPVM_CHARTS = {
+        base: "../../",
+        t: {
+            dating: { mw: "Puissance vue pour la première fois chaque année (MWc)", n: "Installations vues pour la première fois chaque année",
+                      mwc: "Puissance cumulée vue (MWc)", nc: "Installations cumulées vues",
+                      pc: ["< 36 kWc", "36–100 kWc", "100–250 kWc", "> 250 kWc"], total: "Total" },
+            trust: { mw: "Part de la puissance, par classe de puissance", n: "Part des installations, par classe de puissance" },
+            tiers: ["Validée", "Corroborée", "Source unique"],
+            unitMW: "MWc", inst: "installations", all: "Tout",
+            orient: { rose_mw: "Azimut, part de la puissance", rose_n: "Azimut, part des installations",
+                      hist_mw: "Inclinaison, part de la puissance", hist_n: "Inclinaison, part des installations",
+                      vars: ["Inclinaison médiane des installations jusqu'à 36 kWc (°)", "Part des installations sur toit plat (%)", "Part des installations orientées sud (%)"],
+                      compass: ["N", "E", "S", "O"], cov: "Couverture LiDAR", south: "sud", north: "nord", east: "est", west: "ouest", of: "sur" },
+            classes: { P1: "0–9 kWc", P2: "9–36 kWc", P3: "36–100 kWc", P4: "100–250 kWc", P5: "> 250 kWc" },
+            partial: "année partielle", locale: "fr-FR"
+        }
+    };
+    </script>
+    <script src="../../static/js/openpvmapper-charts.js" defer></script>
+    <script src="../../static/js/openpvmapper-orient.js" defer></script>

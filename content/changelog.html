@@ -1,0 +1,140 @@
+---
+layout: default
+title: "OpenPVMapper changelog &middot; DeepPVMapper"
+description: "Versions of the OpenPVMapper database: what changed in each release, figures and download links."
+og_description: "Versions of the OpenPVMapper database: what changed in each release, figures and download links."
+og_type: "article"
+body_class: "has-back-to-top"
+nav_active: "openpvmapper"
+head_include: "pages/changelog/head.html"
+header_html: |2-
+  <div class="container">
+      <h1 class="title">OpenPVMapper changelog</h1>
+  </div>
+---
+    <section class="abstract">
+        <div class="container">
+            <p style="max-width: 860px; margin: 0 auto 30px auto;">
+                OpenPVMapper versions are named after their release month (<code>YYYY.MM</code>). Every version stays
+                available for download. Figures are given on the default view (<code>validated != False</code>)
+                unless stated otherwise. The method is described on the <a href="openpvmapper.html">OpenPVMapper</a>
+                page.
+            </p>
+
+            <!-- ============ 2027.01 ============ -->
+            <article class="release" id="v2027-01">
+                <div class="release-head">
+                    <h2>2027.01</h2>
+                    <span class="rtag current">Current</span>
+                </div>
+                <div class="meta">January 2027 &middot; ODbL 1.0 (previously CC-BY 4.0) &middot; built on DeepPVMapper 2.0</div>
+                <div class="kv">
+                    <div><b>1,333,544</b><span>installations (default view)</span></div>
+                    <div><b>13.69 GWp</b><span>estimated capacity</span></div>
+                    <div><b>1,367,161</b><span>rows in the file, removed ones included</span></div>
+                    <div><b>8</b><span>sources</span></div>
+                    <div><b>77%</b><span>precision (87% of capacity, 95% with &ge; 2 sources)</span></div>
+                </div>
+
+                <h3>Scope</h3>
+                <ul>
+                    <li>The database now covers <strong>PV on buildings and car-park canopies only</strong>. Ground-mounted
+                    plants (22,645 rows, 6.0&nbsp;GWp) and agrivoltaics are removed from the default view. They remain in
+                    the file with <code>validated = False</code>.</li>
+                    <li>This explains why total capacity is lower than in 2026.07 (15.0&nbsp;GWp). On the same scope,
+                    2026.07 had 9.3&nbsp;GWp once its ground-mounted rows are set aside: <strong>2027.01 has 47% more
+                    rooftop and canopy capacity</strong>.</li>
+                </ul>
+
+                <h3>Added</h3>
+                <ul>
+                    <li><strong>New detection run</strong>: DeepPVMapper 2.0 on the latest IGN vintage of the 96 mainland
+                    d&eacute;partements (2023 to 2026); every installation is then looked up on each older vintage
+                    since 2005 to date it.</li>
+                    <li><strong>New sources</strong>: energy performance certificates declaring PV (DPE, 48,863 rows),
+                    PV Check community votes, expert verification (Ma&euml;lis Renault, Universit&eacute; Paris Dauphine),
+                    recall annotation campaigns.</li>
+                    <li><strong>Dating</strong> of each installation from the series of images: <code>first_seen</code>
+                    (year, integer) and <code>date_comment</code> (how it was obtained). 88% of installations are dated.</li>
+                    <li><strong>Validation status</strong>: <code>validated</code> (confirmed / removed / not reviewed),
+                    <code>pvcheck_score</code>, and <code>confidence</code>, the probability that a row is real PV (1 validated,
+                    0 removed, a calibrated model estimate otherwise), which orders the next PV Check campaigns.</li>
+                    <li><strong>Characterisation</strong>: tilt from LiDAR HD where available, with
+                    <code>tilt_method</code> and <code>azimuth_method</code>; <code>on_building</code>,
+                    <code>is_canopy</code>; link to the national building register (<code>rnb_id</code>, 95% of rows).</li>
+                    <li><strong>Companion tables</strong>: <code>id_table.parquet</code> maps 2026.07 identifiers to
+                    2027.01 ones (same, split, merged, new, deleted); <code>dpe_dates.parquet</code> gives the DPE date
+                    of the installations confirmed by a certificate.</li>
+                </ul>
+
+                <h3>Changed</h3>
+                <ul>
+                    <li><strong>One row = one installation outline.</strong> Arrays split across roof planes or buildings
+                    are now separate rows (30,125 new rows from splits); canopies are grouped per car park.</li>
+                    <li><strong>One file.</strong> <code>full.parquet</code> contains every row, removed ones included,
+                    and replaces the separate full / high-confidence / validated files. The default view is a filter:
+                    <code>validated != False</code>.</li>
+                    <li><strong>Removals are explained and kept.</strong> 33,617 rows are removed: 22,645 ground-mounted
+                    plants, 4,528 false detections, 3,218 nested duplicates, 2,858 removed by expert verification or
+                    PV Check, 368 others.</li>
+                    <li>Bounding box and centroid recomputed from the published (rounded) geometry.</li>
+                </ul>
+
+                <h3>Removed columns</h3>
+                <ul>
+                    <li><code>false_positive</code>, <code>false_positive_source</code> (replaced by <code>validated</code>);
+                    <code>n_vintages</code>, <code>last_seen</code>; <code>sources</code> and the <code>has_*</code> flags
+                    (redundant with <code>sources_list</code>).</li>
+                </ul>
+
+                <h3>Known limitations</h3>
+                <ul>
+                    <li>Capacity is estimated from surface and tends to be underestimated (median 0.83 of the registered
+                    capacity on matched installations).</li>
+                    <li>18 d&eacute;partements are still seen on 2023 imagery; their installations since then are missing.</li>
+                    <li>Precision, measured on 1,600 installations annotated blind (stratified by source, power class and
+                    warning signs, weighted back to the whole file): <strong>77%</strong> of installations [74&ndash;80%],
+                    <strong>87% of the capacity</strong>; 95% for installations seen by two sources or more, 97% for
+                    validated ones, 62% for DeepPVMapper-only detections. The weakest rows are north-facing ones (23%)
+                    and rows never seen absent on any image (28%): both are pushed to the top of the PV Check queue.</li>
+                </ul>
+
+                <div class="links-row">
+                    <a class="btn disabled" href="#" aria-disabled="true">Zenodo (link at publication)</a>
+                    <a class="btn disabled" href="#" aria-disabled="true">Hugging Face (link at publication)</a>
+                </div>
+            </article>
+
+            <!-- ============ 2026.07 ============ -->
+            <article class="release" id="v2026-07">
+                <div class="release-head">
+                    <h2>2026.07</h2>
+                    <span class="rtag past">Previous</span>
+                </div>
+                <div class="meta">July 2026 &middot; CC-BY 4.0 &middot; first release, described in arXiv:2607.25153</div>
+                <div class="kv">
+                    <div><b>1,135,850</b><span>installations</span></div>
+                    <div><b>15.0 GWp</b><span>estimated capacity, ground-mounted plants included</span></div>
+                    <div><b>3</b><span>sources</span></div>
+                    <div><b>&sim;75%</b><span>precision (97% with &ge; 2 sources)</span></div>
+                </div>
+                <h3>Content</h3>
+                <ul>
+                    <li>First multi-source release: DeepPVMapper (all 209 d&eacute;partemental mappings), FRPV and
+                    OpenStreetMap, deduplicated and merged into a single schema.</li>
+                    <li><code>first_seen</code> / <code>last_seen</code> from the DeepPVMapper vintages; per-row sources
+                    and number of sources.</li>
+                    <li>Precision measured on 1,862 installations annotated blind, stratified by source combination and
+                    power class. Recall estimated against the Enedis connection registry: 97% of capacity below
+                    36&nbsp;kWp, 40% between 100 and 250&nbsp;kWp.</li>
+                    <li>Files: <code>full</code>, <code>high_confidence</code>, <code>validated</code>,
+                    <code>segmentation_scope</code>.</li>
+                </ul>
+                <div class="links-row">
+                    <a class="btn" href="https://doi.org/10.5281/zenodo.21534856" target="_blank">Zenodo &rarr;</a>
+                    <a class="btn" href="https://huggingface.co/datasets/gabrielkasmi/openpvmapper" target="_blank">Hugging Face &rarr;</a>
+                    <a class="btn" href="https://arxiv.org/abs/2607.25153" target="_blank">Paper (arXiv) &rarr;</a>
+                </div>
+            </article>
+        </div>
+    </section>

@@ -2,9 +2,9 @@
 layout: default
 lang: fr
 title: "Documentation des données &middot; DeepPVMapper"
-description: "Référence technique du registre PV en toiture DeepPVMapper : schéma, attributs, formats de fichiers, conventions de coordonnées et interopérabilité avec GeoJSON, STAC et OpenStreetMap."
-keywords: "GeoJSON solar dataset, STAC catalog photovoltaic, OpenStreetMap solar interoperability, open data schema photovoltaic, solar panel dataset documentation, cadastre solaire format données, QGIS photovoltaic data, open source geospatial solar France"
-og_description: "Schéma, attributs, formats de fichiers et conventions d'interopérabilité du registre PV en toiture DeepPVMapper."
+description: "Référence technique de la base OpenPVMapper du PV en toiture : schéma, attributs, valeurs, formats de fichiers et interopérabilité avec GeoParquet et OpenStreetMap."
+keywords: "GeoJSON solar dataset, OpenStreetMap solar interoperability, open data schema photovoltaic, solar panel dataset documentation, cadastre solaire format données, QGIS photovoltaic data, open source geospatial solar France"
+og_description: "Schéma, attributs, valeurs, formats de fichiers et conventions d'interopérabilité de la base OpenPVMapper du PV en toiture."
 og_image: ""
 og_type: "article"
 body_class: "has-back-to-top"
@@ -16,7 +16,7 @@ header_html: |2-
       <div class="quick-links">
           <a href="data.html" class="quick-link">&larr; Retour aux données</a>
           <a href="#schema" class="quick-link">Schéma</a>
-          <a href="#sources" class="quick-link">Codage des sources</a>
+          <a href="#values" class="quick-link">Valeurs</a>
           <a href="#interop" class="quick-link">Interopérabilité</a>
       </div>
   </div>
@@ -25,101 +25,161 @@ header_html: |2-
         <div class="container doc-content">
             <h2><span class="section-number">1.</span>Vue d'ensemble</h2>
             <p>
-                Cette page est la référence technique du registre DeepPVMapper : un enregistrement par installation
-                photovoltaïque en toiture détectée en France métropolitaine, chacun portant un polygone d'emprise et
-                un ensemble de caractéristiques dérivées. Elle s'adresse à celles et ceux qui intègrent les données par
-                programme — la carte interactive de la <a href="data.html">page Données</a> expose le même schéma que
-                celui décrit ici via ses exports CSV et GeoJSON, et le registre complet est publié sur Zenodo et
-                reproduit sur Hugging Face (voir <a href="data.html#map-section">Accéder aux données</a>).
+                Cette page est la référence technique des fichiers <a href="openpvmapper.html">OpenPVMapper</a>,
+                version <strong>2027.01</strong> : une ligne par installation photovoltaïque en toiture en France
+                métropolitaine, chacune avec son contour et un ensemble de caractéristiques estimées. Elle s'adresse à
+                celles et ceux qui utilisent les données par programme, à partir des fichiers publiés ou des exports
+                CSV et GeoJSON de la <a href="data.html">carte</a>, qui reprennent les mêmes colonnes. Les versions et
+                leurs changements sont listés dans l'<a href="../../content/changelog.html">historique des versions</a>.
             </p>
             <p>
-                Pour savoir comment les détections elles-mêmes sont produites — le pipeline de deep learning, les
-                sources d'imagerie et les modèles de caractérisation — voir la page <a href="pipeline.html">Pipeline</a>.
-                Pour savoir comment les différents jeux de données sources (détections par IA, OpenStreetMap,
-                registres) sont combinés en un seul registre, voir <a href="openpvmapper.html">OpenPVMapper</a>.
+                Pour la production des détections (modèles, imagerie, caractérisation), voir la page
+                <a href="pipeline.html">Pipeline</a>. Pour la façon dont les sources sont combinées en une seule base,
+                voir <a href="openpvmapper.html">OpenPVMapper</a>.
             </p>
         </div>
     </section>
 
     <section id="schema">
         <div class="container doc-content">
-            <h2><span class="section-number">2.</span>Formats de fichiers et conventions</h2>
+            <h2><span class="section-number">2.</span>Fichiers et conventions</h2>
             <p>
-                Le format de géométrie de référence est <a href="https://datatracker.ietf.org/doc/html/rfc7946" target="_blank">GeoJSON (RFC&nbsp;7946)</a>,
-                le même que celui d'un export de zone personnalisée depuis la carte. Les coordonnées sont données en
-                longitude, latitude (dans cet ordre, selon la spécification GeoJSON) en <strong>WGS&nbsp;84 / EPSG:4326</strong>
-                — aucune projection ni reprojection n'est nécessaire pour les utiliser directement dans un outil SIG,
-                <code>geopandas</code> ou une carte web. L'emprise de chaque installation est un <code>Polygon</code>
-                ou un <code>MultiPolygon</code>.
-            </p>
-            <p>
-                Deux formes d'export sont disponibles depuis la carte pour une sélection personnalisée :
+                Chaque version est publiée sur Zenodo et Hugging Face sous la forme de trois fichiers :
             </p>
             <ul>
-                <li><strong>GeoJSON</strong> — une <code>Feature</code> par installation, avec la géométrie réelle
-                    de l'emprise et la table complète d'attributs ci-dessous dans <code>properties</code>.</li>
-                <li><strong>CSV</strong> — une ligne par installation, avec l'emprise réduite à son centroïde
-                    (colonnes <code>lat</code>, <code>lng</code>) et les mêmes attributs, pour les outils qui n'ont pas
-                    besoin de la forme du polygone.</li>
+                <li><strong><code>full.parquet</code></strong> : la base, au format
+                    <a href="https://geoparquet.org/" target="_blank">GeoParquet</a>. Elle contient <strong>toutes les
+                    lignes</strong>, y compris les lignes retirées (1&nbsp;367&nbsp;161 lignes en 2027.01). Filtrez sur
+                    <code>validated != False</code> pour la vue par défaut (1&nbsp;333&nbsp;544 installations),
+                    utilisée pour tous les chiffres du site.</li>
+                <li><strong><code>id_table.parquet</code></strong> : la correspondance entre les identifiants de la
+                    version précédente (<code>array_id_2026</code>, c'est-à-dire 2026.07) et ceux de la version
+                    actuelle (<code>array_id</code>), avec le type de lien dans <code>link</code> : identique,
+                    découpée, fusionnée, nouvelle ou supprimée.</li>
+                <li><strong><code>dpe_dates.parquet</code></strong> : pour les installations confirmées par un DPE, la
+                    date du plus ancien diagnostic du bâtiment mentionnant du PV (<code>array_id</code>,
+                    <code>date_dpe</code>).</li>
             </ul>
-            <p>La publication complète du registre (Zenodo / Hugging Face) est fournie sous la forme d'un seul fichier GeoJSON, avec le même schéma.</p>
+            <p>
+                Les géométries sont en <strong>WGS&nbsp;84 / EPSG:4326</strong> (longitude, latitude), sous forme de
+                <code>Polygon</code> ou de <code>MultiPolygon</code>. Le fichier se lit directement dans QGIS, GDAL,
+                <code>geopandas</code> (<code>gpd.read_parquet</code>), DuckDB ou PostGIS.
+            </p>
 
             <h3 class="subsection"><span class="section-number">2.1</span>Référence des attributs</h3>
+            <p>Les taux de remplissage sont donnés sur la vue par défaut.</p>
             <div class="doc-table-wrap">
                 <table class="doc-table">
                     <thead>
                         <tr><th class="mono">Champ</th><th>Type</th><th>Description</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td class="mono">array_id</td><td>chaîne</td><td>Identifiant stable de l'installation (par ex. <code>"1024.0"</code>). Distinct de l'identifiant interne de la ligne en base — c'est l'identifiant à utiliser comme clé d'une version à l'autre.</td></tr>
-                        <tr><td class="mono">surface</td><td>flottant (m&sup2;)</td><td>Surface d'emprise du champ détecté.</td></tr>
-                        <tr><td class="mono">kwp</td><td>flottant (kWc)</td><td>Puissance installée estimée (DC), déduite de l'emprise et des caractéristiques des panneaux.</td></tr>
-                        <tr><td class="mono">tilt</td><td>entier (&deg;)</td><td>Inclinaison estimée des panneaux par rapport à l'horizontale (0&deg; = posés à plat sur le toit, croissant vers la verticale).</td></tr>
-                        <tr><td class="mono">azimuth</td><td>entier (&deg;)</td><td>Orientation estimée des panneaux, dans le sens horaire à partir du nord géographique (0&ndash;360&deg;) — la convention standard de l'industrie solaire. Voir la page <a href="pipeline.html">Pipeline</a> pour son estimation.</td></tr>
-                        <tr><td class="mono">first_seen</td><td>entier (année)</td><td>Millésime d'imagerie le plus ancien dans lequel cette installation a été détectée.</td></tr>
-                        <tr><td class="mono">last_seen</td><td>entier (année)</td><td>Millésime d'imagerie le plus récent dans lequel elle a été détectée. Utilisé pour le filtre « année » de la carte.</td></tr>
-                        <tr><td class="mono">n_vintages</td><td>nombre</td><td>Nombre de millésimes d'imagerie distincts dans lesquels cette installation a été détectée indépendamment, entre <code>first_seen</code> et <code>last_seen</code> — un indicateur approximatif de stabilité/confiance (une installation vue dans tous les millésimes disponibles est plus solide qu'une vue une seule fois).</td></tr>
-                        <tr><td class="mono">sources</td><td>chaîne</td><td>Liste, séparée par des virgules, des indices de sources contribuant à cet enregistrement (par ex. <code>"0,1"</code>). Voir <a href="#sources">Codage des sources</a> ci-dessous.</td></tr>
-                        <tr><td class="mono">frpv_proba</td><td>flottant [0&ndash;1], nullable</td><td>Probabilité de correspondance avec la source de référence FRPV (voir <a href="#sources">Codage des sources</a>) utilisée dans l'<a href="../../content/main-results.html">audit des registres</a>, lorsqu'une comparaison a été tentée. Nulle quand aucune comparaison n'a eu lieu (par ex. aucun candidat à proximité).</td></tr>
-                        <tr><td class="mono">false_positive</td><td>booléen, nullable</td><td>Renseigné lorsque cet enregistrement a été signalé (par relecture ou annotation communautaire) comme n'étant pas une vraie installation. La carte les masque par défaut. Nul/absent signifie « non signalé » — ce qui n'équivaut pas à un vrai positif confirmé.</td></tr>
-                        <tr><td class="mono">false_positive_source</td><td>chaîne, nullable</td><td>Qui/quoi l'a signalé (par ex. une passe de relecture ou une contribution communautaire), lorsque <code>false_positive</code> est renseigné.</td></tr>
-                        <tr><td class="mono">insee</td><td>chaîne</td><td>Code INSEE de la commune où se trouve l'installation.</td></tr>
-                        <tr><td class="mono">dpt</td><td>chaîne</td><td>Code du département sur deux caractères (<code>"2A"</code>/<code>"2B"</code> pour la Corse).</td></tr>
-                        <tr><td class="mono">rnb_id</td><td>chaîne, nullable</td><td>Identifiant du bâtiment dans le <a href="https://rnb.beta.gouv.fr/" target="_blank">Référentiel National des Bâtiments (RNB)</a>, lorsqu'un rapprochement fiable au niveau du bâtiment a été trouvé — utile pour croiser avec d'autres jeux de données référencés RNB.</td></tr>
+                        <tr class="grp"><td colspan="3">Identification et localisation</td></tr>
+                        <tr><td class="mono">array_id</td><td>texte</td><td>Identifiant pérenne de l'installation (par ex. <code>"100061.0"</code>). Jamais réutilisé ; utilisez <code>id_table.parquet</code> pour suivre une installation d'une version à l'autre.</td></tr>
+                        <tr><td class="mono">insee</td><td>texte</td><td>Code INSEE de la commune.</td></tr>
+                        <tr><td class="mono">dpt</td><td>texte</td><td>Code du département (<code>"2A"</code> / <code>"2B"</code> pour la Corse).</td></tr>
+                        <tr><td class="mono">rnb_id</td><td>texte, peut être vide</td><td>Identifiant dans le <a href="https://rnb.beta.gouv.fr/" target="_blank">Référentiel National des Bâtiments (RNB)</a> du bâtiment qui porte au moins la moitié de l'installation. Rempli à 95&nbsp;%.</td></tr>
+                        <tr><td class="mono">geometry</td><td>géométrie</td><td>Contour des panneaux, EPSG:4326. Pris d'abord dans les annotations manuelles, puis dans OpenStreetMap, puis dans la segmentation.</td></tr>
+                        <tr><td class="mono">bbox</td><td>structure</td><td>Emprise de la géométrie (lon / lat), pour un filtrage spatial rapide.</td></tr>
+                        <tr><td class="mono">centroid_lon, centroid_lat</td><td>réel</td><td>Centroïde de la géométrie.</td></tr>
+
+                        <tr class="grp"><td colspan="3">Caractéristiques (estimées)</td></tr>
+                        <tr><td class="mono">surface</td><td>réel (m&sup2;)</td><td>Surface des panneaux : surface projetée divisée par le cosinus de l'inclinaison.</td></tr>
+                        <tr><td class="mono">kWp</td><td>réel (kWc)</td><td>Puissance installée estimée, déduite de la surface.</td></tr>
+                        <tr><td class="mono">power_class</td><td>texte</td><td><code>P1</code> 0&ndash;9&nbsp;kWc, <code>P2</code> 9&ndash;36, <code>P3</code> 36&ndash;100, <code>P4</code> 100&ndash;250, <code>P5</code> &gt;&nbsp;250.</td></tr>
+                        <tr><td class="mono">tilt</td><td>réel (&deg;)</td><td>Inclinaison des panneaux par rapport à l'horizontale.</td></tr>
+                        <tr><td class="mono">azimuth</td><td>réel (&deg;), peut être vide</td><td>Orientation des panneaux, dans le sens horaire depuis le nord, dans [0,&nbsp;360) ; sud&nbsp;=&nbsp;180. Vide pour les installations à plat. Rempli à 91&nbsp;%.</td></tr>
+                        <tr><td class="mono">tilt_method</td><td>texte</td><td>Origine de l'inclinaison : <code>lidar</code> (LiDAR HD de l'IGN), <code>correl</code> (modèle de surface photogrammétrique), ou une médiane de repli : <code>dpt_size_median</code> (département et taille), <code>dpt_median</code>, <code>groupe_median</code>.</td></tr>
+                        <tr><td class="mono">azimuth_method</td><td>texte, peut être vide</td><td><code>lidar</code>, <code>correl</code>, <code>bbox</code> (orientation du contour) ou <code>groupe_median</code>.</td></tr>
+                        <tr><td class="mono">on_building</td><td>booléen</td><td>Installation sur un bâtiment (BD TOPO, sinon RNB).</td></tr>
+                        <tr><td class="mono">is_canopy</td><td>booléen</td><td>Ombrière (parking ou autre). Les ombrières sont regroupées en une ligne par parking ou par groupe, avec un <code>MultiPolygon</code>.</td></tr>
+
+                        <tr class="grp"><td colspan="3">Datation</td></tr>
+                        <tr><td class="mono">first_seen</td><td>entier (année), peut être vide</td><td>Première année où l'installation est vue présente, sur les images de l'IGN ou dans un DPE s'il est plus ancien. <strong>Ce n'est pas une date d'installation</strong> : l'installation a été construite cette année-là au plus tard. Vide quand la série d'images ne permet pas de dater. Rempli à 88&nbsp;%.</td></tr>
+                        <tr><td class="mono">date_comment</td><td>texte</td><td>Comment <code>first_seen</code> a été obtenu ; voir <a href="#values">plus bas</a>.</td></tr>
+
+                        <tr class="grp"><td colspan="3">Sources et confiance</td></tr>
+                        <tr><td class="mono">sources_list</td><td>liste de textes</td><td>Toutes les sources qui ont vu l'installation ; voir <a href="#values">plus bas</a>.</td></tr>
+                        <tr><td class="mono">n_sources</td><td>entier</td><td>Nombre de sources.</td></tr>
+                        <tr><td class="mono">frpv_proba</td><td>réel [0&ndash;1], peut être vide</td><td>Probabilité de présence de PV donnée par FRPV, quand FRPV est une source. Rempli à 53&nbsp;%.</td></tr>
+                        <tr><td class="mono">validated</td><td>booléen, peut être vide</td><td><code>True</code> : confirmée par une personne ou par OpenStreetMap. <code>False</code> : retirée (faux positif, centrale au sol, doublon&hellip;). Vide : jamais revue. Remplace le <code>false_positive</code> de 2026.07.</td></tr>
+                        <tr><td class="mono">confidence</td><td>réel [0&ndash;1]</td><td>Probabilité que la ligne soit une vraie installation photovoltaïque : 1 si validée, 0 si retirée, estimation d'un modèle sinon ; voir <a href="#values">plus bas</a>.</td></tr>
+                        <tr><td class="mono">pvcheck_score</td><td>réel [&minus;1&ndash;1], peut être vide</td><td>Score PV Check, (confirmations &minus; rejets) / (votes + 1), pour les lignes ayant au moins deux votes.</td></tr>
                     </tbody>
-                    <caption>Chaque export (carte, CSV, GeoJSON, publication complète) expose ce même jeu de propriétés — rien n'est supprimé ni renommé d'un export à l'autre.</caption>
                 </table>
             </div>
 
             <div class="doc-note">
-                <strong>Une remarque sur les champs estimés.</strong> <code>surface</code>, <code>kwp</code>, <code>tilt</code>,
-                <code>azimuth</code> et <code>frpv_proba</code> sont des sorties de modèles, pas des vérités terrain —
-                considérez-les comme des estimations, avec les caractéristiques d'erreur décrites sur la page
-                <a href="../../content/main-results.html">audit des registres</a>, et non comme des valeurs mesurées ou déclarées.
+                <strong>À propos des champs estimés.</strong> <code>surface</code>, <code>kWp</code>,
+                <code>tilt</code>, <code>azimuth</code> et <code>first_seen</code> sont des sorties de modèles, pas des
+                valeurs relevées ou déclarées. Les puissances en particulier sont estimées à partir de la surface et
+                tendent à être basses ; voir <a href="openpvmapper.html">OpenPVMapper</a> pour la comparaison avec le
+                registre national.
             </div>
         </div>
     </section>
 
-    <section id="sources">
+    <section id="values">
         <div class="container doc-content">
-            <h2><span class="section-number">3.</span>Codage des sources</h2>
-            <p>
-                <code>sources</code> est une liste d'indices séparés par des virgules, car une même installation peut
-                être corroborée par plusieurs sources (par ex. une détection par IA confirmée ensuite par une
-                contribution OpenStreetMap). Les indices correspondent à :
-            </p>
+            <h2><span class="section-number">3.</span>Valeurs</h2>
+
+            <h3 class="subsection"><span class="section-number">3.1</span>Sources (<code>sources_list</code>)</h3>
             <div class="doc-table-wrap">
                 <table class="doc-table">
-                    <thead><tr><th class="mono">Indice</th><th>Source</th><th>Description</th></tr></thead>
+                    <thead><tr><th class="mono">Valeur</th><th>Source</th><th>Rôle</th></tr></thead>
                     <tbody>
-                        <tr><td class="mono">0</td><td>DPVM</td><td>Le pipeline de détection sur imagerie aérienne de DeepPVMapper lui-même.</td></tr>
-                        <tr><td class="mono">1</td><td>FRPV</td><td>Rapprochée du jeu de référence FRPV — voir la page <a href="../../content/main-results.html">audit des registres</a> pour la méthodologie de comparaison et son lien avec le registre public RNI.</td></tr>
-                        <tr><td class="mono">2</td><td>OSM</td><td>Apportée via OpenStreetMap (voir <a href="#interop">Interopérabilité</a> ci-dessous pour les conventions d'étiquetage OSM concernées).</td></tr>
-                        <tr><td class="mono">3</td><td>Correction manuelle</td><td>Une correction manuelle soumise via les outils d'annotation de la carte.</td></tr>
-                        <tr><td class="mono">4</td><td>Échantillon de rappel</td><td>Ajoutée à partir d'un échantillon d'annotation du rappel — installations initialement manquées par le pipeline automatique, retrouvées par une relecture ciblée.</td></tr>
+                        <tr><td class="mono">dpvm</td><td>DeepPVMapper, détection sur les images aériennes de l'IGN 2005&ndash;2026</td><td>Inventaire</td></tr>
+                        <tr><td class="mono">osm</td><td>OpenStreetMap (<code>generator:source=solar</code>)</td><td>Inventaire ; confirme</td></tr>
+                        <tr><td class="mono">frpv</td><td>FRPV, probabilité de PV par bâtiment (Thébault et al., 2025), au-dessus d'un seuil calibré</td><td>Inventaire</td></tr>
+                        <tr><td class="mono">dpe</td><td>Diagnostics de performance énergétique (ADEME) mentionnant du PV</td><td>Validation ; borne la date</td></tr>
+                        <tr><td class="mono">verif_mr</td><td>Vérification experte</td><td>Validation</td></tr>
+                        <tr><td class="mono">pvcheck</td><td>Votes de la communauté sur <a href="contribute.html">PV Check</a></td><td>Validation</td></tr>
+                        <tr><td class="mono">annotation_recall</td><td>Campagnes d'annotation du rappel : installations manquées par toutes les autres sources</td><td>Validation ; ajoute des lignes</td></tr>
+                        <tr><td class="mono">correction</td><td>Corrections manuelles (contours redessinés, dates vérifiées)</td><td>Validation</td></tr>
                     </tbody>
                 </table>
             </div>
+
+            <h3 class="subsection"><span class="section-number">3.2</span>Datation (<code>date_comment</code>)</h3>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead><tr><th class="mono">Valeur</th><th>Signification</th></tr></thead>
+                    <tbody>
+                        <tr><td class="mono">dated</td><td>Rupture nette dans la série d'images, d'absente à présente.</td></tr>
+                        <tr><td class="mono">inconsistent</td><td>Série bruitée (vue, manquée, revue) ; on garde la rupture qui contredit le moins d'images.</td></tr>
+                        <tr><td class="mono">present_at_floor</td><td>Présente dès le premier millésime : installée cette année-là au plus tard.</td></tr>
+                        <tr><td class="mono">anchor_absent</td><td>Absente des deux derniers millésimes, ou vue une seule fois : pas de date.</td></tr>
+                        <tr><td class="mono">insufficient</td><td>Moins de deux millésimes utilisables : pas de date.</td></tr>
+                        <tr><td class="mono">not_dated</td><td>Ligne retirée avant la datation (<code>validated = False</code> uniquement).</td></tr>
+                        <tr><td class="mono">&hellip;,dpe</td><td>Suffixe : un DPE a avancé la date.</td></tr>
+                        <tr><td class="mono">&hellip;,manual</td><td>Suffixe : date fixée par un annotateur.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3 class="subsection"><span class="section-number">3.3</span>Confiance (<code>confidence</code>)</h3>
+            <p>
+                <code>confidence</code> est la probabilité qu'une ligne soit une vraie installation photovoltaïque.
+                Les lignes validées valent 1, les lignes retirées 0. Pour les lignes jamais vérifiées, elle est estimée
+                par un modèle entraîné sur une annotation à l'aveugle et stratifiée de 1&nbsp;600 installations
+                (décembre 2026), à partir d'attributs que toute ligne possède : sources et probabilité FRPV, puissance,
+                inclinaison et orientation, bâtiment, datation. Les scores sont calibrés, arrondis à 0,01 et bornés
+                entre 0,01 et 0,99 : parmi les lignes à 0,3, environ 3 sur 10 sont réelles.
+            </p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead><tr><th>Filtre (vue par défaut)</th><th>Lignes gardées</th><th>Puissance gardée</th><th>Précision attendue</th></tr></thead>
+                    <tbody>
+                        <tr><td>aucun</td><td>100&nbsp;%</td><td>100&nbsp;%</td><td>77&nbsp;%</td></tr>
+                        <tr><td class="mono">confidence &gt;= 0.5</td><td>84&nbsp;%</td><td>92&nbsp;%</td><td>87&nbsp;%</td></tr>
+                        <tr><td class="mono">confidence &gt;= 0.9</td><td>55&nbsp;%</td><td>77&nbsp;%</td><td>95&nbsp;%</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>
+                PV Check passe en revue les lignes en commençant par la confiance la plus basse. Le score est réajusté
+                après chaque campagne de revue : il peut changer d'une version à l'autre.
+            </p>
         </div>
     </section>
 
@@ -127,50 +187,25 @@ header_html: |2-
         <div class="container doc-content">
             <h2><span class="section-number">4.</span>Interopérabilité et standards</h2>
 
-            <h3 class="subsection"><span class="section-number">4.1</span>STAC</h3>
+            <h3 class="subsection"><span class="section-number">4.1</span>Conventions d'étiquetage OpenStreetMap</h3>
             <p>
-                <a href="https://stacspec.org/en" target="_blank">STAC (SpatioTemporal Asset Catalog)</a> est une
-                spécification très répandue pour cataloguer des données d'observation de la Terre — son unité de base,
-                l'<em>Item</em> STAC, est une Feature GeoJSON dotée d'une date et d'un ensemble d'<em>Assets</em>
-                liés (tuiles d'imagerie, nuages de points, etc.), organisés en <em>Catalogs</em>/<em>Collections</em>.
-                Elle est conçue pour être large et, en principe, ne se limite pas à l'imagerie raster.
-            </p>
-            <p>
-                <strong>DeepPVMapper n'est actuellement pas conforme à STAC</strong>, et c'est un choix délibéré,
-                non un oubli : ce registre est une collection plate de plus de 1,1&nbsp;M d'annotations vectorielles
-                d'emprises de bâtiments, et non un ensemble modeste d'items scène/asset pointant chacun vers des
-                fichiers externes avec une étendue temporelle bien définie. Forcer chaque installation (voire chaque
-                extrait départemental) dans une hiérarchie STAC Item/Asset/Catalog ajouterait une vraie charge de
-                modélisation sans apporter grand-chose à celles et ceux qui utilisent réellement ces données — qui
-                les veulent en immense majorité comme de simples entités vectorielles avec attributs, ce que GeoJSON
-                leur donne déjà, lisible nativement par QGIS, <code>geopandas</code>, PostGIS et toute pile SIG
-                moderne sans aucune connaissance de STAC.
-            </p>
-            <p>
-                Si la découvrabilité entre catalogues (apparaître dans les catalogues/navigateurs EO compatibles STAC)
-                devient utile plus tard, il existe un compromis léger : envelopper l'ensemble du fichier publié dans
-                une seule Collection + un seul Item STAC (un Asset = le téléchargement GeoJSON), sans restructurer
-                les données elles-mêmes. C'est un ajout peu coûteux et facultatif par-dessus le format actuel — pas
-                un prérequis pour utiliser les données aujourd'hui.
-            </p>
-
-            <h3 class="subsection"><span class="section-number">4.2</span>Conventions d'étiquetage OpenStreetMap</h3>
-            <p>
-                Le sous-ensemble issu d'OSM (indice <code>2</code> de <code>sources</code>) est construit à partir de
+                Les lignes issues d'OSM (<code>osm</code> dans <code>sources_list</code>) proviennent de
                 contributions OpenStreetMap étiquetées selon les conventions usuelles. Pour celles et ceux qui
                 comparent notre schéma directement au schéma d'étiquetage OSM :
             </p>
             <ul>
                 <li><a href="https://wiki.openstreetmap.org/wiki/Key:building" target="_blank">Key:building</a> — étiquetage de l'emprise des bâtiments, base de nos propres polygones d'emprise.</li>
-                <li><a href="https://wiki.openstreetmap.org/wiki/Key:generator:source" target="_blank">Key:generator:source</a> and <a href="https://wiki.openstreetmap.org/wiki/Tag:generator:source=solar" target="_blank">Tag:generator:source=solar</a> — comment une installation solaire est étiquetée comme générateur d'électricité dans OSM.</li>
+                <li><a href="https://wiki.openstreetmap.org/wiki/Key:generator:source" target="_blank">Key:generator:source</a> et <a href="https://wiki.openstreetmap.org/wiki/Tag:generator:source=solar" target="_blank">Tag:generator:source=solar</a> — comment une installation solaire est étiquetée comme générateur d'électricité dans OSM.</li>
                 <li><a href="https://wiki.openstreetmap.org/wiki/Key:roof:direction" target="_blank">Key:roof:direction</a> — l'équivalent OSM le plus proche de notre champ <code>azimuth</code>, même si la direction du toit et l'azimut des panneaux ne sont pas toujours la même chose (les panneaux ne sont pas toujours alignés sur le toit).</li>
             </ul>
 
-            <h3 class="subsection"><span class="section-number">4.3</span>Licence et citation</h3>
+            <h3 class="subsection"><span class="section-number">4.2</span>Licence et citation</h3>
             <p>
-                Voir la notice Zenodo (accessible depuis <a href="data.html#map-section">Accéder aux données</a> sur la
-                page Données) pour la licence du jeu de données et la citation à utiliser dans un travail académique.
-                Le code de DeepPVMapper lui-même est sous licence MIT (voir le pied de page ci-dessous).
+                Depuis 2027.01, OpenPVMapper est publié sous
+                <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank">licence ODbL 1.0 (Open Database License)</a>,
+                car il contient des données OpenStreetMap ; 2026.07 était sous CC-BY 4.0. La citation à utiliser est
+                donnée sur la page <a href="openpvmapper.html">OpenPVMapper</a> et sur la notice Zenodo. Le code de
+                DeepPVMapper est sous licence MIT.
             </p>
         </div>
     </section>

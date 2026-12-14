@@ -16,6 +16,14 @@ header_html: |2-
   </div>
 ---
     <!-- ============ 1. Pipeline overview ============ -->
+    <style>
+        .road-list { max-width:800px; margin:26px auto 0 auto; list-style:none; padding-left:0; }
+        .road-list li { margin:12px 0; line-height:1.65; text-align:left; }
+        .chip { display:inline-block; font-size:0.7rem; font-weight:600; text-transform:uppercase; letter-spacing:0.04em;
+                padding:2px 8px; border-radius:4px; margin-right:8px; vertical-align:1px; }
+        .chip.prog { background:#e7f0fb; color:#1f6fcc; }
+        .chip.plan { background:#f1f3f5; color:#5c636a; border:1px dashed #adb5bd; }
+    </style>
     <section class="abstract">
         <div class="container">
             <h2><span class="section-number">1.</span>Pipeline Overview</h2>
@@ -210,11 +218,13 @@ header_html: |2-
                     creating a dynamic dataset that can be used to study deployment dynamics and peer effects.
                 </p>
                 <p>
-                    The first release of the dataset, in July 2026, was run on the latest IGN imagery available at the time,
-                    spanning 2022 to 2025. As IGN updates its imagery on a rolling basis, the dataset is designed to be
-                    regularly updated. Overall, <strong>all but 4 departments had been covered at least twice</strong> by DeepPVMapper,
-                    enabling the computation of a <code>first_seen</code> attribute in OpenPVMapper by merging detections
-                    across multiple imagery vintages.
+                    The first release of the dataset (2026.07) was run on the latest IGN imagery available at the time,
+                    spanning 2022 to 2025, and dated installations by merging the vintages already mapped. For the
+                    second release (2027.01), <strong>DeepPVMapper 2.0 was run on the latest imagery of all 96
+                    d&eacute;partements</strong> (2023 to 2026), and each installation already identified was then
+                    looked up on every older IGN vintage since 2005, so that it is dated by the first image on which it
+                    appears (<code>first_seen</code>). As IGN updates its imagery on a rolling basis, the dataset is
+                    designed to be updated regularly.
                 </p>
                 <p>
                     The data release on Zenodo includes the latest coverage file, obtained by merging the most recent
@@ -222,23 +232,25 @@ header_html: |2-
                     and previous imagery vintages.
                 </p>
                 <p> <!-- ============ update this paragraph upon new releases ============ -->
-                    The current release of the dataset (July 2026), comprising detections from the latest IGN imagery only,
-                    contains <strong>589,623 installations, totalling 2.9 GWp of installed capacity</strong>. The imagery spans from 2022
-                    to 2025.
+                    The current release (2027.01, January 2027) contains <strong>1,088,967 installations detected by
+                    DeepPVMapper, totalling 12.3 GWp</strong> of estimated capacity, in OpenPVMapper's default view. To
+                    date them, the classification model was applied at the location of every installation on each IGN
+                    imagery vintage since 2005: 628 d&eacute;partement-vintages, seven per d&eacute;partement in the
+                    median, 7.4 million image patches.
                 </p>
 
             <div class="validation-stats" style="margin-top: 30px;">
                 <div class="stat-item">
-                    <span class="stat-number">590k</span>
-                    <span class="stat-label">Detected PV systems</span>
+                    <span class="stat-number">1.09 M</span>
+                    <span class="stat-label">Installations detected (2027.01)</span>
                 </div>
                 <div class="stat-item">
-                    <span class="stat-number">2.9 GWp</span>
-                    <span class="stat-label">Detected installed capacity</span>
+                    <span class="stat-number">12.3 GWp</span>
+                    <span class="stat-label">Detected capacity</span>
                 </div>
                 <div class="stat-item">
-                    <span class="stat-number">209</span>
-                    <span class="stat-label">D&eacute;partements-year mappings</span>
+                    <span class="stat-number">96</span>
+                    <span class="stat-label">D&eacute;partements mapped with DeepPVMapper 2.0</span>
                 </div>
             </div>
             <figure style="margin-top: 40px; text-align: center;">
@@ -250,6 +262,42 @@ header_html: |2-
                 <a href="https://doi.org/10.5281/zenodo.21534856" target="_blank"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21534856.svg" alt="DOI"></a>
                 <a href="openpvmapper.html" class="btn">OpenPVMapper &rarr;</a>
             </div>
+
+            <h3 class="subsection" style="max-width: 800px; margin-left: auto; margin-right: auto;"><span class="section-number">3.1</span>Roadmap</h3>
+            <p>
+                The next steps for the pipeline are discussed in
+                <a href="https://gabrielkasmi.github.io/blog/2026/12/08/blueprint-rooftop-solar-europe/" target="_blank">A
+                blueprint for mapping rooftop solar in Europe</a> and tracked in the
+                <a href="https://github.com/gabrielkasmi/deeppvmapper/issues" target="_blank">GitHub issues</a>.
+                Contributions are welcome.
+            </p>
+            <ul class="road-list">
+                <li><span class="chip prog">In progress</span><strong>Multi-country support.</strong> Adding a country
+                should mean writing a country profile, not forking the code: its imagery, zones (NUTS-3 regions by
+                default), coordinate system, surface model and reference layers. A first version lives on the
+                <a href="https://github.com/gabrielkasmi/deeppvmapper/tree/country-agnostic" target="_blank"><code>country-agnostic</code></a>
+                branch, tested on Switzerland first, then the Netherlands. Next: a pluggable image source
+                (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/4" target="_blank">#4</a>) and building
+                footprint source (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/5" target="_blank">#5</a>),
+                and overseas France, starting with La R&eacute;union
+                (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/8" target="_blank">#8</a>).</li>
+                <li><span class="chip plan">Planned</span><strong>New training and benchmarking sets.</strong> A
+                benchmark that tracks performance across situations (urban and rural areas, roof types, sizes and
+                colours of PV systems, confusing cases such as solar thermal collectors or skylights), mostly in
+                France. Then a new training set, larger and with a better signal, built from OpenPVMapper's
+                cross-referenced detections and the labels collected on PV Check; OpenStreetMap can bootstrap training
+                data in other countries. Solar thermal collectors could become a class of their own.</li>
+                <li><span class="chip prog">In progress</span><strong>New detection models.</strong> Replace the
+                original classification and segmentation baselines with modern models, possibly built on geospatial
+                foundation models, trained on several resolutions (about 5 to 30 cm) so that they run in other
+                countries without retraining per country
+                (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/11" target="_blank">#11</a>). A first
+                lightweight segmentation model (SegFormer-B0, 3.7 M parameters) already matches the current one. The
+                goal is twofold: push accuracy as far as possible, and keep a DeepPVMapper-lite that runs with 4 to
+                8 GB of GPU memory. Weights and model cards are released on
+                <a href="https://huggingface.co/gabrielkasmi/bdappv-models" target="_blank">Hugging Face</a>.</li>
+            </ul>
+
         </div>
     </section>
 

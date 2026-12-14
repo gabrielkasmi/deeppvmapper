@@ -16,6 +16,14 @@ header_html: |2-
   </div>
 ---
     <!-- ============ 1. Pipeline overview ============ -->
+    <style>
+        .road-list { max-width:800px; margin:26px auto 0 auto; list-style:none; padding-left:0; }
+        .road-list li { margin:12px 0; line-height:1.65; text-align:left; }
+        .chip { display:inline-block; font-size:0.7rem; font-weight:600; text-transform:uppercase; letter-spacing:0.04em;
+                padding:2px 8px; border-radius:4px; margin-right:8px; vertical-align:1px; }
+        .chip.prog { background:#e7f0fb; color:#1f6fcc; }
+        .chip.plan { background:#f1f3f5; color:#5c636a; border:1px dashed #adb5bd; }
+    </style>
     <section class="abstract">
         <div class="container">
             <h2><span class="section-number">1.</span>Vue d'ensemble du pipeline</h2>
@@ -214,12 +222,15 @@ header_html: |2-
                     déploiement et les effets de voisinage.
                 </p>
                 <p>
-                    La première version du jeu de données, en juillet 2026, a été produite sur les images IGN les plus
-                    récentes disponibles à l'époque, couvrant 2022 à 2025. L'IGN mettant à jour ses images au fil de
-                    l'eau, le jeu de données est conçu pour être régulièrement actualisé. Au total,
-                    <strong>tous les départements sauf 4 avaient été couverts au moins deux fois</strong> par
-                    DeepPVMapper, ce qui permet de calculer un attribut <code>first_seen</code> dans OpenPVMapper en
-                    fusionnant les détections de plusieurs millésimes d'imagerie.
+                    La première version du jeu de données (2026.07) a été produite sur les images IGN les plus récentes
+                    disponibles à l'époque, couvrant 2022 à 2025, et datait les installations en fusionnant les
+                    millésimes déjà cartographiés. Pour la deuxième version (2027.01), <strong>DeepPVMapper 2.0 a tourné
+                    sur les images les plus récentes des 96 départements</strong> (2023 à 2026), puis chaque
+                    installation déjà identifiée a été recherchée sur tous les millésimes plus anciens de l'IGN depuis
+                    2005, de sorte qu'elle est datée par la première image sur laquelle elle apparaît
+                    (<code>first_seen</code>).
+                    L'IGN mettant à jour ses images au fil de l'eau, le jeu de données est conçu pour être régulièrement
+                    actualisé.
                 </p>
                 <p>
                     La publication sur Zenodo comprend le fichier de couverture le plus récent, obtenu en fusionnant la
@@ -227,23 +238,25 @@ header_html: |2-
                     départementales brutes, couvrant à la fois les millésimes d'imagerie récents et antérieurs.
                 </p>
                 <p> <!-- ============ update this paragraph upon new releases ============ -->
-                    La version actuelle du jeu de données (juillet 2026), qui ne comprend que les détections issues des
-                    images IGN les plus récentes, contient <strong>589&nbsp;623 installations, soit 2,9 GWc de puissance
-                    installée</strong>. L'imagerie couvre de 2022 à 2025.
+                    La version actuelle (2027.01, janvier 2027) contient <strong>1&nbsp;088&nbsp;967 installations
+                    détectées par DeepPVMapper, soit 12,3 GWc</strong> de puissance estimée, dans la vue par défaut
+                    d'OpenPVMapper. Pour les dater, le modèle de classification a été appliqué à l'emplacement de chaque
+                    installation sur chaque millésime d'images de l'IGN depuis 2005 : 628 couples département-millésime,
+                    sept par département en médiane, 7,4 millions de vignettes.
                 </p>
 
             <div class="validation-stats" style="margin-top: 30px;">
                 <div class="stat-item">
-                    <span class="stat-number">590&nbsp;k</span>
-                    <span class="stat-label">Systèmes PV détectés</span>
+                    <span class="stat-number">1,09 M</span>
+                    <span class="stat-label">Installations détectées (2027.01)</span>
                 </div>
                 <div class="stat-item">
-                    <span class="stat-number">2,9 GWc</span>
-                    <span class="stat-label">Puissance installée détectée</span>
+                    <span class="stat-number">12,3 GWc</span>
+                    <span class="stat-label">Puissance détectée</span>
                 </div>
                 <div class="stat-item">
-                    <span class="stat-number">209</span>
-                    <span class="stat-label">Cartographies département-année</span>
+                    <span class="stat-number">96</span>
+                    <span class="stat-label">Départements cartographiés avec DeepPVMapper 2.0</span>
                 </div>
             </div>
             <figure style="margin-top: 40px; text-align: center;">
@@ -255,6 +268,45 @@ header_html: |2-
                 <a href="https://doi.org/10.5281/zenodo.21534856" target="_blank"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21534856.svg" alt="DOI"></a>
                 <a href="openpvmapper.html" class="btn">OpenPVMapper &rarr;</a>
             </div>
+
+            <h3 class="subsection" style="max-width: 800px; margin-left: auto; margin-right: auto;"><span class="section-number">3.1</span>Feuille de route</h3>
+            <p>
+                Les prochaines étapes de la chaîne sont discutées dans
+                <a href="https://gabrielkasmi.github.io/blog/2026/12/08/blueprint-rooftop-solar-europe/" target="_blank">A
+                blueprint for mapping rooftop solar in Europe</a> (en anglais) et suivies dans les
+                <a href="https://github.com/gabrielkasmi/deeppvmapper/issues" target="_blank">issues GitHub</a>. Les
+                contributions sont bienvenues.
+            </p>
+            <ul class="road-list">
+                <li><span class="chip prog">En cours</span><strong>Plusieurs pays.</strong> Ajouter un pays devrait
+                consister à écrire un profil de pays, pas à forker le code : ses images, ses zones (régions NUTS-3 par
+                défaut), son système de coordonnées, son modèle de surface et ses couches de référence. Une première
+                version existe sur la branche
+                <a href="https://github.com/gabrielkasmi/deeppvmapper/tree/country-agnostic" target="_blank"><code>country-agnostic</code></a>,
+                testée d'abord sur la Suisse, puis sur les Pays-Bas. Ensuite : une source d'images interchangeable
+                (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/4" target="_blank">#4</a>), une source
+                d'emprises de bâtiments interchangeable
+                (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/5" target="_blank">#5</a>), et les
+                départements d'outre-mer, en commençant par La Réunion
+                (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/8" target="_blank">#8</a>).</li>
+                <li><span class="chip plan">Prévu</span><strong>De nouveaux jeux d'entraînement et d'évaluation.</strong>
+                Un banc d'essai qui suit les performances selon les situations (zones urbaines et rurales, types de
+                toits, tailles et couleurs des installations, cas trompeurs comme le solaire thermique ou les
+                verrières), surtout en France. Puis un nouveau jeu d'entraînement, plus grand et au signal plus
+                propre, construit à partir des détections recoupées d'OpenPVMapper et des annotations recueillies sur
+                PV Check ; OpenStreetMap peut amorcer des données d'entraînement dans d'autres pays. Le solaire
+                thermique pourrait devenir une classe à part entière.</li>
+                <li><span class="chip prog">En cours</span><strong>De nouveaux modèles de détection.</strong>
+                Remplacer les modèles de classification et de segmentation d'origine par des modèles récents,
+                éventuellement fondés sur des modèles de fondation géospatiaux, entraînés sur plusieurs résolutions
+                (environ 5 à 30 cm) pour tourner dans d'autres pays sans réentraînement pays par pays
+                (<a href="https://github.com/gabrielkasmi/deeppvmapper/issues/11" target="_blank">#11</a>). Un premier
+                modèle de segmentation léger (SegFormer-B0, 3,7 M de paramètres) égale déjà le modèle actuel. Le
+                double objectif : pousser la précision le plus loin possible, et garder un DeepPVMapper-lite qui tourne
+                avec 4 à 8 Go de mémoire GPU. Les poids et leurs fiches sont publiés sur
+                <a href="https://huggingface.co/gabrielkasmi/bdappv-models" target="_blank">Hugging Face</a>.</li>
+            </ul>
+
         </div>
     </section>
 

@@ -1,8 +1,8 @@
 ---
 layout: default
-title: "Known Issues &middot; DeepPVMapper"
-description: "What DeepPVMapper's rooftop PV registry currently gets wrong, why, and how to report a problem — detection limits, geometry precision, attribute uncertainty, and utility-scale misclassification."
-og_description: "What the registry currently gets wrong, why, and how to report a problem."
+title: "Known Limitations &middot; DeepPVMapper"
+description: "What the OpenPVMapper rooftop PV database currently gets wrong, why, and how to report a problem — detection limits, geometry precision, attribute uncertainty, and utility-scale misclassification."
+og_description: "What the database currently gets wrong, why, and how to report a problem."
 og_image: ""
 body_class: "has-back-to-top"
 nav_active: "data"
@@ -10,7 +10,7 @@ head_include: "pages/known-issues/head.html"
 scripts_include: "pages/known-issues/scripts.html"
 header_html: |2-
   <div class="container">
-      <h1 class="title">Known Issues</h1>
+      <h1 class="title">Known Limitations</h1>
       <div class="quick-links">
           <a href="data.html" class="quick-link">&larr; Back to Data</a>
           <a href="data.html#map-section" class="quick-link">Interactive map</a>
@@ -22,8 +22,8 @@ header_html: |2-
         <div class="container">
             <div class="issues-prose issues-prose-intro">
                 <p>
-                    No automated registry built from remote sensing and heuristics is ever perfectly accurate,
-                    and DeepPVMapper is no exception. This page is a plain account of where the current version
+                    No database built from remote sensing and heuristics is ever perfectly accurate, and
+                    OpenPVMapper is no exception. This page is a plain account of where the current version (2027.01)
                     falls short, why, and what to do if you spot one of these problems &mdash; or something
                     else entirely &mdash; on the <a href="data.html#map-section">interactive map</a>.
                 </p>
@@ -44,42 +44,69 @@ header_html: |2-
             <div class="issue-category">
                 <h3>Detection completeness &mdash; false positives &amp; missed installations</h3>
                 <p>
-                    The detection pipeline works from aerial/satellite imagery and a learned model, not a
-                    ground survey &mdash; so a small share of installations are missed (shadowed roofs, small
-                    or unusual arrays, imagery gaps), and a small share of detections aren't real installations
-                    at all (reflective surfaces, skylights, some roof patterns that resemble panels from above).
+                The detection works from aerial imagery and a learned model, not a ground survey. A share of
+                installations is missed (shadowed or very small arrays, unusual layouts), and some detections
+                are not PV at all: solar thermal collectors, skylights and glass roofs, some roof patterns that
+                look like panels from above. Rows seen by a single source are the least reliable; rows seen by
+                two independent sources or validated by a person are much safer (see
+                <a href="openpvmapper.html">OpenPVMapper</a>).
                 </p>
                 <p class="issue-fix">Fix: use <strong>Add missing installation</strong> or <strong>False positive</strong> directly on the map.</p>
             </div>
 
             <div class="issue-category">
-                <h3>Geometry precision</h3>
+                <h3>Recent installations where the imagery is older</h3>
                 <p>
-                    Polygon outlines are extracted automatically and can be offset from the true roof edge,
-                    especially on complex, multi-plane, or tightly packed rooftops &mdash; the array is real,
-                    but its exact footprint on the map may not be pixel-perfect.
+                IGN renews its aerial imagery d&eacute;partement by d&eacute;partement, about every three
+                years. Where the latest image dates from 2023, installations built since then are not in the
+                database yet, unless another source (OpenStreetMap, a contributor) already has them. They will
+                appear when newer imagery is published.
+                </p>
+                <p class="issue-fix">Fix: use <strong>Add missing installation</strong> on the map.</p>
+            </div>
+
+            <div class="issue-category">
+                <h3>Geometry precision &amp; split arrays</h3>
+                <p>
+                Outlines drawn by the segmentation model can be offset from the true roof edge, especially on
+                complex, multi-plane or tightly packed roofs. An array spanning several roof planes may be one row
+                or several, and adjacent arrays are sometimes merged. Outlines from OpenStreetMap or from manual
+                labels are used first when they exist.
                 </p>
                 <p class="issue-fix">Fix: use <strong>Redraw</strong> on the installation's popup to trace the corrected outline.</p>
             </div>
 
             <div class="issue-category">
-                <h3>Attribute uncertainty</h3>
+                <h3>Estimated capacity, tilt and azimuth</h3>
                 <p>
-                    Surface, tilt, azimuth, and installation year are estimated from imagery and metadata
-                    heuristics, not measured on site or self-reported by an owner &mdash; treat them as
-                    reasonable estimates rather than exact figures, particularly for older installations where
-                    the underlying imagery is coarser.
+                Capacity is estimated from the panel surface, not declared by the owner, and tends to be low:
+                about 0.83 of the registered capacity in median on matched installations. Tilt and azimuth are
+                measured on the IGN LiDAR HD point cloud for most installations; elsewhere they come from a
+                photogrammetric surface model or from the median of similar installations
+                (<code>tilt_method</code>, <code>azimuth_method</code>). Treat them as estimates.
                 </p>
                 <p class="issue-fix">Fix: use <strong>Report an issue</strong> &rarr; "Missing or incorrect attributes".</p>
             </div>
 
             <div class="issue-category">
-                <h3>Utility-scale plants misclassified as rooftop</h3>
+                <h3>Dating is a first sighting, not a commissioning date</h3>
                 <p>
-                    The detection pipeline is tuned for rooftop arrays. Occasionally a ground-mounted,
-                    utility-scale solar farm gets picked up and classified as a rooftop system instead &mdash;
-                    there isn't yet a fully robust automatic filter for this distinction, so a handful of these
-                    slip through into the registry.
+                <code>first_seen</code> is the first year an installation is visible on imagery (or mentioned in
+                an energy performance certificate). It was built that year at the latest, somewhere in the
+                interval since the previous image, about three years. Installations already visible on the oldest
+                image are counted in its year, and about one row in eight has no date because its image series is
+                too short or too noisy.
+                </p>
+                <p class="issue-fix">Fix: use <strong>Report an issue</strong> &rarr; "Missing or incorrect attributes".</p>
+            </div>
+
+            <div class="issue-category">
+                <h3>Ground-mounted plants &amp; PV greenhouses</h3>
+                <p>
+                The database covers PV on buildings and car-park canopies. Ground-mounted plants and agrivoltaics
+                are out of scope: they are kept in the file but marked as removed (<code>validated = False</code>),
+                and a few may still slip through. PV greenhouses are the largest gap: many are missed, which makes
+                the 100&ndash;250&nbsp;kWp class the least complete.
                 </p>
                 <p class="issue-fix">Fix: use <strong>Report an issue</strong> &rarr; "Looks like a utility-scale plant".</p>
             </div>
