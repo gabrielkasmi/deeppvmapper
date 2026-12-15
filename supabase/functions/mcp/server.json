@@ -3,7 +3,7 @@
   "name": "io.github.gabrielkasmi/deeppvmapper",
   "title": "DeepPVMapper",
   "description": "OpenPVMapper: 1.33M rooftop and canopy PV installations in France, with confidence scores, queryable in natural language.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "websiteUrl": "https://deeppvmapper.fr",
   "repository": {
     "url": "https://github.com/gabrielkasmi/deeppvmapper",
