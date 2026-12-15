@@ -25,7 +25,7 @@ export async function initVersionInfo() {
     const el = document.getElementById('map-version-info');
     if (!el) return;
     try {
-        const res = await fetch(VERSION_JSON_URL);
+        const res = await fetch(VERSION_JSON_URL, { cache: 'no-cache' });   // revalidate: never show a stale release
         if (!res.ok) throw new Error(`version.json: HTTP ${res.status}`);
         const releases = await res.json();
         const current = Array.isArray(releases) ? releases[0] : null;
