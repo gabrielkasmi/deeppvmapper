@@ -109,43 +109,42 @@ header_html: |2-
                 </div>
                 <div class="chat-turn">
                     <div class="chat-tool-row">
-                        <span class="chat-tool-chip">get_department_capacity_stats</span>
-                        <span class="chat-tool-chip">aggregate_detection_capacity</span>
+                        <span class="chat-tool-chip">get_detection_stats</span>
                         <span class="chat-tool-chip">search_detections</span>
                     </div>
                     <div class="chat-bubble chat-bubble--claude">
-                        <p>Charente has <strong>10,914 installations totaling 252,425&nbsp;kWp</strong>. <strong>812 (≈7.4%)</strong> are above 9&nbsp;kWp — but they account for <strong>≈18.6%</strong> of the département's capacity.</p>
-                        <p>Spatially they're not clustered: spread across well over 100 communes, mostly 1–6 per commune — consistent with scattered barns, farm buildings and commercial roofs in a mostly rural département, with a light concentration around Angoulême.</p>
+                        <p>Charente has <strong>9,241 installations totaling 127.5&nbsp;MWp</strong>. <strong>1,703 (≈18%)</strong> are above 9&nbsp;kWp, but they account for <strong>≈83%</strong> of the département's capacity (105.9&nbsp;MWp).</p>
+                        <p>Spatially they're spread out: 299 communes have at least one, and the busiest has 48. The top communes are Roumazières-Loubert (48), Ansac-sur-Vienne (47) and Angoulême (39), so there is a mix of farm and industrial roofs in the north-east and commercial roofs around Angoulême.</p>
                     </div>
                 </div>
 
                 <div class="chat-turn">
                     <div class="chat-bubble chat-bubble--user">
-                        How about Cognac and the Petite Champagne territory?
+                        How many of them appeared recently, and how much should I trust these numbers?
                     </div>
                 </div>
                 <div class="chat-turn">
                     <div class="chat-tool-row">
-                        <span class="chat-tool-chip">aggregate_detection_capacity</span>
-                        <span class="chat-tool-chip">web search</span>
+                        <span class="chat-tool-chip">get_detection_stats</span>
+                        <span class="chat-tool-chip">get_data_quality_reference</span>
                     </div>
                     <div class="chat-bubble chat-bubble--claude">
-                        <p><strong>Cognac</strong> (town): 132 installations, 617&nbsp;kWp — only 6.1% are above 9&nbsp;kWp, yet that slice is <strong>47.7%</strong> of the town's capacity.</p>
-                        <p><strong>Petite Champagne</strong> (the 16 Charente communes inside the cru): 254 installations, 2,577&nbsp;kWp — 13.0% are above 9&nbsp;kWp, representing <strong>73.6%</strong> of the zone's capacity. Both skew far more toward large systems than Charente overall (≈18.6%).</p>
-                        <p>Three towns — Barbezieux-Saint-Hilaire, Barret and Châteauneuf-sur-Charente — account for ~64% of those large installations. One curiosity: <strong>Ladiville's entire large-system footprint is a single 250&nbsp;kWp array</strong> — likely a distillery or warehouse roof, not a house.</p>
+                        <p><strong>4,060 installations (58.7&nbsp;MWp)</strong> were first seen on imagery from 2020 onwards, about 44% of the département's installations. That is a first sighting, not a commissioning date: each was built that year at the latest.</p>
+                        <p>On trust: each row carries a <code>confidence</code>. In Charente it averages 0.81, so about <strong>7,460 of the 9,241 rows are expected to be real PV</strong> (117&nbsp;MWp), and 562 have been confirmed by a person or OpenStreetMap. Nationally, precision measured on a blind sample is 77% of installations and 87% of capacity, and 95% for rows seen by two sources or more. Missing installations aren't counted: the database is not exhaustive.</p>
                     </div>
                 </div>
             </div>
 
             <div class="quality-callout">
-                <strong>Worth knowing:</strong> every answer above still carries the registry's usual caveats — estimated
-                recall of ~60% (a missing detection isn't evidence of absence), and capacity/surface/tilt figures are
-                model estimates, not surveyed measurements. The MCP server exposes a dedicated tool for this, so an
-                assistant can check how much to trust a result before stating it.
+                <strong>Worth knowing:</strong> every answer carries the database's usual caveats: it is not exhaustive
+                (a missing installation isn't evidence of absence), about one row in four of the unreviewed ones is not
+                real PV, and capacity, surface and tilt are estimates, not surveyed measurements. The MCP server exposes
+                the measured precision and each row's <code>confidence</code>, so an assistant can check how much to
+                trust a result before stating it.
             </div>
 
             <div class="access-footlink">
-                <a href="https://github.com/gabrielkasmi/deeppvmapper/blob/gh-pages/supabase/functions/mcp/DEPLOY.md" target="_blank">Server internals, tool schemas &amp; self-hosting &rarr;</a>
+                <a href="https://github.com/gabrielkasmi/deeppvmapper/tree/gh-pages/supabase/functions/mcp" target="_blank">Server source and tool schemas &rarr;</a>
             </div>
         </div>
     </section>
@@ -164,10 +163,10 @@ header_html: |2-
                 <div class="setup-step">
                     <span class="setup-step-num">1</span>
                     <div class="setup-step-body">
-                        <h3>Query detections directly</h3>
-                        <p>Detections in Gironde (département 33) with an estimated capacity above 9&nbsp;kWp:</p>
+                        <h3>Query installations directly</h3>
+                        <p>Installations in Gironde (département 33) with an estimated capacity above 9&nbsp;kWp, removed rows excluded:</p>
                         <div class="citation-box">
-                            <pre><code>curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/detections?dpt=eq.33&amp;kwp=gt.9&amp;select=id,geom,surface,kwp,first_seen" \
+                            <pre><code>curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/detections?dpt=eq.33&amp;kwp=gt.9&amp;validated=not.is.false&amp;select=array_id,kwp,first_seen,confidence" \
   -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
   -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi"</code></pre>
                         </div>
@@ -188,11 +187,16 @@ header_html: |2-
                 <div class="setup-step">
                     <span class="setup-step-num">3</span>
                     <div class="setup-step-body">
-                        <h3>Spatial queries work too</h3>
+                        <h3>Filtered searches, statistics and spatial queries</h3>
                         <p>
-                            A bounding-box endpoint (<code>get_detections_bbox</code>) and an arbitrary-geometry
-                            endpoint (<code>get_detections_in_zone</code>) return detections as GeoJSON, ready to drop
-                            onto a map — see the full contract for parameters and response shapes.
+                            <code>search_detections</code> and <code>detection_stats</code> filter any subset by
+                            département, commune, bounding box, year of first sighting, capacity, confidence or source,
+                            and return rows or grouped totals. <code>yearly_cumulative</code> gives the deployment
+                            curve, <code>get_detections_near</code> and <code>get_detections_by_rnb</code> look up a
+                            point or a building, and <code>get_detections_bbox</code> / <code>get_detections_in_zone</code>
+                            return GeoJSON ready for a map. The API is designed for a département or smaller; for the
+                            whole country, download the release. See the full contract for parameters and response
+                            shapes.
                         </p>
                     </div>
                 </div>

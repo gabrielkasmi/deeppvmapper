@@ -8,7 +8,7 @@
 // Filter changes never re-fetch anything — they just re-run applyFilters()
 // over the light points already in memory.
 
-import { IGN_ORTHO, MAX_ZOOM, POLYGON_ZOOM,
+import { IGN_ORTHO, MAX_ZOOM, POLYGON_ZOOM, SOURCE_LABELS,
          POINTS_MAX, SINGLE_FETCH_MAX, SINGLE_FETCH_RADIUS_DEG } from './config.js';
 import { S, show, hide, centroid, featureKey, logEvent, pointInGeoJSON, getSupabase,
          fetchDetectionsPoints, fetchDetectionsBBox, fetchDetectionsByAdminPoints,
@@ -438,6 +438,17 @@ let detectionPopup = null;   // the one open "baseline" popup, if any
  *  installation — a "baseline" popup, the same way any map popup sits next
  *  to the thing it describes, rather than a fixed widget elsewhere on the
  *  map. Closing it (✕, or clicking blank map) reverts to clusters. */
+function confLabel(p) {
+    if (p.validated === true) return 'Validated';
+    const c = parseFloat(p.confidence);
+    return Number.isFinite(c) ? `${Math.round(c * 100)}%` : '—';
+}
+
+function sourceNames(codes) {
+    const own = String(codes || '').split(',').filter(Boolean);
+    return own.length ? own.map(c => SOURCE_LABELS[c] || c).join(', ') : '—';
+}
+
 function showDetectionInfo(f, latlng) {
     const p = f.properties;
     const fmt = (v, d) => (v != null && !isNaN(v)) ? parseFloat(v).toFixed(d) : '—';
@@ -452,6 +463,8 @@ function showDetectionInfo(f, latlng) {
                 <tr><td>Surface</td><td><strong>${fmt(p.surface, 1)} m²</strong></td></tr>
                 <tr><td>Capacity</td><td><strong>${fmt(p.kwp, 2)} kWp</strong></td></tr>
                 <tr><td>First seen</td><td><strong>${p.first_seen || '—'}</strong></td></tr>
+                <tr><td>Confidence</td><td><strong>${confLabel(p)}</strong></td></tr>
+                <tr><td>Sources</td><td><strong>${sourceNames(p.sources)}</strong></td></tr>
                 <tr><td>Coordinates</td><td><strong>${coords}</strong>
                     <button type="button" class="fp-icon-btn" style="margin-left:4px;vertical-align:middle"
                             title="Copy coordinates" aria-label="Copy coordinates"

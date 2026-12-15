@@ -181,16 +181,19 @@ export async function downloadAreaData() {
         const features = await fetchDetectionsInZone(zoneFeature);
         if (!features.length) { flash('No data', 1500); return; }
 
-        const header = 'lat,lng,surface_m2,kwp,detection_year';
+        const header = 'array_id,lat,lng,surface_m2,kwp,first_seen,confidence,sources';
         const rows = features.map(f => {
             const c = centroid(f.geometry);
             const p = f.properties;
             return [
+                f.id ?? '',
                 c ? c[0].toFixed(6) : '',
                 c ? c[1].toFixed(6) : '',
                 p.surface != null ? parseFloat(p.surface).toFixed(2) : '',
                 p.kwp     != null ? parseFloat(p.kwp).toFixed(3)     : '',
-                p.year || ''
+                p.first_seen ?? p.year ?? '',
+                p.confidence ?? '',
+                `"${p.sources ?? ''}"`
             ].join(',');
         });
 

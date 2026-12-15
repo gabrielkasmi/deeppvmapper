@@ -64,8 +64,10 @@ export const FRANCE_BOUNDS = [[41.2, -5.3], [51.2, 9.7]];
 
 // sources: comma-separated indices baked into `detections.sources` by the
 // detection pipeline (see scripts/ — not derived, just documented here).
+// Registry codes of release 2027.01 (detections.sources = "0,1,8"; 5 = RNI, unused in the base)
 export const SOURCE_LABELS = {
-    0: 'DPVM', 1: 'FRPV', 2: 'OSM', 3: 'Manual correction', 4: 'Recall sample'
+    0: 'DPVM', 1: 'FRPV', 2: 'OSM', 8: 'DPE', 6: 'PV Check', 7: 'Expert check',
+    3: 'Manual correction', 4: 'Recall sample'
 };
 
 // IGN's ORTHOIMAGERY.ORTHOPHOTOS tile matrix is PM_0_19 (native tiles stop at

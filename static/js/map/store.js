@@ -189,7 +189,7 @@ export const S = {
         kwpMin: null, kwpMax: null,
         yearMin: null, yearMax: null,
         sources: null,           // null = all; else a Set of source indices (see SOURCE_LABELS)
-        hideFalsePositive: true,
+        confMin: null, confMax: null,   // confidence range (0–1), null = all
     },
 
     // Annotation session state (annotate.js — edit UX itself is a separate pass)

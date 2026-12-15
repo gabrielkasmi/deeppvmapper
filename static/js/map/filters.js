@@ -1,4 +1,4 @@
-// ─── Filter panel: power / year (value-snapped sliders) / source (AND) / false-positive ─
+// ─── Filter panel: power / first-seen year / confidence (value-snapped sliders) / source (AND) ─
 //
 // Pure client-side filtering over S.rawFeatures — no filter change ever
 // re-queries Supabase. renderFiltered() (from render.js) just re-runs
@@ -26,15 +26,14 @@ import { renderFiltered, refreshUnreviewedOverlay } from './render.js';
 
 // Sorted lists of actual values in the current selection — index-based
 // sliders read/write positions into these, never raw numbers directly.
-const domains = { kwp: [0, 1], year: [2015, new Date().getFullYear()] };
+const CONF_STEPS = Array.from({ length: 21 }, (_, i) => Math.round(i * 5) / 100);   // 0, 0.05 … 1
+const domains = { kwp: [0, 1], year: [2005, new Date().getFullYear()], conf: CONF_STEPS };
 
 /** Pure filter — usable from render.js and export.js alike. */
 export function applyFilters(features) {
-    const { kwpMin, kwpMax, yearMin, yearMax, sources, hideFalsePositive } = S.filters;
+    const { kwpMin, kwpMax, yearMin, yearMax, confMin, confMax, sources } = S.filters;
     return features.filter(f => {
         const p = f.properties;
-        if (hideFalsePositive && p.false_positive === true) return false;
-
         if (kwpMin != null || kwpMax != null) {
             const kwp = parseFloat(p.kwp);
             if (!Number.isFinite(kwp)) return false;   // no value -> excluded once this filter is active
@@ -43,10 +42,18 @@ export function applyFilters(features) {
         }
 
         if (yearMin != null || yearMax != null) {
-            const y = parseInt(p.last_seen, 10);
+            const y = parseInt(p.first_seen, 10);
             if (!Number.isFinite(y)) return false;
             if (yearMin != null && y < yearMin) return false;
             if (yearMax != null && y > yearMax) return false;
+        }
+
+        if (confMin != null || confMax != null) {
+            const c = parseFloat(p.confidence);
+            if (!Number.isFinite(c)) return false;
+            // confidence has 2 decimals; the epsilon keeps 0.9 inside a 0.9 bound
+            if (confMin != null && c < confMin - 1e-9) return false;
+            if (confMax != null && c > confMax + 1e-9) return false;
         }
 
         // AND, not OR: an installation must carry every checked source.
@@ -79,7 +86,7 @@ export function initFilterPanel() {
             </div>
         </div>
         <div class="fp-row">
-            <label>Last seen (year) <span class="fp-vals" id="fp-year-vals"></span></label>
+            <label>First seen (year of imagery) <span class="fp-vals" id="fp-year-vals"></span></label>
             <div class="fp-slider">
                 <div class="fp-track-line"></div>
                 <input id="fp-year-min" type="range" step="1">
@@ -95,7 +102,12 @@ export function initFilterPanel() {
             </div>
         </div>
         <div class="fp-row">
-            <label class="fp-check"><input id="fp-hide-fp" type="checkbox" checked> Remove false positives</label>
+            <label title="Probability that the installation is real PV: 1 = validated, otherwise a calibrated model estimate">Confidence <span class="fp-vals" id="fp-conf-vals"></span></label>
+            <div class="fp-slider">
+                <div class="fp-track-line"></div>
+                <input id="fp-conf-min" type="range" step="1">
+                <input id="fp-conf-max" type="range" step="1">
+            </div>
         </div>
         <div class="fp-row fp-row-unreviewed">
             <div class="fp-unreviewed-head">
@@ -121,8 +133,12 @@ export function initFilterPanel() {
     $('fp-year-min').addEventListener('change', () => applyFromSlider('year'));
     $('fp-year-max').addEventListener('change', () => applyFromSlider('year'));
 
-    panel.querySelectorAll('[data-source]').forEach(el => el.addEventListener('change', applySourcesAndFP));
-    $('fp-hide-fp').addEventListener('change', applySourcesAndFP);
+    $('fp-conf-min').addEventListener('input', () => updateSliderLabel('conf'));
+    $('fp-conf-max').addEventListener('input', () => updateSliderLabel('conf'));
+    $('fp-conf-min').addEventListener('change', () => applyFromSlider('conf'));
+    $('fp-conf-max').addEventListener('change', () => applyFromSlider('conf'));
+
+    panel.querySelectorAll('[data-source]').forEach(el => el.addEventListener('change', applySources));
     $('fp-show-unreviewed').addEventListener('change', (e) => {
         S.showUnreviewedEdits = e.target.checked;
         $('fp-unreviewed-reload').style.display = e.target.checked ? 'inline-flex' : 'none';
@@ -135,6 +151,7 @@ export function initFilterPanel() {
 
     resetSlider('kwp',  domains.kwp);
     resetSlider('year', domains.year);
+    resetSlider('conf', domains.conf);
 
     // Gear button (map corner stack) and the panel's own close (✕) both
     // toggle/close the same panel. Wired once here at boot; render.js only
@@ -148,18 +165,18 @@ export function initFilterPanel() {
 
 /** Rebind the sliders to the values actually present in this selection, and
  *  clear any power/year filter left over from the previous one — source and
- *  false-positive filters carry over, since they don't depend on the data.
+ *  confidence filters carry over, since they don't depend on the data.
  *  Called by render.js right after a new selection's light points land. */
 export function updateFilterBounds(features) {
     const kwpSet = new Set(), yearSet = new Set();
     for (const f of features) {
         const kwp = parseFloat(f.properties.kwp);
         if (Number.isFinite(kwp)) kwpSet.add(Math.round(kwp * 100) / 100);   // 2-decimal dedup keeps step count sane
-        const y = parseInt(f.properties.last_seen, 10);
+        const y = parseInt(f.properties.first_seen, 10);
         if (Number.isFinite(y)) yearSet.add(y);
     }
     domains.kwp  = kwpSet.size  ? Array.from(kwpSet).sort((a, b) => a - b)  : [0, 1];
-    domains.year = yearSet.size ? Array.from(yearSet).sort((a, b) => a - b) : [2015, new Date().getFullYear()];
+    domains.year = yearSet.size ? Array.from(yearSet).sort((a, b) => a - b) : [2005, new Date().getFullYear()];
 
     resetSlider('kwp',  domains.kwp);
     resetSlider('year', domains.year);
@@ -208,7 +225,7 @@ function updateSliderLabel(kind) {
     const minVal = values[+minEl.value], maxVal = values[+maxEl.value];
     const label = $(`fp-${kind}-vals`);
     if (!label) return;
-    const fmt = kind === 'kwp' ? (v => `${v.toFixed(1)} kWp`) : (v => v);
+    const fmt = kind === 'kwp' ? (v => `${v.toFixed(1)} kWp`) : kind === 'conf' ? (v => v.toFixed(2)) : (v => v);
     label.textContent = `${fmt(minVal)} – ${fmt(maxVal)}`;
 }
 
@@ -224,6 +241,9 @@ function applyFromSlider(kind) {
     if (kind === 'kwp') {
         S.filters.kwpMin = full ? null : minVal;
         S.filters.kwpMax = full ? null : maxVal;
+    } else if (kind === 'conf') {
+        S.filters.confMin = full ? null : minVal;
+        S.filters.confMax = full ? null : maxVal;
     } else {
         S.filters.yearMin = full ? null : minVal;
         S.filters.yearMax = full ? null : maxVal;
@@ -231,11 +251,10 @@ function applyFromSlider(kind) {
     renderFiltered();
 }
 
-function applySourcesAndFP() {
+function applySources() {
     const checkedSources = new Set(
         Array.from(document.querySelectorAll('[data-source]:checked')).map(el => el.dataset.source)
     );
     S.filters.sources = checkedSources.size ? checkedSources : null;
-    S.filters.hideFalsePositive = $('fp-hide-fp').checked;
     renderFiltered();
 }

@@ -1,8 +1,8 @@
 # OpenPVMapper Public Data Contract
 
-**Contract version:** 0.1
+**Contract version:** 0.2 (data release 2027.01)
 
-**Registry:** OpenPVMapper PV Detection Registry
+**Registry:** OpenPVMapper, open database of photovoltaic installations on buildings and car-park canopies
 
 **Access:** Public, read-only
 
@@ -10,23 +10,22 @@
 
 **Coordinate reference system:** WGS 84 (EPSG:4326)
 
-**Geographical coverage:** Metropolitan France (Mainland and Corsica)
+**Geographical coverage:** Metropolitan France (mainland and Corsica, 96 départements)
 
 ## 1. Scope
 
-The DeepPVMapper Public Data Contract defines the public programmatic interface to the **DeepPVMapper PV Detection Registry**.
+This contract defines the public programmatic interface to the **OpenPVMapper** database: available resources,
+parameters, response shapes, recommended filtering and licensing terms.
 
-The registry contains georeferenced detections of photovoltaic installations in France, together with estimated physical attributes, temporal information, source provenance, and selected reference-data matches.
+The meaning of every column (how it is computed, fill rates, caveats) is documented once, in the
+[data documentation](https://deeppvmapper.fr/content/data-documentation.html). This contract refers to it rather than
+repeating it.
 
-The public interface provides:
+The live API serves the **current release** (2027.01). Previous releases remain available as versioned bulk files
+(section 15).
 
-* access to individual detection records;
-* spatial queries;
-* geographic-zone extraction;
-* pre-computed département-level statistics;
-* versioned bulk releases of the registry.
-
-This document defines the public data contract: available resources, field definitions, data types, spatial and temporal semantics, recommended filtering, data-quality characteristics, and licensing terms.
+The API is meant for queries at the scale of a **département or smaller** (a commune, a bounding box, a building, a
+point). For national-scale work, download the bulk release.
 
 ## 2. Access
 
@@ -36,333 +35,286 @@ This document defines the public data contract: available resources, field defin
 https://zelhliylrlktnasircwp.supabase.co
 ```
 
-The API follows the [PostgREST](https://postgrest.org/en/stable/references/api/tables_views.html) query conventions.
+The API follows the [PostgREST](https://postgrest.org/en/stable/references/api/tables_views.html) conventions: tables
+under `/rest/v1/<table>`, functions under `POST /rest/v1/rpc/<function>` with a JSON body.
 
-## 2.2 Authentication
+### 2.2 Authentication
 
-The public API is accessible using the project's **Supabase publishable API key**.
-
-No account or user registration is required.
-
-Public requests should include the following headers:
+No account or registration is required. Every request carries the project's **publishable key**, the same one the
+website uses:
 
 ```http
 apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi
 Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi
 ```
 
-The publishable key is intended for public client-side use and does not grant access to private project resources. Access to public resources is controlled by the API's server-side access policies.
-
-Example:
+The publishable key is meant for public client-side use. It grants read access to the public resources listed here
+and nothing else.
 
 ```bash
-curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/detections?select=id,surface,kwp,dpt&limit=5" \
+curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/rpc/release_info" -X POST \
   -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
   -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi"
 ```
 
-## 3. Resources
+### 2.3 Limits
 
-The API exposes four query resources.
+Each request is limited to 10 seconds of database time. Functions cap the number of returned rows (see each
+function). Paginate with `offset_n` (functions) or `Range` / `offset` (table).
 
-| Resource                 | Method | Purpose                                               |
-| ------------------------ | ------ | ----------------------------------------------------- |
-| `detections`             | `GET`  | Query individual detection records                    |
-| `get_detections_bbox`    | `POST` | Query detections within a bounding box                |
-| `get_detections_in_zone` | `POST` | Query detections within an arbitrary GeoJSON geometry |
-| `dept_*_stats`           | `POST` | Retrieve département-level aggregates                 |
+## 3. Default view
 
+The database holds **every row** produced for the release, including the ones that were removed (false positives,
+ground-mounted plants, duplicates…), with `validated = false` and `confidence = 0`. The **default view** is
+`validated is not false`: 1,333,544 installations, 13.69 GWp. Every figure on the website uses it.
 
-## 4. Detection Registry
+- All functions (sections 5–6) apply the default view unless `include_removed: true` is passed.
+- The `detections` table (section 4) returns every row: add `validated=not.is.false` yourself.
 
-### `GET /rest/v1/detections`
+## 4. Resources
 
-Returns records from the DeepPVMapper detection registry.
+| Resource | Method | Purpose |
+| --- | --- | --- |
+| `detections` | `GET` | The table itself, with PostgREST filtering |
+| `search_detections` | `POST` | Filtered, paginated list of installations |
+| `detection_stats` | `POST` | Totals, or totals grouped by a dimension, for any filtered subset |
+| `yearly_cumulative` | `POST` | Deployment curve: installations and capacity by year of first sighting |
+| `get_detection` | `POST` | One or more installations by `array_id` (removed ones included) |
+| `get_detections_near` | `POST` | Installations around a point |
+| `get_detections_by_rnb` | `POST` | Installations on given RNB buildings |
+| `get_detections_bbox` | `POST` | GeoJSON features in a bounding box (map viewport) |
+| `get_detections_in_zone` | `POST` | GeoJSON features inside an arbitrary geometry |
+| `dept_capacity_stats`, `dept_yearly_stats`, `dept_source_stats` | `POST` | Pre-computed département aggregates |
+| `release_info` | `POST` | Release version, counts, source codes, measured precision, licence |
 
-The endpoint supports standard PostgREST filtering, column selection, ordering, and pagination.
+### 4.1 `GET /rest/v1/detections`
 
-#### Example
+Standard PostgREST filtering, column selection, ordering and pagination. Always select columns explicitly and filter
+on `dpt`, `insee` or `array_id`: unfiltered scans of the whole table will time out.
 
-Retrieve detections in département 33 with an estimated capacity above 9 kWp:
+Installations above 9 kWp in Gironde, default view:
 
 ```bash
-curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/detections?dpt=eq.33&kwp=gt.9&select=id,geom,surface,kwp,first_seen" \
+curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/detections?dpt=eq.33&kwp=gt.9&validated=not.is.false&select=array_id,kwp,first_seen,confidence,sources_list" \
   -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
   -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi"
 ```
 
-#### Query recommendations
+Useful filters: `confidence=gte.0.9`, `first_seen=gte.2020`, `sources_list=cs.{osm}` (array contains),
+`power_class=in.(P4,P5)`, `rnb_id=eq.<id>`. Add `geom` to the selection to get the geometry as GeoJSON.
 
-Use explicit column selection and pagination for large queries.
+## 5. Query functions
 
-For spatial extraction, prefer the spatial resources described below, which return geometries directly as GeoJSON.
+All functions take a JSON body and return JSON. Unless stated otherwise they share the **common filters** below; all
+are optional and combine with AND.
 
-## 5. Spatial Resources
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `dept_codes` | text[] | Département codes, e.g. `["33"]`, `["2A","2B"]` |
+| `insee_codes` | text[] | INSEE commune codes |
+| `min_lon`, `min_lat`, `max_lon`, `max_lat` | number | Bounding box (all four together) |
+| `first_seen_min`, `first_seen_max` | integer | Year of first sighting, inclusive. Rows without a date are excluded when either is set |
+| `kwp_min`, `kwp_max` | number | Estimated capacity (kWp), inclusive |
+| `confidence_min` | number | Minimum `confidence`, in [0, 1] |
+| `sources` | text[] | Rows seen by **all** of these sources, e.g. `["dpvm","osm"]` (names in section 11) |
+| `power_classes` | text[] | Any of `P1`…`P5` |
+| `validated_only` | boolean | Only rows confirmed by a person or OpenStreetMap (`validated = true`) |
+| `include_removed` | boolean | Also return removed rows (`validated = false`). Default `false` |
 
-### 5.1 Bounding-box query
+At least one place filter (département, commune or bounding box) keeps queries fast.
 
-#### `POST /rest/v1/rpc/get_detections_bbox`
+### 5.1 `search_detections`
 
-Returns detections intersecting a geographic bounding box.
+Filtered list of installations, one JSON object per row with every public column (section 7) plus `lon` / `lat`.
 
-This resource is intended primarily for map and viewport queries.
+| Extra parameter | Default | Description |
+| --- | --- | --- |
+| `with_geometry` | `false` | Add `geometry` (GeoJSON) to each row |
+| `order_by` | `array_id` | `array_id`, `kwp_desc`, `confidence_asc`, `confidence_desc`, `first_seen` |
+| `max_count` | 1,000 | At most 50,000 |
+| `offset_n` | 0 | Pagination offset |
 
-#### Parameters
+Largest installations of Charente seen since 2020:
 
-| Parameter   | Type    | Required | Description                           |
-| ----------- | ------- | -------: | ------------------------------------- |
-| `min_lon`   | number  |      Yes | Minimum longitude                     |
-| `min_lat`   | number  |      Yes | Minimum latitude                      |
-| `max_lon`   | number  |      Yes | Maximum longitude                     |
-| `max_lat`   | number  |      Yes | Maximum latitude                      |
-| `max_count` | integer |       No | Maximum number of returned detections |
+```bash
+curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/rpc/search_detections" \
+  -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
+  -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
+  -H "Content-Type: application/json" \
+  -d '{"dept_codes":["16"], "first_seen_min":2020, "order_by":"kwp_desc", "max_count":10}'
+```
 
-Default `max_count`: **2,000**.
+### 5.2 `detection_stats`
 
-#### Example
+Aggregates over the filtered subset: an array with one entry per group, or a single `all` entry without `group_by`.
+
+`group_by`: `dpt`, `insee`, `first_seen`, `power_class`, `source` (a row counts once for each of its sources),
+`validated`, `confidence_band` (`0-0.2`, `0.2-0.5`, `0.5-0.9`, `0.9-1`), `tilt_method`, `on_building`, `is_canopy`.
+
+Each entry:
+
+| Field | Description |
+| --- | --- |
+| `key` | Group value (`all` for a total) |
+| `n`, `kwp`, `mwp` | Number of rows and summed capacity |
+| `n_validated` | Rows with `validated = true` |
+| `mean_confidence` | Mean `confidence` |
+| `expected_true`, `expected_true_mwp` | Sum of `confidence` (and of `confidence × kWp`): expected number of real installations and their capacity |
+| `first_seen_median` | Median year of first sighting |
+
+```bash
+curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/rpc/detection_stats" \
+  -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
+  -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
+  -H "Content-Type: application/json" \
+  -d '{"group_by":"power_class", "dept_codes":["16"]}'
+```
+
+### 5.3 `yearly_cumulative`
+
+Parameters: `dept_codes`, `insee_codes`, `confidence_min`. Returns one row per year of first sighting:
+`year`, `n`, `mwp`, `cum_n`, `cum_mwp`. Rows without a date are left out.
+
+### 5.4 `get_detection`
+
+`{"array_ids": ["81828.0", "gen_dacf8174da697cef"]}`: GeoJSON features with every public column in `properties`, **removed rows
+included**, so a reported or removed installation can still be looked up.
+
+### 5.5 `get_detections_near`
+
+`{"lat": 45.65, "lon": 0.156, "radius_m": 300, "max_count": 20}`: installations whose geometry lies within
+`radius_m` metres (at most 5,000) of the point, closest first, each with `distance_m`. `max_count` at most 200.
+
+### 5.6 `get_detections_by_rnb`
+
+`{"rnb_ids": ["2CPMC12EFREQ"]}`: installations whose `rnb_id` is one of the given
+[RNB](https://rnb.beta.gouv.fr) building identifiers.
+
+## 6. Map and aggregate functions
+
+### 6.1 `get_detections_bbox`
+
+Parameters: `min_lon`, `min_lat`, `max_lon`, `max_lat` (required), `max_count` (default 2,000). Returns a
+GeoJSON `Feature` array for the map viewport, default view only.
 
 ```bash
 curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/rpc/get_detections_bbox" \
   -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
   -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
   -H "Content-Type: application/json" \
-  -d '{
-    "min_lon": -0.6,
-    "min_lat": 44.8,
-    "max_lon": -0.5,
-    "max_lat": 44.9,
-    "max_count": 2000
-  }'
+  -d '{"min_lon":-0.6, "min_lat":44.8, "max_lon":-0.5, "max_lat":44.9}'
 ```
 
-#### Response
+Each feature carries the public columns in `properties`, plus:
 
-Returns a GeoJSON `Feature` array.
+- `year`: same as `first_seen` (kept for compatibility);
+- `sources`: source codes as a comma-separated string (section 11), kept for compatibility.
 
-Each feature contains:
+### 6.2 `get_detections_in_zone`
 
-```json
-{
-  "type": "Feature",
-  "geometry": {},
-  "properties": {
-    "surface": 123.4,
-    "kwp": 25.0,
-    "year": 2022
-  }
-}
-```
+Parameters: `zone_geometry` (GeoJSON geometry, required), `max_count` (default 300,000). Same response as 6.1, with
+exact spatial filtering on the supplied geometry (a commune outline, a study area…).
 
-The `year` property corresponds to `first_seen`.
+### 6.3 Département aggregates
 
-The response contains a reduced attribute set intended for spatial visualization.
+Pre-computed on the default view, about 96 rows each, no parameters.
 
----
+| Function | Columns |
+| --- | --- |
+| `dept_capacity_stats` | `dpt`, `n_systems`, `total_kwp`, `rank_by_capacity` |
+| `dept_yearly_stats` | `dpt`, `year` (first sighting), `n_systems`, `total_kwp` |
+| `dept_source_stats` | `dpt`, `source_id` (section 11), `n_systems` |
 
-### 5.2 Geographic-zone query
+### 6.4 `release_info`
 
-#### `POST /rest/v1/rpc/get_detections_in_zone`
+No parameters. Version, row counts (total, default view, validated, removed), capacity of the default view, source
+codes, measured precision and licence.
 
-Returns detections contained within a supplied GeoJSON geometry.
+## 7. Columns
 
-Unlike the bounding-box resource, the query uses the supplied geometry for exact spatial filtering.
+Every public column of the release file is served, except `bbox`; the geometry column is called `geom` in the table
+and `geometry` in function responses. Definitions are in the
+[attribute reference](https://deeppvmapper.fr/content/data-documentation.html#schema).
 
-### Parameters
+| Group | Columns |
+| --- | --- |
+| Identification & location | `array_id`, `insee`, `dpt`, `rnb_id`, `geom`, `centroid_lon`, `centroid_lat` |
+| Characteristics (estimated) | `surface` (m²), `kwp`, `power_class`, `tilt`, `azimuth`, `tilt_method`, `azimuth_method`, `on_building`, `is_canopy` |
+| Dating | `first_seen`, `date_comment` |
+| Sources & confidence | `sources_list`, `n_sources`, `frpv_proba`, `validated`, `confidence`, `pvcheck_score` |
 
-| Parameter       | Type             | Required | Description                           |
-| --------------- | ---------------- | -------: | ------------------------------------- |
-| `zone_geometry` | GeoJSON Geometry |      Yes | Query geometry                        |
-| `max_count`     | integer          |       No | Maximum number of returned detections |
+`array_id` is the persistent identifier: quote it when reporting an installation. To follow an installation from
+2026.07, use `id_table.parquet` in the bulk release.
 
-Default `max_count`: **300,000**.
+### 7.1 Compatibility columns
 
-#### Example
+Kept so that clients written for contract 0.1 (release 2026.07) keep working. Do not use them in new code.
 
-```bash
-curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/rpc/get_detections_in_zone" \
-  -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
-  -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "zone_geometry": {
-      "type": "Polygon",
-      "coordinates": [[
-        [-0.6,44.8],
-        [-0.5,44.8],
-        [-0.5,44.9],
-        [-0.6,44.9],
-        [-0.6,44.8]
-      ]]
-    }
-  }'
-```
+| Column | Value |
+| --- | --- |
+| `id` | Same as `array_id` (was an integer row number in 2026.07) |
+| `sources` | `sources_list` as comma-separated codes (section 11) |
+| `false_positive` | `validated is false` |
 
-The response is a GeoJSON `Feature` array.
-
-This resource can be used with administrative boundaries or arbitrary study-area geometries.
-
-## 6. Aggregate Resources
-
-Pre-computed aggregate resources are provided for département-level analysis.
-
-| Resource              | Output                                                          |
-| --------------------- | --------------------------------------------------------------- |
-| `dept_capacity_stats` | Capacity and system counts by département                       |
-| `dept_yearly_stats`   | System counts and capacity by département and `first_seen` year |
-| `dept_source_stats`   | System counts by département and source                         |
-
-Each resource returns approximately 94–96 département-level records.
-
-### `dept_capacity_stats`
-
-Returns:
-
-```text
-dpt
-n_systems
-total_kwp
-rank_by_capacity
-```
-
-Example:
-
-```bash
-curl "https://zelhliylrlktnasircwp.supabase.co/rest/v1/rpc/dept_capacity_stats" \
-  -X POST \
-  -H "apikey: sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi" \
-  -H "Authorization: Bearer sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi"
-```
-
-## 7. Detection Schema
-
-Each detection record follows the schema below.
-
-| Field                   | Type     | Nullable | Unit / Format    | Definition                                                         |
-| ----------------------- | -------- | -------: | ---------------- | ------------------------------------------------------------------ |
-| `id`                    | integer  |       No | —                | Registry identifier                                                |
-| `geom`                  | geometry |       No | EPSG:4326        | Detected PV footprint                                              |
-| `surface`               | float    |       No | m²               | Estimated area of the detected PV array                            |
-| `kwp`                   | float    |       No | kWp              | Estimated installed DC capacity                                    |
-| `tilt`                  | integer  |       No | degrees          | Estimated panel tilt from horizontal                               |
-| `azimuth`               | integer  |       No | degrees          | Estimated orientation, clockwise from true north                   |
-| `first_seen`            | integer  |       No | year             | Earliest imagery vintage in which the installation was detected    |
-| `last_seen`             | integer  |       No | year             | Most recent imagery vintage in which the installation was detected |
-| `n_vintages`            | integer  |       No | count            | Number of distinct imagery vintages detecting the installation     |
-| `sources`               | string   |       No | comma-separated  | Detection source identifiers                                       |
-| `frpv_proba`            | float    |      Yes | [0,1]            | Probability associated with an FRPV reference-data match           |
-| `false_positive`        | boolean  |      Yes | —                | False-positive flag                                                |
-| `false_positive_source` | string   |      Yes | —                | Source of the false-positive flag                                  |
-| `insee`                 | string   |       No | INSEE code       | Commune identifier                                                 |
-| `dpt`                   | string   |       No | département code | French département identifier                                      |
-| `rnb_id`                | string   |      Yes | RNB identifier   | Matching RNB building identifier, when available                   |
-
-The `id` field identifies an individual registry record and should be included when referencing a specific detection in a data-quality report.
-
+Removed in 0.2: `last_seen`, `n_vintages`, `false_positive_source`.
 
 ## 8. Geometry
 
-Detection geometries are provided in **WGS 84 / EPSG:4326**.
+Geometries are in **WGS 84 / EPSG:4326**, as `Polygon` or `MultiPolygon`. They outline the panels, not the building.
+Car-park canopies are grouped as one row per car park, with a `MultiPolygon`.
 
-The geometry represents the footprint of the detected PV array rather than necessarily the footprint of the underlying building.
+## 9. Data semantics
 
-Depending on the detection, `geom` may be a polygon or multipolygon.
+- `surface`, `kwp`, `tilt`, `azimuth` are **estimates**, not surveyed or declared values.
+- `first_seen` is the first year the installation is **seen present** (IGN imagery, or an energy performance
+  certificate when earlier). It is not an installation or commissioning date.
+- `validated`: `true` confirmed by a person or OpenStreetMap, `false` removed, empty never reviewed.
+- `confidence`: probability that the row is a real PV installation, 1 validated, 0 removed, a calibrated model
+  estimate otherwise.
 
-## 9. Data Semantics
+## 10. Recommended filtering
 
-### 9.1 Model-derived attributes
+The default view (section 3) is the reference. Its precision, measured on 1,600 installations annotated blind, is 77%
+of installations and 87% of the capacity. For higher precision, filter on `confidence`:
 
-The following attributes are model-derived estimates:
+| Filter | Measured precision |
+| --- | --- |
+| default view | 77% |
+| `confidence >= 0.5` | 87% |
+| `confidence >= 0.9` | 95% |
+| `n_sources >= 2` | 95% |
+| `validated = true` | 97% |
 
-* `surface`
-* `kwp`
-* `tilt`
-* `azimuth`
-* `frpv_proba`
+To estimate a count or a capacity without choosing a threshold, sum `confidence` rather than counting rows
+(`expected_true` in `detection_stats`).
 
-These values should be treated as estimates rather than surveyed measurements, declared installations, or ground-truth observations.
+## 11. Source codes
 
-Methodological details and reported error characteristics are available in the [Pipeline documentation](https://deeppvmapper.fr/content/pipeline.html).
+`sources_list` holds source names. The compatibility column `sources` and `dept_source_stats` use numeric codes.
 
-### 9.2 Temporal attributes
+| Code | Name | Definition |
+| ---: | --- | --- |
+| `0` | `dpvm` | DeepPVMapper detection on IGN aerial imagery |
+| `1` | `frpv` | FRPV dataset |
+| `2` | `osm` | OpenStreetMap |
+| `3` | `correction` | Manual correction submitted on the map |
+| `4` | `annotation_recall` | Recall annotation campaigns |
+| `6` | `pvcheck` | PV Check community votes |
+| `7` | `verif_mr` | Expert verification |
+| `8` | `dpe` | Energy performance certificate (DPE) declaring PV |
 
-`first_seen` is the earliest imagery vintage in which an installation was detected.
+Code `5` is reserved and unused.
 
-`last_seen` is the most recent imagery vintage in which an installation was detected.
+## 12. Completeness
 
-These fields describe **observed presence in the available imagery**. They do not necessarily correspond to installation, commissioning, or construction dates.
-
-`n_vintages` records the number of distinct imagery vintages in which the installation was independently detected.
-
-It can be used as an additional confidence or persistence signal.
-
-### 9.3 False-positive flag
-
-`false_positive` indicates that a detection has been flagged as a false positive.
-
-A null value indicates that no false-positive status is recorded. It should not be interpreted as a confirmed true-positive classification.
-
-## 10. Recommended Filtering
-
-For applications requiring a good balance between **precision and spatial coverage**, we recommend using:
-
-```text
-frpv_proba >= 0.1
-```
-
-as a practical filtering threshold when `frpv_proba` is available.
-
-This threshold is intended as an operating point providing a useful balance between retaining detections and reducing false positives.
-
-`frpv_proba` is nullable. A null value indicates that an FRPV comparison was not available for the detection and should not be interpreted as a probability of zero.
-
-The appropriate threshold may depend on the intended application. Users performing high-precision analyses may choose a more restrictive threshold, while recall-oriented applications may retain a broader set of detections.
-
-## 11. Source Encoding
-
-The `sources` field contains one or more comma-separated source identifiers.
-
-| Index | Source            | Definition                                         |
-| ----: | ----------------- | -------------------------------------------------- |
-|   `0` | DPVM              | DeepPVMapper aerial-imagery detection pipeline     |
-|   `1` | FRPV              | Match against the FRPV reference dataset           |
-|   `2` | OSM               | OpenStreetMap contribution                         |
-|   `3` | Manual correction | Submitted through map annotation tools             |
-|   `4` | Recall sample     | Recovered during a targeted recall-annotation pass |
-
-A detection may reference multiple sources.
-
-For example:
-
-```text
-0
-```
-
-indicates a DeepPVMapper detection, while:
-
-```text
-0,1
-```
-
-indicates a detection associated with both DeepPVMapper and FRPV.
-
-## 12. Data Quality and Completeness
-
-The registry is provided **as-is** and should be considered a **PV detection dataset rather than a complete inventory of photovoltaic installations**.
-
-Under the evaluation protocol described in the Registry Audit, the current detection pipeline has an estimated **recall of approximately 0.6**.
-
-As a consequence:
-
-* a substantial fraction of existing PV installations may not be represented in the registry;
-* the absence of a detection must not be interpreted as evidence that no PV installation exists at a given location;
-* aggregate counts should be interpreted as detected-system counts rather than exhaustive installed-system counts;
-* estimates derived from the registry may be affected by incomplete detection coverage.
-
-The reported recall depends on the evaluation dataset, imagery coverage, and evaluation protocol. Refer to the [Registry Audit](https://deeppvmapper.fr/content/main-results.html) for methodological details.
+The database is **not an exhaustive inventory**. Installations missed by every source are absent, so the absence of
+a row is not evidence that no PV exists at a location, and counts are counts of known installations. Coverage depends
+on the imagery date of each département (2023 to 2026). See the
+[data documentation](https://deeppvmapper.fr/content/data-documentation.html) for the known limits.
 
 ## 13. Data Quality & Disclaimer
 
-DeepPVMapper is an **open research and collaborative data project** providing publicly accessible PV detection data and tools.
+OpenPVMapper is an **open research and collaborative data project** providing publicly accessible PV detection data and tools.
 
 The registry is provided as an open-data and research resource. It is **not a certified, exhaustive, or authoritative inventory of photovoltaic installations**, and no guarantee is made that the registry accurately or completely represents the photovoltaic installations existing at any given location or date.
 
@@ -405,7 +357,7 @@ For applications requiring stable, reproducible, or large-scale access, users sh
 
 ### 13.5 Commercial use
 
-Commercial use of the data is permitted under the applicable **CC BY 4.0** license.
+Commercial use of the data is permitted under the **ODbL 1.0** licence (section 18).
 
 Commercial use does not imply that DeepPVMapper provides data validation, certification, technical support, service-level commitments, warranties, or guarantees concerning the resulting application or service.
 
@@ -421,7 +373,7 @@ The registry and the public API are provided to support research, planning, open
 
 Users are also asked not to degrade the shared public API, for example through abusive request volumes. For large-scale processing, the versioned bulk releases should be used.
 
-The maintainers may take appropriate measures against misuse, including changing access conditions and reporting it to the relevant platforms or authorities. This section concerns the use of the API and of the project's services, and does not restrict the rights granted by the CC BY 4.0 license on the data. Removal of a detection can be requested at [gabriel.kasmi@deeppvmapper.fr](mailto:gabriel.kasmi@deeppvmapper.fr).
+The maintainers may take appropriate measures against misuse, including changing access conditions and reporting it to the relevant platforms or authorities. This section concerns the use of the API and of the project's services, and does not restrict the rights granted by the ODbL licence on the data. Removal of a detection can be requested at [gabriel.kasmi@deeppvmapper.fr](mailto:gabriel.kasmi@deeppvmapper.fr).
 
 ## 14. Reporting Issues & Discussions
 
@@ -439,7 +391,7 @@ Use [GitHub Issues](https://github.com/gabrielkasmi/deeppvmapper/issues) for **c
 * documentation errors;
 * other reproducible technical problems.
 
-When reporting an issue concerning a specific detection, include its `id` whenever possible, together with the relevant endpoint, request, error message, location, or supporting information.
+When reporting an issue concerning a specific detection, include its `array_id` whenever possible, together with the relevant endpoint, request, error message, location, or supporting information.
 
 ### GitHub Discussions
 
@@ -454,90 +406,58 @@ Use the [**🔌 API & Data Discussion**](https://github.com/gabrielkasmi/deeppvm
 
 Public feedback may be reviewed and, where appropriate, incorporated into subsequent registry updates and contract revisions.
 
-## 15. Live API vs. Bulk Releases
+## 15. Live API vs. bulk releases
 
-The live API provides access to the current registry.
+The live API serves the current release only. For national-scale processing, offline analysis or reproducible work,
+use the versioned bulk files: `full.parquet` (every row), plus one GeoParquet per region and per département.
 
-For country-scale processing, offline analysis, or repeated access to the complete dataset, use the versioned bulk releases.
-
-### Zenodo
-
-[Zenodo](https://zenodo.org/records/19188878) provides the versioned research release and permanent DOI.
-
-### Hugging Face
-
-[Hugging Face](https://huggingface.co/datasets/gabrielkasmi/openpvmapper) provides the registry in a machine-learning-friendly format.
-
-Bulk releases contain the core detection schema defined by this contract.
+- [Zenodo](https://doi.org/10.5281/zenodo.21534856): versioned releases with a permanent DOI.
+- [Hugging Face](https://huggingface.co/datasets/gabrielkasmi/openpvmapper): the same files, ML-friendly.
 
 ## 16. Versioning
 
-**Current contract version:** `0.1`
+**Current contract version:** `0.2`, data release `2027.01`.
 
-The data contract version identifies the public schema and API interface.
+| Contract | Release | Main changes |
+| --- | --- | --- |
+| 0.1 | 2026.07 | Initial contract |
+| 0.2 | 2027.01 | `array_id` identifier; `validated`, `confidence`, dating and characterisation columns; default view; query functions of section 5; `last_seen`, `n_vintages`, `false_positive_source` removed; licence ODbL |
 
-Changes affecting:
-
-* field names;
-* field types;
-* field semantics;
-* endpoint parameters;
-* response formats;
-
-will result in a new contract version.
-
-Changes to individual detection records, newly incorporated imagery, model updates, or registry corrections do not necessarily constitute a contract-version change.
-
-Bulk dataset releases are versioned independently and should be cited using their corresponding release or DOI.
+Changes to field names, types, semantics, parameters or response formats produce a new contract version. Record-level
+updates (corrections, new annotations) do not.
 
 ## 17. Usage
 
-The API operates on shared project infrastructure.
+The API runs on shared infrastructure. Prefer aggregate functions when individual rows are not needed, filter by
+place, paginate, cache repeated requests, and use the bulk release for anything national.
 
-For large-scale processing:
-
-* use the bulk releases when the complete registry is required;
-* use aggregate resources when individual detections are unnecessary;
-* use spatial resources for geographic extraction;
-* paginate large queries to the detection registry;
-* cache repeated requests where appropriate.
-
-The API is intended for programmatic access to the live registry. Bulk releases should be preferred when the complete dataset is required for offline or large-scale processing.
-
-## 18. License
+## 18. Licence
 
 ### Data
 
-The DeepPVMapper detection registry is released under **CC BY 4.0**.
+Since release 2027.01, the database is published under the
+**[Open Database License (ODbL 1.0)](https://opendatacommons.org/licenses/odbl/1-0/)**, because it includes
+OpenStreetMap data. Release 2026.07 remains under CC BY 4.0.
 
-The data may be used, copied, modified, redistributed, and incorporated into commercial applications, provided that appropriate attribution is given.
+You may use, share and adapt the data, including commercially, provided that you:
 
-There is no share-alike requirement.
+- **attribute**: "OpenPVMapper — deeppvmapper.fr", and "© OpenStreetMap contributors";
+- **share alike**: a database derived from it and made public must be under ODbL too;
+- **keep it open**: do not add technical restrictions to a public derived database.
 
-The versioned [Zenodo record](https://zenodo.org/records/19188878) provides the corresponding dataset release and recommended academic citation.
+Maps, figures and statistics produced from the data ("produced works") can be under any licence, with the
+attribution above.
 
-#### Attribution
-
-> DeepPVMapper — Gabriel Kasmi
-
-with a link to:
-
-https://deeppvmapper.fr
+The data also contains information from IGN (BD ORTHO, LiDAR HD, BD TOPO), ADEME (DPE), the Référentiel National des
+Bâtiments and FRPV.
 
 ### Code
 
-The DeepPVMapper codebase, including the API and map application, is released under the **MIT License**. See the repository [LICENSE](https://github.com/gabrielkasmi/deeppvmapper/blob/main/LICENSE).
-
+The code, including the API and the map, is under the **MIT License**. See the repository
+[LICENSE](https://github.com/gabrielkasmi/deeppvmapper/blob/main/LICENSE).
 
 ## 19. Contact
 
-For general contact:
+**Gabriel Kasmi**, [gabriel.kasmi@deeppvmapper.fr](mailto:gabriel.kasmi@deeppvmapper.fr)
 
-**Gabriel Kasmi**
-[gabriel.kasmi@deeppvmapper.fr](mailto:gabriel.kasmi@deeppvmapper.fr)
-
-For API questions, data-usage questions, and broader discussion of the public data interface, use **DeepPVMapper Discussions** on GitHub.
-
-For concrete bugs, API failures, data-quality reports, or reproducible technical issues, please raise a GitHub Issue.
-
-For research or collaboration inquiries, please use the contact information provided in the main DeepPVMapper repository.
+Questions and discussion: GitHub Discussions. Bugs, API failures and data-quality reports: GitHub Issues.

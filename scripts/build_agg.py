@@ -56,7 +56,8 @@ def log(*x): print(f"[{time.time()-t0:5.1f}s]", *x, flush=True)
 import pyarrow.parquet as pq
 from pyproj import Transformer
 
-df = pq.read_table(a.release, columns=["centroid_lon", "centroid_lat", "kWp", "n_sources", "dpt"]).to_pandas()
+df = pq.read_table(a.release, columns=["centroid_lon", "centroid_lat", "kWp", "n_sources", "dpt", "validated"]).to_pandas()
+df = df[df["validated"].ne(False).fillna(True)]   # default view (release 2027.01): removed rows are kept with validated = False
 df = df[df["centroid_lon"].notna() & df["centroid_lat"].notna() & ~df["dpt"].astype(str).str.startswith("97")]
 log(f"{len(df):,} installations (metropolitan France)")
 E, N = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True).transform(
