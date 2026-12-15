@@ -385,7 +385,7 @@ const DETAIL_SELECT =
 
 export const mcp = new McpServer({
   name: 'deeppvmapper',
-  version: '0.3.0',
+  version: '0.3.1',
   schemaAdapter: (schema) => z.toJSONSchema(schema as z.ZodType),
 })
 
@@ -394,7 +394,7 @@ mcp.tool('get_release_info', {
     'Version and headline figures of the registry release served by this API (row counts, capacity, measured ' +
     'precision, licence, documentation links, source codes). Use it to cite the data or check which release ' +
     'an answer is based on.',
-  inputSchema: z.object({}),
+  inputSchema: z.strictObject({}),
   handler: async () => {
     try {
       return textContent(await callRpc('release_info', {}))
@@ -410,7 +410,7 @@ mcp.tool('get_data_quality_reference', {
     'sources, by confidence threshold), what the confidence column means, which fields are estimates, the ' +
     'source registry, and licensing/liability terms. Call this before advising how much to trust a result for ' +
     'a specific use case — pair it with the quality_summary attached to search / aggregate results.',
-  inputSchema: z.object({}),
+  inputSchema: z.strictObject({}),
   handler: () =>
     textContent({
       release: RELEASE,
@@ -459,7 +459,7 @@ mcp.tool('get_data_quality_reference', {
     }),
 })
 
-const CapacityStatsSchema = z.object({
+const CapacityStatsSchema = z.strictObject({
   dpt: z.string().optional().describe('French département code, e.g. "33". Omit for all départements.'),
   top_n: z.number().int().positive().max(96).optional()
     .describe('If set and dpt is omitted, return only the top N départements by capacity.'),
@@ -485,7 +485,7 @@ mcp.tool('get_department_capacity_stats', {
   },
 })
 
-const YearlyStatsSchema = z.object({
+const YearlyStatsSchema = z.strictObject({
   dpt: z.string().optional().describe('French département code, e.g. "33". Omit for all départements.'),
 })
 
@@ -505,7 +505,7 @@ mcp.tool('get_department_yearly_stats', {
   },
 })
 
-const CurveSchema = z.object({
+const CurveSchema = z.strictObject({
   dpt: z.string().optional().describe('Département code. Omit for France (slower).'),
   insee: z.string().optional().describe('INSEE commune code.'),
   min_confidence: z.number().min(0).max(1).optional().describe('Keep only records with confidence >= this.'),
@@ -532,7 +532,7 @@ mcp.tool('get_capacity_curve', {
   },
 })
 
-const StatsSchema = z.object({
+const StatsSchema = z.strictObject({
   ...DetectionFilterFields,
   group_by: z
     .enum(['dpt', 'insee', 'first_seen', 'power_class', 'source', 'validated', 'confidence_band', 'tilt_method',
@@ -575,7 +575,7 @@ mcp.tool('get_detection_stats', {
   },
 })
 
-const SearchDetectionsSchema = z.object({
+const SearchDetectionsSchema = z.strictObject({
   ...DetectionFilterFields,
   order_by: z.enum(['kwp_desc', 'confidence_asc', 'confidence_desc', 'first_seen']).optional()
     .describe('Sort order (default: by id).'),
@@ -611,7 +611,7 @@ mcp.tool('search_detections', {
   },
 })
 
-const AggregateSchema = z.object({
+const AggregateSchema = z.strictObject({
   ...DetectionFilterFields,
   max_rows: z.number().int().positive().max(20000).optional().default(5000)
     .describe('Cap on the rows fetched to sum capacity; if exceeded, total_kwp is a lower bound (truncated = true).'),
@@ -651,7 +651,7 @@ mcp.tool('aggregate_detection_capacity', {
   },
 })
 
-const BboxSchema = z.object({
+const BboxSchema = z.strictObject({
   min_lon: z.number(),
   min_lat: z.number(),
   max_lon: z.number(),
@@ -674,7 +674,7 @@ mcp.tool('get_detections_in_bbox', {
   },
 })
 
-const NearSchema = z.object({
+const NearSchema = z.strictObject({
   lat: z.number().min(41).max(52).describe('Latitude (WGS84).'),
   lon: z.number().min(-6).max(10).describe('Longitude (WGS84).'),
   radius_m: z.number().positive().max(5000).optional().default(100).describe('Search radius in metres (max 5000).'),
@@ -696,7 +696,7 @@ mcp.tool('get_detections_near', {
   },
 })
 
-const RnbSchema = z.object({
+const RnbSchema = z.strictObject({
   rnb_ids: z.array(z.string()).min(1).max(1000).describe('RNB building identifiers, e.g. ["AD64KPV8D6Y7"].'),
 })
 
@@ -714,7 +714,7 @@ mcp.tool('get_detections_by_rnb', {
   },
 })
 
-const CommunityActivitySchema = z.object({
+const CommunityActivitySchema = z.strictObject({
   recent_limit: z
     .number()
     .int()
@@ -909,7 +909,7 @@ async function countDetections(filters: [string, string][]): Promise<number | nu
 
 const DEFAULT_VIEW: [string, string] = ['validated', 'not.is.false']
 
-const CountSchema = z.object({
+const CountSchema = z.strictObject({
   ...DetectionFilterFields,
   breakdown_rnb_id: z.boolean().optional().default(false)
     .describe('If true, also return how many matching records do / do not have an rnb_id.'),
@@ -950,7 +950,7 @@ mcp.tool('count_detections', {
   },
 })
 
-const SourceBreakdownSchema = z.object({
+const SourceBreakdownSchema = z.strictObject({
   dpt: z.string().optional().describe('French département code, e.g. "33". Omit for all of France.'),
 })
 
@@ -986,7 +986,7 @@ mcp.tool('get_source_breakdown', {
   },
 })
 
-const DetectionDetailsSchema = z.object({
+const DetectionDetailsSchema = z.strictObject({
   id: z.union([z.string(), z.number()])
     .describe('Identifier of the installation (`array_id`, e.g. "gen_e83959b47748ed78" or "296309.0").'),
 })
@@ -1022,7 +1022,7 @@ mcp.tool('get_detection_details', {
   },
 })
 
-const DepartmentProfileSchema = z.object({
+const DepartmentProfileSchema = z.strictObject({
   dpt: z.string().describe('French département code, e.g. "33".'),
 })
 
@@ -1063,7 +1063,7 @@ mcp.tool('get_department_profile', {
   },
 })
 
-const FieldCoverageSchema = z.object({
+const FieldCoverageSchema = z.strictObject({
   dpt: z.string().optional().describe('French département code. Omit for all of France.'),
 })
 
@@ -1114,7 +1114,7 @@ const DEFAULT_BINS: Record<string, number[]> = {
   confidence: [0, 0.2, 0.5, 0.9, 1],
 }
 
-const FieldDistributionSchema = z.object({
+const FieldDistributionSchema = z.strictObject({
   field: z.enum(['kwp', 'surface', 'tilt', 'azimuth', 'confidence', 'first_seen']).describe('Field to describe.'),
   dpt: z.string().optional().describe('French département code. Omit for all of France (slower).'),
   bin_edges: z.array(z.number()).min(2).max(25).optional()
@@ -1184,7 +1184,7 @@ mcp.tool('get_field_reference', {
   description:
     'Field-by-field documentation of an installation record: type, unit, whether it is observed or estimated, ' +
     'how to read it, and which tool filters or reports it. Call it when the user asks what a field means.',
-  inputSchema: z.object({}),
+  inputSchema: z.strictObject({}),
   handler: () =>
     textContent({
       release: RELEASE,
@@ -1218,7 +1218,7 @@ mcp.tool('get_field_reference', {
     }),
 })
 
-const SourceReferenceSchema = z.object({
+const SourceReferenceSchema = z.strictObject({
   source: z.string().optional()
     .describe('A source name, alias or code (e.g. "frpv", "OpenStreetMap", "dpe", "3"). Omit to list all.'),
 })
@@ -1244,7 +1244,7 @@ mcp.tool('get_started', {
     'START HERE. Call this first when the user is new, asks what this server can do, or asks a vague question ' +
     'about DeepPVMapper / OpenPVMapper. Returns a plain-language introduction, example questions, which tool ' +
     'answers which kind of question, a glossary and the main caveats. Reply to the user in their own language.',
-  inputSchema: z.object({}),
+  inputSchema: z.strictObject({}),
   handler: () =>
     textContent({
       what_this_is:
