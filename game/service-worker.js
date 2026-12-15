@@ -5,7 +5,7 @@
 // app shell (HTML/CSS/JS) is cached so a repeat visit opens instantly; data
 // (Supabase, IGN images) always goes straight to the network.
 
-const CACHE = 'pv-scroll-shell-v20';  // v20: pseudo filter message (auth.js, main.js, menu.js, fr.js)
+const CACHE = 'pv-scroll-shell-v21';  // v21: season 2 (config.js)
 const SHELL = [
     './', './index.html', './css/style.css',
     './js/config.js', './js/store.js', './js/auth.js', './js/image.js',

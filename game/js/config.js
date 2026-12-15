@@ -5,7 +5,7 @@
 export const SUPABASE_URL      = 'https://zelhliylrlktnasircwp.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi';
 
-export const CAMPAIGN_ID = 'season-1';
+export const CAMPAIGN_ID = 'season-2';
 
 export const BATCH_SIZE    = 12;   // cards fetched per RPC call
 export const PREFETCH_AT   = 5;    // fetch the next batch when this many cards remain
