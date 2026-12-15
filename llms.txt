@@ -25,7 +25,7 @@ DeepPVMapper grew out of a CIFRE PhD thesis conducted between Mines Paris (PSL U
 
 ## Data and code
 
-- Full registry, GeoJSON (Zenodo, permanent DOI): https://doi.org/10.5281/zenodo.21534856
+- Full registry, GeoParquet (Zenodo, permanent DOI, latest version): https://doi.org/10.5281/zenodo.18630257
 - Full registry (Hugging Face): https://huggingface.co/datasets/gabrielkasmi/openpvmapper
 - Training dataset BDAPPV (Hugging Face): https://huggingface.co/datasets/gabrielkasmi/bdappv
 - Model weights (Hugging Face): https://huggingface.co/gabrielkasmi/bdappv-models

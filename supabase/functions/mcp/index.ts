@@ -1312,7 +1312,7 @@ mcp.tool('get_started', {
         documentation: 'https://deeppvmapper.fr/content/data-documentation.html',
         changelog: 'https://deeppvmapper.fr/content/changelog.html',
         huggingface: 'https://huggingface.co/datasets/gabrielkasmi/openpvmapper',
-        zenodo: 'https://doi.org/10.5281/zenodo.21534856',
+        zenodo: 'https://doi.org/10.5281/zenodo.18630257',
         discussions: 'https://github.com/gabrielkasmi/deeppvmapper/discussions/19',
       },
     }),

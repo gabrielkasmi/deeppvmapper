@@ -411,7 +411,7 @@ Public feedback may be reviewed and, where appropriate, incorporated into subseq
 The live API serves the current release only. For national-scale processing, offline analysis or reproducible work,
 use the versioned bulk files: `full.parquet` (every row), plus one GeoParquet per region and per département.
 
-- [Zenodo](https://doi.org/10.5281/zenodo.21534856): versioned releases with a permanent DOI.
+- [Zenodo](https://doi.org/10.5281/zenodo.18630257): versioned releases with a permanent DOI.
 - [Hugging Face](https://huggingface.co/datasets/gabrielkasmi/openpvmapper): the same files, ML-friendly.
 
 ## 16. Versioning
