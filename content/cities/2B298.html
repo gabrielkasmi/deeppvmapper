@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Saint-Florent (Haute-Corse) · Données DeepPVMapper</title>
+
+    <meta name="description" content="Open-data registry of rooftop PV systems in Saint-Florent (Haute-Corse): 14 systems, 207 kWp estimated capacity. Free GeoJSON/CSV download, or explore on the map.">
+    <meta name="keywords" content="cadastre solaire Saint-Florent, open data photovoltaïque Saint-Florent, open source solar mapping Saint-Florent, panneaux solaires Saint-Florent, panneaux photovoltaïques Saint-Florent, installations solaires Saint-Florent, rooftop solar Saint-Florent, solar panels Saint-Florent France, photovoltaic Saint-Florent, solar energy Saint-Florent, PV installations Haute-Corse, panneaux solaires Haute-Corse, Corse, DeepPVMapper">
+    <meta name="author" content="Gabriel Kasmi">
+    <meta property="og:type" content="website"><meta property="og:locale" content="fr_FR">
+    <meta property="og:url" content="https://deeppvmapper.fr/content/cities/2B298.html">
+    <meta property="og:title" content="Saint-Florent (Haute-Corse) · Données DeepPVMapper">
+    <meta property="og:description" content="14 systèmes PV en toiture détectés à Saint-Florent, 207 kWc de puissance installée estimée. Données ouvertes, téléchargement gratuit.">
+    <meta property="og:image" content="https://deeppvmapper.fr/static/images/teaser.webp">
+    <link rel="canonical" href="https://deeppvmapper.fr/content/cities/2B298.html">
+
+    <link rel="icon" type="image/x-icon" href="../../static/images/favicon.ico">
+    <link rel="stylesheet" href="../../static/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+
+    <style>
+        .dept-chart-card { text-align: left; }
+        .dept-chart-card h3 { text-align: left; font-size: 0.98rem; }
+        .dept-chart-card svg { display: block; margin-top: 10px; }
+        .dept-chart-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 22px; max-width: 900px; margin: 34px auto 0;
+        }
+        .dept-back-links { text-align: center; margin-top: 40px; display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; }
+        .region-intro { max-width: 720px; margin: 0 auto 8px; text-align: left; }
+        .region-intro p { margin: 0 0 14px; line-height: 1.65; color: #495057; }
+        .region-intro p:last-child { margin-bottom: 0; }
+        .region-intro a { color: #34495e; font-weight: 600; }
+        .combo-legend {
+            display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px;
+            font-size: 0.78rem; color: #495057;
+        }
+        .combo-legend-item { display: flex; align-items: center; gap: 6px; }
+        .combo-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+        .power-class-note { font-size: 0.75rem; color: #6c757d; margin-top: 10px; line-height: 1.5; }
+        .chart-hover-target { cursor: pointer; }
+        .chart-tooltip {
+            position: fixed; pointer-events: none; background: #2c3e50; color: #fff;
+            font-size: 0.78rem; padding: 6px 10px; border-radius: 6px; opacity: 0;
+            transition: opacity 0.12s ease; z-index: 9999; white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+
+    <header class="header header--compact">
+        <div class="header-background"></div>
+        <nav class="topnav topnav--overlay">
+            <div class="container topnav-inner">
+                <a href="../../fr/index.html" class="topnav-logo">DeepPVMapper</a>
+                <div class="topnav-links">
+                    <a href="../../fr/content/about.html" class="topnav-link">À propos</a>
+                    <a href="../../fr/content/data.html" class="topnav-link is-active">Données</a>
+                    <a href="../../fr/content/software.html" class="topnav-link">Logiciels</a>
+                    <a href="../../fr/content/contribute.html" class="topnav-link">Contribuer</a>
+                    <a href="../../fr/content/outlook.html" class="topnav-link">Cas d'usage</a>
+                    <span class="topnav-break" aria-hidden="true"></span>
+                    <div class="dropdown">
+                        <span class="topnav-link dropdown-btn">Documentation ▾</span>
+                        <div class="dropdown-content">
+                            <a href="../../fr/content/pipeline.html" class="dropdown-item">DeepPVMapper<span class="dropdown-item-sub">Architecture de détection et déploiement</span></a>
+                            <a href="../../fr/content/openpvmapper.html" class="dropdown-item">OpenPVMapper<span class="dropdown-item-sub">Méthodologie de la base multi-sources</span></a>
+                        </div>
+                    </div>
+                    <div class="dropdown">
+                        <span class="topnav-link dropdown-btn">Publications ▾</span>
+                        <div class="dropdown-content">
+                            <a href="../publications.html" class="dropdown-item">Articles et prépublications<span class="dropdown-item-sub">Articles revus par les pairs, prépublications et posters</span></a>
+                            <a href="../in-press.html" class="dropdown-item">Presse<span class="dropdown-item-sub">Vulgarisation et couverture médiatique</span></a>
+                        </div>
+                    </div>
+                    <span class="topnav-lang" role="group" aria-label="Langue"><a href="#lang-en" hreflang="en" lang="en" class="">EN</a><a href="#lang-fr" hreflang="fr" lang="fr" class="is-active" aria-current="true">FR</a></span>
+                </div>
+            </div>
+        </nav>
+        <div class="container">
+            <a href="../../fr/index.html" class="back-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5"></path><path d="M5 9.5V21h14V9.5"></path></svg>Home</a>
+            <h1 class="title">Saint-Florent</h1>
+            <p class="title-region">Haute-Corse · Corse</p>
+        </div>
+    </header>
+
+    <section>
+        <div class="container">
+            <div class="region-intro">
+                <p>Saint-Florent est une commune d'Haute-Corse, en Corse. Lors du dernier recensement, elle comptait 1&nbsp;694 habitants.</p>
+            <p>14 installations PV en toiture, pour un total de 207 kWc, ont été identifiées à Saint-Florent par OpenPVMapper, ce qui place la commune au 50e rang en Haute-Corse, sur 165 communes avec détections. Ces détections couvrent la période 2011–2024. <a href="../map.html?insee=2B298&amp;dept=2B">Cliquez ici pour les voir sur la carte</a>.</p>
+            </div>
+
+            <div class="validation-stats">
+                <div class="stat-item">
+                    <span class="stat-number">14</span>
+                    <span class="stat-label">Systèmes PV détectés</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-number">207 kWc</span>
+                    <span class="stat-label">Puissance installée estimée</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-number">n°&nbsp;50</span>
+                    <span class="stat-label">au classement par puissance installée, sur 165 communes en Haute-Corse</span>
+                </div>
+            </div>
+
+            <div class="dept-chart-grid">
+                <div class="hub-card dept-chart-card">
+                    <h3>Répartition des sources</h3>
+                    <svg viewBox="0 0 180 180" width="100%" height="180" role="img" aria-label="Parts des combinaisons de sources"><path class="chart-hover-target" d="M 90.0 4.0 A 86.0 86.0 0 1 1 22.8 143.6 L 44.7 126.2 A 58.0 58.0 0 1 0 90.0 32.0 Z" fill="#34495e" data-tip="DPVM seul&nbsp;: 64&nbsp;%"></path><path class="chart-hover-target" d="M 22.8 143.6 A 86.0 86.0 0 0 1 52.7 12.5 L 64.8 37.7 A 58.0 58.0 0 0 0 44.7 126.2 Z" fill="#7f8fa6" data-tip="DPVM + FRPV&nbsp;: 29&nbsp;%"></path><path class="chart-hover-target" d="M 52.7 12.5 A 86.0 86.0 0 0 1 90.0 4.0 L 90.0 32.0 A 58.0 58.0 0 0 0 64.8 37.7 Z" fill="#c0392b" data-tip="FRPV seul&nbsp;: 7&nbsp;%"></path></svg><div class="combo-legend"><span class="combo-legend-item"><span class="combo-swatch" style="background:#34495e"></span>DPVM seul · 64&nbsp;%</span><span class="combo-legend-item"><span class="combo-swatch" style="background:#7f8fa6"></span>DPVM + FRPV · 29&nbsp;%</span><span class="combo-legend-item"><span class="combo-swatch" style="background:#c0392b"></span>FRPV seul · 7&nbsp;%</span></div>
+                </div>
+                <div class="hub-card dept-chart-card">
+                    <h3>Répartition de la puissance installée</h3>
+                    <svg viewBox="0 0 280 130" width="100%" height="130" role="img" aria-label="Répartition de la puissance installée (échelle logarithmique)"><text x="4" y="10" font-size="8" fill="#6c757d">échelle log.</text><line x1="4" y1="110.0" x2="276" y2="110.0" stroke="#e9ecef"></line><rect class="chart-hover-target" x="16.2" y="16.0" width="29.9" height="94.0" rx="1.5" fill="#34495e" data-tip="< 9 kWc&nbsp;: 9 installations"></rect><rect class="chart-hover-target" x="70.6" y="53.4" width="29.9" height="56.6" rx="1.5" fill="#34495e" data-tip="9–36 kWc&nbsp;: 3 installations"></rect><rect class="chart-hover-target" x="125.0" y="65.2" width="29.9" height="44.8" rx="1.5" fill="#34495e" data-tip="36–100 kWc&nbsp;: 2 installations"></rect><rect class="chart-hover-target" x="179.4" y="110.0" width="29.9" height="1.0" rx="1.5" fill="#34495e" data-tip="100–250 kWc&nbsp;: 0 installations"></rect><rect class="chart-hover-target" x="233.8" y="110.0" width="29.9" height="1.0" rx="1.5" fill="#34495e" data-tip="> 250 kWc&nbsp;: 0 installations"></rect><text x="31.2" y="126" font-size="8" fill="#6c757d" text-anchor="middle">P1</text><text x="85.6" y="126" font-size="8" fill="#6c757d" text-anchor="middle">P2</text><text x="140.0" y="126" font-size="8" fill="#6c757d" text-anchor="middle">P3</text><text x="194.4" y="126" font-size="8" fill="#6c757d" text-anchor="middle">P4</text><text x="248.8" y="126" font-size="8" fill="#6c757d" text-anchor="middle">P5</text></svg>
+                </div>
+                <div class="hub-card dept-chart-card">
+                    <h3>Orientation des panneaux</h3>
+                    <svg viewBox="0 0 200 200" width="100%" height="200" role="img" aria-label="Répartition de l'orientation des panneaux (azimut)"><circle cx="100.0" cy="100.0" r="24.4" fill="none" stroke="#e9ecef" stroke-width="1"></circle><circle cx="100.0" cy="100.0" r="48.8" fill="none" stroke="#e9ecef" stroke-width="1"></circle><circle cx="100.0" cy="100.0" r="74.0" fill="none" stroke="#e9ecef" stroke-width="1"></circle><path class="chart-hover-target" d="M 92.8 63.7 A 37.0 37.0 0 0 1 107.2 63.7 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="N&nbsp;: 1 installation (8&nbsp;%)"></path><path class="chart-hover-target" d="M 130.8 79.4 A 37.0 37.0 0 0 1 136.3 92.8 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="ENE&nbsp;: 1 installation (8&nbsp;%)"></path><path class="chart-hover-target" d="M 136.3 107.2 A 37.0 37.0 0 0 1 130.8 120.6 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="ESE&nbsp;: 1 installation (8&nbsp;%)"></path><path class="chart-hover-target" d="M 161.5 141.1 A 74.0 74.0 0 0 1 141.1 161.5 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="SE&nbsp;: 2 installations (15&nbsp;%)"></path><path class="chart-hover-target" d="M 141.1 161.5 A 74.0 74.0 0 0 1 114.4 172.6 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="SSE&nbsp;: 2 installations (15&nbsp;%)"></path><path class="chart-hover-target" d="M 92.8 136.3 A 37.0 37.0 0 0 1 79.4 130.8 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="SSO&nbsp;: 1 installation (8&nbsp;%)"></path><path class="chart-hover-target" d="M 38.5 141.1 A 74.0 74.0 0 0 1 27.4 114.4 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="OSO&nbsp;: 2 installations (15&nbsp;%)"></path><path class="chart-hover-target" d="M 27.4 85.6 A 74.0 74.0 0 0 1 38.5 58.9 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="ONO&nbsp;: 2 installations (15&nbsp;%)"></path><path class="chart-hover-target" d="M 79.4 69.2 A 37.0 37.0 0 0 1 92.8 63.7 L 100.0 100.0 A 0.0 0.0 0 0 0 100.0 100.0 Z" fill="#34495e" fill-opacity="0.85" stroke="#fff" stroke-width="1" data-tip="NNO&nbsp;: 1 installation (8&nbsp;%)"></path><text x="100.0" y="14.0" font-size="9" fill="#6c757d" text-anchor="middle" dominant-baseline="middle">N</text><text x="186.0" y="100.0" font-size="9" fill="#6c757d" text-anchor="middle" dominant-baseline="middle">E</text><text x="100.0" y="186.0" font-size="9" fill="#6c757d" text-anchor="middle" dominant-baseline="middle">S</text><text x="14.0" y="100.0" font-size="9" fill="#6c757d" text-anchor="middle" dominant-baseline="middle">O</text></svg>
+                </div>
+            </div>
+
+            <div class="report-issue-card">
+                <h3>Quelque chose d'anormal&nbsp;?</h3>
+                <p>Signalez-le&nbsp;: vous contribuerez à améliorer la qualité des données pour Saint-Florent (2B298) et pour toute la France.</p>
+                <textarea id="report-comment" rows="3" placeholder="Qu'est-ce qui semble incorrect&nbsp;? Un nombre qui paraît faux, un système mal classé…"></textarea>
+                <button type="button" id="report-issue-btn" class="btn" data-target-label="Saint-Florent (2B298)">Signaler un problème</button>
+            </div>
+
+            <div class="dept-back-links">
+                <a href="../data/2B.html" class="btn">← Retour au département&nbsp;: Haute-Corse</a>
+                <a href="../regions/corse.html" class="btn">← Retour à la région Corse</a>
+            </div>
+        </div>
+    </section>
+
+    <div class="chart-tooltip" id="chart-tooltip"></div>
+
+    <footer class="footer">
+        <div class="container">
+            <p>Maintenu par Gabriel Kasmi. Ce travail est publié sous licence <a href="https://github.com/gabrielkasmi/deeppvmapper/blob/main/LICENSE" target="_blank">MIT</a>.</p>
+        </div>
+    </footer>
+
+    <script src="../../static/js/script.js"></script>
+    <script>
+        (function () {
+            var tip = document.getElementById('chart-tooltip');
+            if (!tip) return;
+            document.querySelectorAll('.chart-hover-target').forEach(function (el) {
+                el.addEventListener('mousemove', function (e) {
+                    tip.textContent = el.getAttribute('data-tip') || '';
+                    tip.style.left = (e.clientX + 14) + 'px';
+                    tip.style.top = (e.clientY + 14) + 'px';
+                    tip.style.opacity = '1';
+                });
+                el.addEventListener('mouseleave', function () { tip.style.opacity = '0'; });
+            });
+        })();
+    </script>
+    <script type="application/json" id="dpm-en">{"t":[[8,"About"],[10,"Data"],[12,"Software"],[14,"Contribute"],[16,"Use Cases"],[20,"Docs ▾"],[24,"Detection architecture & deployment"],[27,"Multi-source database methodology"],[35,"Papers & Preprints"],[36,"Peer-reviewed papers, preprints & posters"],[38,"Press Coverage"],[39,"Popular-science & media coverage"],[61,"Saint-Florent is a commune of Haute-Corse, in Corse. As of the latest census it counted 1,694 inhabitants."],[63,"14 rooftop PV installations totalling 207 kWp have been identified in Saint-Florent by OpenPVMapper, ranking it 50th in Haute-Corse out of 165 communes with detections. These detections span 2011–2024. "],[64,"Click here to see it on the map"],[72,"PV systems detected"],[76,"207 kWp"],[78,"Estimated installed capacity"],[82,"#50"],[84,"by installed capacity, out of 165 communes in Haute-Corse"],[90,"Source composition"],[92,"DPVM only · 64%"],[93,"DPVM + FRPV · 29%"],[94,"FRPV only · 7%"],[98,"Installed capacity distribution"],[100,"log scale"],[109,"Panel orientation"],[114,"W"],[119,"See something odd here?"],[121,"Report it — you'll help improve data quality for Saint-Florent (2B298) and across France."],[124,"Report an issue"],[128,"← Back to Haute-Corse"],[130,"← Back to Corse"],[138,"Maintained by Gabriel Kasmi. This work is licensed under "]],"a":[[4,"href","../../index.html"],[6,"href","../about.html"],[7,"href","../data.html"],[8,"href","../software.html"],[9,"href","../contribute.html"],[10,"href","../outlook.html"],[15,"href","../pipeline.html"],[17,"href","../openpvmapper.html"],[26,"aria-label","Language"],[30,"href","../../index.html"],[55,"aria-label","Source-combination shares"],[56,"data-tip","DPVM only: 64%"],[57,"data-tip","DPVM + FRPV: 29%"],[58,"data-tip","FRPV only: 7%"],[68,"aria-label","Installed capacity distribution (log scale)"],[71,"data-tip","\u003c 9 kWp: 9 installations"],[72,"data-tip","9–36 kWp: 3 installations"],[73,"data-tip","36–100 kWp: 2 installations"],[74,"data-tip","100–250 kWp: 0 installations"],[75,"data-tip","> 250 kWp: 0 installations"],[83,"aria-label","Panel orientation (azimuth) distribution"],[87,"data-tip","N: 1 installations (8%)"],[88,"data-tip","ENE: 1 installations (8%)"],[89,"data-tip","ESE: 1 installations (8%)"],[90,"data-tip","SE: 2 installations (15%)"],[91,"data-tip","SSE: 2 installations (15%)"],[92,"data-tip","SSW: 1 installations (8%)"],[93,"data-tip","WSW: 2 installations (15%)"],[94,"data-tip","WNW: 2 installations (15%)"],[95,"data-tip","NNW: 1 installations (8%)"],[103,"placeholder","What looks wrong? A count that seems off, a system that looks misclassified..."]],"m":[["meta[property=\"og:title\"]","content","Saint-Florent (Haute-Corse) · DeepPVMapper Data"],["meta[property=\"og:description\"]","content","14 rooftop PV systems detected in Saint-Florent, 207 kWp estimated installed capacity. Open data, free to download."]],"d":"Saint-Florent (Haute-Corse) · DeepPVMapper Data"}</script><script src="../../static/js/page-lang.js"></script>
+
+
+</body></html>

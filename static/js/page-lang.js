@@ -173,6 +173,9 @@
     'Panel orientation': 'Orientation des panneaux',
     'Panel orientation (azimuth) distribution': "Répartition de l'orientation des panneaux (azimut)",
     'Source-combination shares': 'Parts des combinaisons de sources',
+    'Installed capacity share over time': 'Part de la puissance installée au fil du temps',
+    'Composition by power class': 'Composition par classe de puissance',
+    'Drag the slider to see it build up over time.': 'Faites glisser le curseur pour la voir se construire au fil du temps.',
     'log scale': 'échelle log.',
     'DPVM only': 'DPVM seul', 'FRPV only': 'FRPV seul', 'OSM only': 'OSM seul',
     'click here to see it on the map': 'cliquez ici pour les voir sur la carte',
@@ -337,6 +340,10 @@
       var n = m[1];
       if (DEPTS[n]) return '← Retour au département\u00a0: ' + n;
       return '← Retour à la région ' + n; }],
+    [/^Cities in (.+) ranked by installed capacity$/, function (m) {
+      return 'Villes ' + dIn(m[1]) + ' classées par puissance installée'; }],
+    [/^Cumulative share of installed capacity by grid cell, (.+?)\.\s+Drag the slider to see it build up over time\.$/, function (m) {
+      return 'Part cumulée de la puissance installée par maille, ' + m[1] + '. Faites glisser le curseur pour la voir se construire au fil du temps.'; }],
     [/^(.+) · DeepPVMapper Data$/, function (m) { return m[1] + ' · Données DeepPVMapper'; }],
     [/^Darker = larger share of (.+?)’s installed capacity\.$/, function (m) {
       return 'Plus la teinte est foncée, plus la part de la région ' + m[1] + ' dans la puissance installée est élevée.'; }],

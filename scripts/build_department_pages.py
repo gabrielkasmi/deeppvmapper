@@ -95,7 +95,8 @@ CITIES_PER_REGION = 25
 CITY_MIN_SYSTEMS = 10
 
 # Keep in sync with SOURCE_LABELS in static/js/map/config.js.
-SOURCE_LABELS = {0: "DPVM", 1: "FRPV", 2: "OSM", 3: "Manual correction", 4: "Recall sample"}
+SOURCE_LABELS = {0: "DPVM", 1: "FRPV", 2: "OSM", 8: "DPE", 6: "PV Check", 7: "Expert check",
+                 3: "Manual correction", 4: "Recall sample"}
 
 CHART_PURPLE = "#7248b8"
 CHART_PURPLE_LIGHT = "#c9b3e8"
