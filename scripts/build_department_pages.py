@@ -424,6 +424,15 @@ def local_aggregate(path, depts_geo=()):
             # and, unrestricted, by the commune-level capacity histogram —
             # computed once per feature either way.
             pc = power_class(kwp)
+            if year is not None:
+                ycl = YEARLY_CLS.setdefault(dpt, {}).setdefault(year, {})
+                yc2 = ycl.setdefault(SIZE_OF_PC[pc], [0, 0.0])
+                yc2[0] += 1
+                yc2[1] += kwp
+            else:
+                ud = UNDATED.setdefault(dpt, [0, 0.0])
+                ud[0] += 1
+                ud[1] += kwp
             if insee:
                 cpc = c_power_class.setdefault(insee, {})
                 cpc[pc] = cpc.get(pc, 0) + 1
@@ -559,6 +568,215 @@ def slugify(s):
 # the dept-pages planning discussion: build-time, self-contained, themed to
 # match the site exactly via plain fills rather than a client-side library
 # or committed raster images). ────────────────────────────────────────────
+
+
+# ─── Dating section (département pages) ─────────────────────────────────────
+# first_seen is the year of the first IGN aerial image on which an installation is visible, so a
+# date is an interval: the installation appeared between the previous image campaign and that one.
+# The chart therefore spreads each campaign's new capacity over the years since the previous one
+# (MWp per year), split by size, instead of piling it on the campaign year. Filled by
+# local_aggregate (--local mode only): dpt -> {year: {size: [n, kwp]}} and dpt -> [n, kwp] undated.
+YEARLY_CLS = {}
+UNDATED = {}
+SIZE_OF_PC = {"P1": "s", "P2": "m", "P3": "l", "P4": "l", "P5": "l"}
+SIZES = [("s", "&lt; 9 kWp", "#c9b3e8"), ("m", "9&ndash;36 kWp", "#9474cc"), ("l", "&ge; 36 kWp", "#4f2d86")]
+PIVOT_YEAR = 2018
+
+
+def _dating_series(yc):
+    """yc = {year: {size: [n, kwp]}} -> (floor_year, floor_n, floor_kwp, intervals, total_kwp) where
+    intervals = [(y0, y1, {size: [n, kwp]})]. Campaign years holding < 2 % of the dated rows (a few
+    tiles from a partial campaign) are folded into the next main campaign."""
+    tot_n = sum(v[0] for y in yc.values() for v in y.values())
+    if not tot_n:
+        return None
+    main = sorted(y for y, v in yc.items() if sum(x[0] for x in v.values()) >= 0.02 * tot_n)
+    if len(main) < 2:
+        return None
+    agg = {y: {} for y in main}
+    for y, v in yc.items():
+        tgt = next((m for m in main if m >= y), main[-1])
+        for sz, (n, k) in v.items():
+            a = agg[tgt].setdefault(sz, [0, 0.0])
+            a[0] += n
+            a[1] += k
+    floor = main[0]
+    intervals = [(main[i - 1], main[i], agg[main[i]]) for i in range(1, len(main))]
+    tot_k = sum(x[1] for y in agg.values() for x in y.values())
+    return (floor, sum(x[0] for x in agg[floor].values()), sum(x[1] for x in agg[floor].values()),
+            intervals, tot_k)
+
+
+def _cum_curve(ser):
+    """Share of the dated capacity visible on the images, at each campaign year: [(year, share)]."""
+    floor, _, fk, intervals, tot = ser
+    pts, c = [(floor, fk / tot)], fk
+    for _, y1, v in intervals:
+        c += sum(x[1] for x in v.values())
+        pts.append((y1, c / tot))
+    return pts
+
+
+def _interp(pts, year):
+    if year <= pts[0][0]:
+        return None if year < pts[0][0] else pts[0][1]
+    for (x0, v0), (x1, v1) in zip(pts, pts[1:]):
+        if year <= x1:
+            return v0 + (v1 - v0) * (year - x0) / (x1 - x0)
+    return pts[-1][1]
+
+
+def national_dating_curve():
+    """France reference: capacity-weighted mean of every département's own curve (each interpolated
+    between its campaigns), so a département is compared with the country on the same footing."""
+    curves = []
+    for dpt, yc in YEARLY_CLS.items():
+        ser = _dating_series(yc)
+        if ser:
+            curves.append((ser[4], _cum_curve(ser)))
+    if not curves:
+        return []
+    lo = sorted(c[1][0][0] for c in curves)[len(curves) // 2]      # median first campaign
+    hi = max(c[1][-1][0] for c in curves)
+    out = []
+    for y in range(lo, hi + 1):
+        num = den = 0.0
+        for w, pts in curves:
+            v = _interp(pts, y)
+            if v is not None:
+                num += w * v
+                den += w
+        if den:
+            out.append((y, num / den))
+    return out
+
+
+def _nice_step(vmax, n=3):
+    raw = vmax / n
+    mag = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1
+    for m in (1, 2, 2.5, 5, 10):
+        if m * mag >= raw:
+            return m * mag
+    return 10 * mag
+
+
+def build_dating_section(code, nom, nat_curve):
+    yc = YEARLY_CLS.get(code)
+    ser = _dating_series(yc) if yc else None
+    if not ser:
+        return ""
+    floor, floor_n, floor_k, intervals, tot_k = ser
+    last = intervals[-1][1]
+
+    # ---------- chart 1: pace of new capacity per campaign interval, stacked by size ----------
+    W, H, pl, pr, pt, pb = 520, 200, 40, 18, 8, 24
+    pw, ph = W - pl - pr, H - pt - pb
+    rates = [(y0, y1, {sz: (v.get(sz, [0, 0.0])[1] / (y1 - y0)) for sz, _, _ in SIZES}, v) for y0, y1, v in intervals]
+    vmax = max(sum(r[2].values()) for r in rates) or 1
+    unit, div = ("MWp", 1000.0) if vmax >= 3000 else ("kWp", 1.0)
+    step = _nice_step(vmax / div)
+    top = step * math.ceil((vmax / div) / step)
+    X = lambda y: pl + (y - floor) / (last - floor) * pw
+    Y = lambda v: pt + ph - v / top * ph
+    g = []
+    t = 0.0
+    while t <= top + 1e-9:
+        yy = Y(t)
+        g.append(f'<line x1="{pl}" x2="{W - pr}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="{CHART_GRID}" stroke-width="1"/>')
+        lab = f"{t:,.0f}".replace(",", " ") if step >= 1 else f"{t:g}"
+        g.append(f'<text x="{pl - 6}" y="{yy + 3:.1f}" font-size="10" fill="{CHART_TEXT}" text-anchor="end">{lab}</text>')
+        t += step
+    bars = []
+    for y0, y1, r, v in rates:
+        x0, x1 = X(y0) + 1.5, X(y1) - 1.5
+        base = 0.0
+        for sz, lab, col in SIZES:
+            val = r[sz] / div
+            if val <= 0:
+                continue
+            ya, yb = Y(base + val), Y(base)
+            n = v.get(sz, [0, 0.0])[0]
+            bars.append(
+                f'<rect class="chart-hover-target" x="{x0:.1f}" y="{ya:.1f}" width="{max(1, x1 - x0):.1f}" '
+                f'height="{max(0.5, yb - ya - 1):.1f}" fill="{col}" '
+                f'data-tip="{y0}&ndash;{y1} &middot; {lab}: {fmt_rate(r[sz])} per year ({n:,} installations)"></rect>')
+            base += val
+    xl = [f'<text x="{X(y):.1f}" y="{H - 6}" font-size="10" fill="{CHART_TEXT_DARK}" text-anchor="middle">{y}</text>'
+          for y in [floor] + [b for _, b, _ in intervals]]
+    axis = f'<line x1="{pl}" x2="{W - pr}" y1="{pt + ph}" y2="{pt + ph}" stroke="#adb5bd" stroke-width="1"/>'
+    chart1 = (f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="New capacity per year, by size">'
+              f'{"".join(g)}{"".join(bars)}{axis}{"".join(xl)}</svg>')
+    legend = '<div class="combo-legend">' + "".join(
+        f'<span class="combo-legend-item"><span class="combo-swatch" style="background:{c}"></span>{lab}</span>'
+        for _, lab, c in SIZES) + '</div>'
+
+    # ---------- chart 2: cumulative share visible, département vs France ----------
+    W2, H2, pl2, pr2, pt2, pb2 = 520, 150, 40, 64, 10, 22
+    pw2, ph2 = W2 - pl2 - pr2, H2 - pt2 - pb2
+    dpts = _cum_curve(ser)
+    nat = [(y, v) for y, v in nat_curve if floor <= y <= last]
+    X2 = lambda y: pl2 + (y - floor) / (last - floor) * pw2
+    Y2 = lambda v: pt2 + ph2 - v * ph2
+    g2 = []
+    for v in (0, 0.5, 1):
+        g2.append(f'<line x1="{pl2}" x2="{W2 - pr2}" y1="{Y2(v):.1f}" y2="{Y2(v):.1f}" stroke="{CHART_GRID}"/>'
+                  f'<text x="{pl2 - 6}" y="{Y2(v) + 3:.1f}" font-size="10" fill="{CHART_TEXT}" text-anchor="end">{int(v * 100)}%</text>')
+    paths = ""
+    if len(nat) >= 2:
+        d = " ".join(f"{'M' if i == 0 else 'L'}{X2(y):.1f},{Y2(v):.1f}" for i, (y, v) in enumerate(nat))
+        paths += f'<path d="{d}" fill="none" stroke="#adb5bd" stroke-width="2" stroke-dasharray="4 3"/>'
+        paths += (f'<text x="{X2(nat[-1][0]) + 6:.1f}" y="{Y2(nat[-1][1]) + 12:.1f}" font-size="10" '
+                  f'fill="{CHART_TEXT}">France</text>')
+    d = " ".join(f"{'M' if i == 0 else 'L'}{X2(y):.1f},{Y2(v):.1f}" for i, (y, v) in enumerate(dpts))
+    paths += f'<path d="{d}" fill="none" stroke="{CHART_PURPLE}" stroke-width="2"/>'
+    for y, v in dpts:
+        paths += (f'<circle class="chart-hover-target" cx="{X2(y):.1f}" cy="{Y2(v):.1f}" r="4.5" fill="{CHART_PURPLE}" '
+                  f'stroke="#fff" stroke-width="2" data-tip="{y}: {v * 100:.0f}% of the dated capacity visible"></circle>')
+    paths += (f'<text x="{X2(dpts[-1][0]) + 6:.1f}" y="{Y2(dpts[-1][1]) - 4:.1f}" font-size="10" font-weight="600" '
+              f'fill="{CHART_TEXT_DARK}">{code}</text>')
+    xl2 = "".join(f'<text x="{X2(y):.1f}" y="{H2 - 5}" font-size="10" fill="{CHART_TEXT_DARK}" text-anchor="middle">{y}</text>'
+                  for y, _ in dpts)
+    chart2 = (f'<svg viewBox="0 0 {W2} {H2}" width="100%" role="img" aria-label="Cumulative share of capacity visible">'
+              f'{"".join(g2)}{paths}{xl2}</svg>')
+
+    # ---------- key facts ----------
+    facts = []
+    dv, fv = _interp(dpts, PIVOT_YEAR), _interp(nat_curve, PIVOT_YEAR) if nat_curve else None
+    if dv is not None and floor < PIVOT_YEAR < last:
+        s = f"{(1 - dv) * 100:.0f}% of the dated capacity appeared after {PIVOT_YEAR}"
+        if fv is not None:
+            s += f" (France: {(1 - fv) * 100:.0f}%)"
+        facts.append(s + ".")
+    y0, y1, vlast = intervals[-1]
+    k_last = sum(x[1] for x in vlast.values())
+    k_before = sum(x[1] for _, _, v in intervals[:-1] for x in v.values()) + 0.0
+    s_before = sum(v.get("s", [0, 0.0])[1] for _, _, v in intervals[:-1])
+    if k_last and k_before:
+        facts.append(f"Between {y0} and {y1}, systems under 9 kWp made up "
+                     f"{vlast.get('s', [0, 0.0])[1] / k_last * 100:.0f}% of the new capacity, "
+                     f"against {s_before / k_before * 100:.0f}% over {floor}&ndash;{y0}.")
+    und = UNDATED.get(code, [0, 0.0])
+    note = (f"Date = first IGN aerial image on which the installation is visible. Each bar spreads the "
+            f"capacity that appeared between two image campaigns over the years in between. "
+            f"{fmt_rate(floor_k)} ({floor_n:,} installations) was already visible on the first image, "
+            f"in {floor}. {fmt_rate(und[1])} ({und[0]:,} installations) could not be dated.")
+    facts_html = "".join(f"<p>{f}</p>" for f in facts)
+    return (
+        '<div class="dating-card">'
+        '<h3>When did the installations appear?</h3>'
+        f'<div class="dating-facts">{facts_html}</div>'
+        f'<h4>New capacity per year ({unit}), by system size</h4>'
+        f'{chart1}{legend}'
+        '<h4>Share of the capacity already visible on the images</h4>'
+        f'{chart2}'
+        f'<p class="region-map-note">{note}</p>'
+        '</div>'
+    )
+
+
+def fmt_rate(kwp):
+    return f"{kwp / 1000:.1f} MWp".replace(".0 MWp", " MWp") if kwp >= 1000 else f"{kwp:,.0f} kWp"
+
 
 def svg_yearly_chart(yearly, width=280, height=100):
     """Bar chart of detection count by first-seen year."""
@@ -1504,6 +1722,15 @@ TEMPLATE = """<!DOCTYPE html>
         }}
         .hexbin-slider-row input[type="range"] {{ flex: 1 1 auto; }}
         .hexbin-year-label {{ font-weight: 700; color: #34495e; font-variant-numeric: tabular-nums; min-width: 3.2em; }}
+        .dating-card {{
+            max-width: 720px; margin: 34px auto 0; text-align: left;
+            border: 1px solid #e9ecef; border-radius: 8px; padding: 20px 22px;
+        }}
+        .dating-card h3 {{ font-size: 1.05rem; margin: 0 0 10px; }}
+        .dating-card h4 {{ font-size: 0.88rem; font-weight: 600; color: #495057; margin: 22px 0 6px; }}
+        .dating-card svg {{ display: block; height: auto; }}
+        .dating-facts p {{ margin: 0 0 6px; color: #34495e; line-height: 1.55; }}
+        .dating-card .region-map-note {{ line-height: 1.5; margin-top: 14px; }}
     </style>
 </head>
 <body>
@@ -1570,6 +1797,8 @@ TEMPLATE = """<!DOCTYPE html>
                 {composition_card}
                 {histogram_card}
             </div>
+
+            {dating_section}
 
             {hexbin_section}
 
@@ -2532,6 +2761,7 @@ def main():
     n_depts = len(depts_geo)
     n_city_candidates = n_city_pages = 0
 
+    nat_dating = national_dating_curve()
     for i, feature in enumerate(depts_geo, 1):
         props = feature["properties"]
         code, nom, region_code = props["code"], props["nom"], props["region"]
@@ -2662,6 +2892,7 @@ def main():
             composition_card=composition_card,
             histogram_card=histogram_card,
             hexbin_section=hexbin_section,
+            dating_section=build_dating_section(code, nom, nat_dating),
             cities_section=cities_section,
             city_request_note=build_city_request_note(nom, code),
             institutional_note=build_institutional_note(nom, "../data-documentation.html", scope="departement"),

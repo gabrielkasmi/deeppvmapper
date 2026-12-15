@@ -175,6 +175,13 @@
     'Source-combination shares': 'Parts des combinaisons de sources',
     'Installed capacity share over time': 'Part de la puissance installée au fil du temps',
     'Composition by power class': 'Composition par classe de puissance',
+    'When did the installations appear?': 'Quand les installations sont-elles apparues ?',
+    'New capacity per year (MWp), by system size': 'Nouvelle puissance par an (MWc), par taille d\u2019installation',
+    'New capacity per year (kWp), by system size': 'Nouvelle puissance par an (kWc), par taille d\u2019installation',
+    'Share of the capacity already visible on the images': 'Part de la puissance déjà visible sur les images',
+    'New capacity per year, by size': 'Nouvelle puissance par an, par taille',
+    'Cumulative share of capacity visible': 'Part cumulée de la puissance visible',
+    'Installed capacity share by grid cell over time': 'Part de la puissance installée par maille au fil du temps',
     'Drag the slider to see it build up over time.': 'Faites glisser le curseur pour la voir se construire au fil du temps.',
     'log scale': 'échelle log.',
     'DPVM only': 'DPVM seul', 'FRPV only': 'FRPV seul', 'OSM only': 'OSM seul',
@@ -321,6 +328,20 @@
       var pl = / and |, /.test(m[1]);
       return LIST(m[1]) + (pl ? ' concentrent les plus grandes parts' : ' concentre la plus grande part') + ' de la puissance de la région.'; }],
 
+    /* ---------------- dating section (département pages) ---------------- */
+    [/^(\d+)% of the dated capacity appeared after (\d{4})(?: \(France: (\d+)%\))?\.$/, function (m) {
+      return m[1] + ' % de la puissance datée est apparue après ' + m[2] + (m[3] ? ' (France : ' + m[3] + ' %)' : '') + '.'; }],
+    [/^Between (\d{4}) and (\d{4}), systems under 9 kWp made up (\d+)% of the new capacity, against (\d+)% over (\d{4})–(\d{4})\.$/, function (m) {
+      return 'Entre ' + m[1] + ' et ' + m[2] + ', les installations de moins de 9 kWc représentent ' + m[3] +
+        ' % de la nouvelle puissance, contre ' + m[4] + ' % sur ' + m[5] + '–' + m[6] + '.'; }],
+    [/^Date = first IGN aerial image on which the installation is visible\.$/, function () {
+      return 'Date = première image aérienne IGN sur laquelle l’installation est visible.'; }],
+    [/^Each bar spreads the capacity that appeared between two image campaigns over the years in between\.$/, function () {
+      return 'Chaque barre répartit la puissance apparue entre deux campagnes de prises de vue sur les années qui les séparent.'; }],
+    [/^([\d,.]+) (kWp|MWp) \(([\d,]+) installations?\) was already visible on the first image, in (\d{4})\.$/, function (m) {
+      return N(m[1]) + ' ' + U(m[2]) + ' (' + N(m[3]) + ' installation' + PL(m[3], '', 's') + ') étaient déjà visibles sur la première image, en ' + m[4] + '.'; }],
+    [/^([\d,.]+) (kWp|MWp) \(([\d,]+) installations?\) could not be dated\.$/, function (m) {
+      return N(m[1]) + ' ' + U(m[2]) + ' (' + N(m[3]) + ' installation' + PL(m[3], '', 's') + ') n’ont pas pu être datés.'; }],
     /* ---------------- shared ---------------- */
     [/^(Detections|These detections|The detections) span (.+?)([.;])$/, function (m) {
       var subj = m[1] === 'These detections' ? 'Ces détections' : 'Les détections';
@@ -349,6 +370,13 @@
       return 'Plus la teinte est foncée, plus la part de la région ' + m[1] + ' dans la puissance installée est élevée.'; }],
     [/^(.+): ([\d,.]+) MWp · #(\d+) by installed capacity in the région$/, function (m) {
       return m[1] + ' : ' + N(m[2]) + ' MWc · n°' + NB + m[3] + ' de la région en puissance installée'; }],
+    // dating section: bar tooltip, dot tooltip, size legend
+    [/^(\d{4})–(\d{4}) · (.+?): ([\d,.]+) (kWp|MWp) per year \(([\d,]+) installations?\)$/, function (m) {
+      return m[1] + '–' + m[2] + ' · ' + m[3].replace(/kWp/g, 'kWc') + ' : ' + N(m[4]) + ' ' + U(m[5]) + ' par an (' + N(m[6]) +
+        ' installation' + PL(m[6], '', 's') + ')'; }],
+    [/^(\d{4}): (\d+)% of the dated capacity visible$/, function (m) {
+      return m[1] + ' : ' + m[2] + ' % de la puissance datée visible'; }],
+    [/^([<>≥] )?([\d.]+(?:–[\d.]+)?) kWp$/, function (m) { return (m[1] || '') + m[2] + ' kWc'; }],
     [/^(\d[\d,. ]*) systems$/, function (m) { return N(m[1]) + ' système' + PL(m[1], '', 's'); }],
     [/^(\d+(?:\.\d+)?)% of capacity that year$/, function (m) { return N(m[1]) + ' % de la puissance cette année'; }],
     // orientation tooltip: "NNE: 13 installations (11%)"
