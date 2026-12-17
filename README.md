@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![HF Models](https://img.shields.io/badge/🤗%20Models-bdappv--models-orange)](https://huggingface.co/gabrielkasmi/bdappv-models)
 [![HF Dataset](https://img.shields.io/badge/🤗%20Dataset-bdappv-orange)](https://huggingface.co/datasets/gabrielkasmi/bdappv)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21534856.svg)](https://doi.org/10.5281/zenodo.21534856)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18630257.svg)](https://doi.org/10.5281/zenodo.18630257)
 [![DeepPVMapper MCP connector – tool definition quality and endpoint health on Glama](https://glama.ai/mcp/connectors/io.github.gabrielkasmi/deeppvmapper/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.gabrielkasmi/deeppvmapper)
 
 Mapping of rooftop photovoltaic installations in France from aerial imagery. This repository holds two things:
@@ -154,7 +154,7 @@ All settings live in [`config.yml`](config.yml), with comments. The ones you are
 
 | dataset | |
 |---|---|
-| **OpenPVMapper** — multi-source nationwide database of rooftop PV systems in France (DeepPVMapper detections combined with other sources) | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21534856.svg)](https://doi.org/10.5281/zenodo.21534856) |
+| **OpenPVMapper** — multi-source nationwide database of rooftop PV systems in France (DeepPVMapper detections combined with other sources) | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18630257.svg)](https://doi.org/10.5281/zenodo.18630257) |
 | **DeepPVMapper detections** — rooftop PV detections from aerial imagery over France | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19188878.svg)](https://doi.org/10.5281/zenodo.19188878) |
 | **BDAPPV** — training dataset of the models | [![HF Dataset](https://img.shields.io/badge/🤗%20Dataset-bdappv-orange)](https://huggingface.co/datasets/gabrielkasmi/bdappv) |
 | **Model weights** | [![HF Models](https://img.shields.io/badge/🤗%20Models-bdappv--models-orange)](https://huggingface.co/gabrielkasmi/bdappv-models) · earlier releases: [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.7576814.svg)](https://doi.org/10.5281/zenodo.7576814) |
