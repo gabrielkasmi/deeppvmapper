@@ -5,8 +5,8 @@ profiles (`regions/fr.yml`, `regions/ch.yml`, `regions/nl.yml`). How the profile
 [Outside France](country-agnostic.md).
 
 !!! note "One column per country"
-    Switzerland was validated by runs on five zones (December 2026); the
-    Netherlands profile is written, not yet run. Add a column with each new
+    Switzerland and the Netherlands were each validated by runs on five
+    zones (December 2026). Add a column with each new
     profile.
 
 ## Overview
@@ -20,7 +20,7 @@ profiles (`regions/fr.yml`, `regions/ch.yml`, `regions/nl.yml`). How the profile
 | Surface model | LiDAR HD MNS, then MNS Correl | swissSURFACE3D Raster | AHN DSM |
 | Reference layers | BD TOPO (WFS) + OSM | swissTLM3D (download) + OSM | BAG (WFS) + OSM |
 | OSM extract | Geofabrik, French regions | Geofabrik, `europe/switzerland` | Geofabrik, `europe/netherlands` |
-| Status | production | validated on five zones | profile written, not yet run |
+| Status | production | validated on five zones | validated on five zones |
 
 ## Imagery
 
