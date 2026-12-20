@@ -15,10 +15,10 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
-    assert r.crs and r.gsd in (0.08, 0.1, 0.2)     # declared native GSD
+    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
             assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
@@ -350,3 +350,99 @@ def test_lod2_measure_dominant_face_and_split():
     parts = two[two['parent_id'] == 11]
     assert len(parts) == 2 and abs(parts.geometry.area.sum() - 25) < 1e-6
     assert sorted(np.round(parts['azimuth'] % 360)) == [0, 180]
+
+
+# ------------------------------------------------------------ US imagery sources (sources_tiles)
+
+def _copy_conform(src, dst, crs, bands=(1, 2, 3)):
+    import shutil
+    shutil.copy(src, dst)
+    return dst
+
+
+def _index_zip(tmp_path, rows, crs, name='index'):
+    """Zipped shapefile index: rows = [(geometry, {field: value})]."""
+    import geopandas as gpd
+    import zipfile
+    d = tmp_path / ('_' + name)
+    d.mkdir()
+    gpd.GeoDataFrame([a for _, a in rows], geometry=[g for g, _ in rows], crs=crs).to_file(d / (name + '.shp'))
+    z = tmp_path / (name + '.zip')
+    with zipfile.ZipFile(z, 'w') as zf:
+        for f in d.iterdir():
+            zf.write(f, f.name)
+    return z
+
+
+def test_zip_index_extracts_only_the_tiles_of_the_zone(tmp_path, monkeypatch):
+    import zipfile
+    import sources_tiles as st
+    from pyproj import Transformer
+    # three 1 km tiles in UTM 18N, the zone covers the first one only
+    rows = [(box(x, 4500000, x + 1000, 4501000), {'Image': 't{}'.format(i)})
+            for i, x in enumerate((600000, 601000, 610000))]
+    src = tmp_path / 'boro.zip'
+    idx = _index_zip(tmp_path, rows, 32618)
+    with zipfile.ZipFile(src, 'w') as zf, zipfile.ZipFile(idx) as zi:
+        for n in zi.namelist():
+            zf.writestr('24_b_' + n, zi.read(n))
+        for i in range(3):
+            zf.writestr('t{}.jp2'.format(i), b'raster')
+    monkeypatch.setattr(st, 'remote_zip', lambda url: zipfile.ZipFile(src))
+    monkeypatch.setattr(st, 'conform', _copy_conform)
+    tr = Transformer.from_crs(32618, 4326, always_xy=True)
+    zone = shapely.ops.transform(tr.transform, box(600200, 4500200, 600800, 4500800))
+    out = tmp_path / 'out'
+    out.mkdir()
+    spec = {'urls': {2024: {'36081': 'http://x/boro.zip'}}, 'name_field': 'Image', 'suffix': '.jp2'}
+    st.download_zip_index(spec, 32618, [1, 2, 3], 2024, '36081', zone, str(out))
+    assert sorted(os.listdir(out)) == ['t0.tif']
+    with pytest.raises(RuntimeError, match='no imagery zip for zone'):
+        st.download_zip_index(spec, 32618, [1, 2, 3], 2024, '36047', zone, str(out))
+
+
+def test_tile_index_downloads_the_linked_tiles_of_the_zone(tmp_path, monkeypatch):
+    import zipfile
+    import sources_tiles as st
+    from pyproj import Transformer
+    tiles = []
+    for i in range(2):
+        z = tmp_path / 'oq25_19T{}.zip'.format(i)
+        with zipfile.ZipFile(z, 'w') as zf:
+            zf.writestr('19T{}.jp2'.format(i), b'raster')
+            zf.writestr('19T{}.jp2.aux.xml'.format(i), b'<x/>')
+        tiles.append(z.as_uri())
+    rows = [(box(330000, 4690000, 331500, 4691500), {'URL': tiles[0]}),
+            (box(340000, 4690000, 341500, 4691500), {'URL': tiles[1]})]
+    idx = _index_zip(tmp_path, rows, 6348)
+    monkeypatch.setattr(st, 'conform', _copy_conform)
+    tr = Transformer.from_crs(6348, 4326, always_xy=True)
+    zone = shapely.ops.transform(tr.transform, box(330500, 4690500, 331000, 4691000))
+    out = tmp_path / 'out'
+    out.mkdir()
+    st.download_tile_index({'index': idx.as_uri(), 'url_field': 'URL'}, 6348, [1, 2, 3], 2025, zone, str(out))
+    assert sorted(os.listdir(out)) == ['oq25_19T0.tif']
+
+
+def test_arcgis_image_asks_each_cell_in_the_working_crs(tmp_path, monkeypatch):
+    import sources_tiles as st
+    from pyproj import Transformer
+    asked = []
+
+    def fake_save(url, path, params=None):
+        asked.append((url, params))
+        with open(path, 'wb') as f:
+            f.write(b'II*\x00' + b'0' * 10)
+        return path
+
+    monkeypatch.setattr(st, '_save', fake_save)
+    monkeypatch.setattr(st, 'conform', _copy_conform)
+    tr = Transformer.from_crs(6347, 4326, always_xy=True)
+    zone = shapely.ops.transform(tr.transform, box(673010, 4575010, 673290, 4575140))
+    spec = {'urls': {2023: 'https://srv/ImageServer'}, 'size_m': 150, 'workers': 2}
+    st.download_arcgis_image(spec, 6347, 0.075, 2023, zone, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ['img_672900_4575000.tif', 'img_673050_4575000.tif',
+                                            'img_673200_4575000.tif']
+    url, p = asked[0]
+    assert url == 'https://srv/ImageServer/exportImage' and p['size'] == '2000,2000'
+    assert p['bboxSR'] == p['imageSR'] == 6347 and p['bandIds'] == '0,1,2'

@@ -1,0 +1,59 @@
+# Region profile: Massachusetts (United States), out-of-distribution test site.
+# No training data is drawn here.
+#
+# Imagery: MassGIS 2025 leaf-off orthoimagery, 15 cm (7.5 cm on Cape Cod),
+# 1,500 m tiles in UTM 18N / 19N (NAD83(2011)), one zipped 8-bit JPEG 2000 per
+# tile, listed with its link in the tile index COQ2025INDEX_POLY. The tiles of
+# zone 18N are reprojected to 19N (the working CRS). Free, attribution to
+# MassGIS. Checked on 2026-12-20.
+#
+# No surface model in pypvroof: tilt imputed.
+
+name        : us-ma
+description : Massachusetts, MassGIS orthoimagery 15 cm (2025), OSM, no surface model (OOD test site)
+
+crs : 6348                        # NAD83(2011) / UTM zone 19N (metres)
+
+# A zone is a county (5-digit FIPS, e.g. 25025 Suffolk = Boston, 25017
+# Middlesex), or a bbox.
+zone :
+  label     : county (FIPS)
+  normalize : upper
+  polygons  : {url: https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_county_500k.zip, id: GEOID, prefix: '25'}
+
+imagery :
+  gsd        : 0.15               # native GSD (m), declared (7.5 cm on Cape Cod)
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind      : tile-index        # the 2025 flight only
+    index     : https://s3.us-east-1.amazonaws.com/download.massgis.digital.mass.gov/images/coq2025_jp2/COQ2025INDEX_POLY.zip
+    url_field : URL
+
+dsm :
+  primary      : none
+  fallback     : none
+  date_column  : null
+  default_tilt : 25               # deg, rough: mostly pitched roofs (houses)
+
+osm :
+  extract : north-america/us/massachusetts
+
+# Reference layers: OSM only (NYC, Massachusetts and Connecticut building
+# footprints were imported into OSM; national or state layers can be added
+# later as 'download' layers).
+layers :
+  buildings :
+    - kind : osm
+      tags : {building: '*'}
+      not_tags : {building: ['no']}
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out)
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

@@ -1,0 +1,64 @@
+# Region profile: Connecticut (United States), out-of-distribution test site.
+# No training data is drawn here.
+#
+# Imagery: Connecticut 2023 statewide orthoimagery (CT ECO, UConn), 3 inch
+# (7.5 cm), 4 bands, leaf-off spring 2023. Tiles are not served as files: the
+# ArcGIS ImageServer is queried on a grid of 150 m cells in the working CRS
+# (the server reprojects), ~30 s per cell, 4 at a time. Free (State of
+# Connecticut / CT ECO). Checked on 2026-12-20.
+#
+# Surface model: none yet (the 2023 LiDAR surface is an ArcGIS ImageServer
+# in US feet, not a pypvroof service): tilt imputed.
+
+name        : us-ct
+description : Connecticut, CT ECO orthoimagery 7.5 cm (2023), OSM, no surface model (OOD test site)
+
+crs : 6347                        # NAD83(2011) / UTM zone 18N (metres)
+
+# A zone is a planning region (county equivalent, 5-digit FIPS: 09110 Capitol,
+# 09120 Greater Bridgeport, 09140 Naugatuck Valley, 09170 South Central = New
+# Haven, ...), or a bbox (better: the service is slow).
+zone :
+  label     : planning region (FIPS)
+  normalize : upper
+  polygons  : {url: https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_county_500k.zip, id: GEOID, prefix: '09'}
+
+imagery :
+  gsd        : 0.075              # native GSD (m): 0.25 ft
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind     : arcgis-image
+    size_m   : 150                # 2000 px a request (4000 px requests fail)
+    workers  : 4
+    band_ids : [0, 1, 2]
+    urls :
+      2023 : https://cteco.uconn.edu/ctraster/rest/services/images/Ortho_2023/ImageServer
+
+dsm :
+  primary      : none
+  fallback     : none
+  date_column  : null
+  default_tilt : 25               # deg, rough: mostly pitched roofs (houses)
+
+osm :
+  extract : north-america/us/connecticut
+
+# Reference layers: OSM only (NYC, Massachusetts and Connecticut building
+# footprints were imported into OSM; national or state layers can be added
+# later as 'download' layers).
+layers :
+  buildings :
+    - kind : osm
+      tags : {building: '*'}
+      not_tags : {building: ['no']}
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out)
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}
