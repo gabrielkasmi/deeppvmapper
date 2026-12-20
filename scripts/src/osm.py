@@ -183,19 +183,21 @@ def extract_areas(pbf, filters, crs):
 
 
 def _cache_path(cache_dir, key):
-    return os.path.join(cache_dir, 'osm_{}.parquet'.format(key))
+    return os.path.join(cache_dir, 'osm_{}.wkb.npy'.format(key))
 
 
 def _write(path, geoms, crs):
-    import geopandas as gpd
-    tmp = '{}.tmp{}'.format(path, os.getpid())
-    gpd.GeoDataFrame(geometry=list(geoms), crs=crs).to_parquet(tmp)
+    # WKB in a .npy file: no extra dependency (geopandas' parquet needs pyarrow,
+    # absent from the image), and an empty list round-trips. The CRS is the
+    # working CRS of the run, known to the reader.
+    tmp = '{}.tmp{}.npy'.format(path, os.getpid())
+    np.save(tmp, np.asarray(shapely.to_wkb(np.asarray(list(geoms), dtype=object)), dtype=object),
+            allow_pickle=True)
     os.replace(tmp, path)
 
 
 def _read(path):
-    import geopandas as gpd
-    return list(gpd.read_parquet(path).geometry.values)
+    return list(shapely.from_wkb(np.load(path, allow_pickle=True)))
 
 
 def layer_geometries(extract, zone, cache_dir, filters, key, crs, keep_pbf=False):
