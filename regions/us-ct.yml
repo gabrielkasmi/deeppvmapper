@@ -7,11 +7,13 @@
 # (the server reprojects), ~30 s per cell, 4 at a time. Free (State of
 # Connecticut / CT ECO). Checked on 2026-12-20.
 #
-# Surface model: none yet (the 2023 LiDAR surface is an ArcGIS ImageServer
-# in US feet, not a pypvroof service): tilt imputed.
+# Surface model: the CT ECO 2023 statewide LiDAR (maximum surface height,
+# first return), pypvroof service us-ct (0.4.0): an ArcGIS ImageServer in US
+# feet, requested at 1 m in UTM 18N. Public, no restrictions; USGS (3DEP)
+# acknowledged.
 
 name        : us-ct
-description : Connecticut, CT ECO orthoimagery 7.5 cm (2023), OSM, no surface model (OOD test site)
+description : Connecticut, CT ECO orthoimagery 7.5 cm (2023), OSM, 2023 LiDAR (us-ct) (OOD test site)
 
 crs : 6347                        # NAD83(2011) / UTM zone 18N (metres)
 
@@ -36,10 +38,10 @@ imagery :
       2023 : https://cteco.uconn.edu/ctraster/rest/services/images/Ortho_2023/ImageServer
 
 dsm :
-  primary      : none
+  primary      : us-ct            # pypvroof >= 0.4.0
   fallback     : none
-  date_column  : null
-  default_tilt : 25               # deg, rough: mostly pitched roofs (houses)
+  date_column  : null             # one flight (spring 2023), no date per polygon
+  default_tilt : null
 
 osm :
   extract : north-america/us/connecticut

@@ -50,6 +50,9 @@ its own polygon file (`{url, id}`).
 | `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
 | `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
+| `zip-index` | tiles inside a large remote zip, selected with the tile index inside it, read with HTTP range requests (not the whole archive); reprojected to the working CRS | `us-nyc` (NYS orthoimagery, one zip per borough) |
+| `tile-index` | a tile index (zipped shapefile) with one download link per tile; reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles) |
+| `arcgis-image` | ArcGIS ImageServer `exportImage` on a grid of cells in the working CRS (the server reprojects), a few at a time | `us-ct` (CT ECO 2023) |
 | `none` | the tiles are already in `source_images_dir` | any |
 
 ```
@@ -58,6 +61,7 @@ python download_images.py CH013 2023 --region ch   # Geneva
 DEPTS="CH013:2023" REGION=ch ./run.sh              # full run
 DEPTS="NL329:2026" REGION=nl ./run.sh              # Groot-Amsterdam
 DEPTS="EE008:2025" REGION=ee BBOX=26.60,58.33,26.85,58.42 ./run.sh   # Tartu
+DEPTS="36081:2024" REGION=us-nyc ./run.sh                          # Queens
 ```
 
 **Ingestion** (common) reads any folder of tiles that meets the input contract:
@@ -106,6 +110,9 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
 | `nl` | Beeldmateriaal HR 5-8 cm, `grid` (2026) | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
 | `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | LOD2 building models (`lod2`, not pypvroof) | ETAK (WFS, buildings); car parks and PV plants from OSM |
+| `us-nyc` | NYS orthoimagery 15 cm (2024, 2022), `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
+| `us-ma` | MassGIS 15 cm (2025), `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
+| `us-ct` | CT ECO 7.5 cm (2023), `arcgis-image` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
 
 ## Outputs
 

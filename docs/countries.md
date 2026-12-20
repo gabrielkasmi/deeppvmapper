@@ -80,6 +80,28 @@ country gets it. The sources of a role are combined with OR.
 | Access | WFS, queried per tile | national GeoPackage (4.6 GB zip, 10 GB unzipped), downloaded once into `downloads_dir`, read per tile | WFS, queried per tile | WFS, queried per tile |
 | Licence | Etalab Open Licence 2.0 | swisstopo OGD (free, attribution) | CC0 | Estonian Environment Agency open data (attribution) |
 
+## United States (out-of-distribution test sites)
+
+Three sites, run with the same pipeline but **no training data drawn from
+them**: they compare the current and the final models on imagery, buildings
+and roofs unlike the European ones. Zones are counties (5-digit FIPS, US
+Census cartographic boundaries) or a bbox. All reference layers come from OSM
+(the city and state building footprints were imported into OSM).
+
+| | New York City (`us-nyc`) | Massachusetts (`us-ma`) | Connecticut (`us-ct`) |
+|---|---|---|---|
+| Imagery | NYS orthoimagery, 15 cm (2024, 2022), 4 bands | MassGIS, 15 cm (7.5 cm on Cape Cod), 2025, leaf-off | CT ECO, 7.5 cm, 2023, leaf-off, 4 bands |
+| Access | `zip-index`: one zip per borough (Queens 2024: 667 JP2 tiles, 6.7 GB), tiles of the zone read from the remote zip | `tile-index`: index of 12,345 tiles with a link each (one zipped JP2) | `arcgis-image`: ImageServer, 150 m cells, ~30 s each |
+| Source CRS | State Plane Long Island, US feet (reprojected) | UTM 18N / 19N (18N reprojected) | Web Mercator (the server reprojects) |
+| Working CRS | EPSG:6347, UTM 18N | EPSG:6348, UTM 19N | EPSG:6347, UTM 18N |
+| Zone | borough (`36005`, `36047`, `36061`, `36081`, `36085`) | county (`25025` Suffolk = Boston) | planning region (`09170` South Central = New Haven) |
+| Surface model | none: tilt imputed (10 deg, flat roofs dominate) | none: tilt imputed (25 deg) | `us-ct` (pypvroof 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m |
+| Licence | public (NYS) | free, attribution to MassGIS | public, no restrictions (USGS acknowledgement) |
+
+No open high-resolution imagery was found on the West Coast (Los Angeles
+LARIAC: licensed to the consortium; San Francisco: coastal NOAA mosaics only;
+Washington, Oregon: licensed or commercial).
+
 ## Validation sources
 
 Not used by the pipeline: for checking a run.
