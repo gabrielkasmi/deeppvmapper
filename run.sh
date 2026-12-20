@@ -186,7 +186,7 @@ download_next() {
     else
         echo "[PREFETCH] Images D${dept}_${year}..."
         (cd "$IMAGES_BASE" && python "${CODE_DIR}/download_images.py" $dept $year \
-            ${REGION:+--region "$REGION"} ${BBOX:+--bbox "$BBOX"}) > /tmp/prefetch_img_${dept}.log 2>&1 &
+            ${REGION:+--region "$REGION"} ${BBOX:+--bbox="$BBOX"}) > /tmp/prefetch_img_${dept}.log 2>&1 &
         PREFETCH_IMG_PID=$!
     fi
     # OSM car parks (post-processing), into the department's temp folder;
