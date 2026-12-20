@@ -1,0 +1,60 @@
+# Region profile: the Netherlands (Kadaster / Beeldmateriaal Nederland, PDOK).
+#
+# Imagery: the winter (leafless) high-resolution orthophoto mosaic of
+# Beeldmateriaal, open data (CC BY 4.0), 1 km GeoTIFF tiles (YCbCr JPEG) in
+# RD New, 5 to 8 cm. 2026: one flat folder, the tile named after the
+# lower-left corner of its cell. Earlier years are stored by block / parcel
+# (BM20xx index), not templated yet. Checked on 2026-12-20.
+
+name        : nl
+description : Netherlands, Beeldmateriaal HR orthophoto (5-8 cm), BAG (PDOK WFS), AHN + OSM
+
+crs : 28992                       # Amersfoort / RD New
+
+# A zone is a COROP region (NUTS-3 code, e.g. NL329 Groot-Amsterdam,
+# NL333 Delft en Westland), or a bbox.
+zone :
+  label     : COROP region
+  normalize : upper
+  polygons  : {source: nuts3, prefix: NL}
+
+imagery :
+  gsd        : 0.08               # native GSD (m), declared: 8 cm mosaic (5 cm in part of the country), read as is
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind   : grid
+    size_m : 1000
+    urls   :
+      2026 : https://basisdata.nl/bm-2026-ortho/Ortho/HR_mosaic/tif/rgb/{year}_{x:06d}_{y:06d}_RGB_JPEG_hrl.tif
+
+dsm :
+  primary      : nl-ahn           # AHN DSM 0.5 m (PDOK WCS, CC0)
+  fallback     : none
+  date_column  : null
+  default_tilt : null
+
+osm :
+  extract : europe/netherlands
+
+# Reference layers. The BAG (national register of buildings and addresses) is
+# served by a PDOK WFS, like the BD TOPO in France: alone for the buildings
+# (bouwjaar, the construction year, is not used yet). Car parks and PV plants
+# from OSM, as in Switzerland.
+layers :
+  buildings :
+    - kind     : wfs
+      url      : https://service.pdok.nl/lv/bag/wfs/v2_0
+      typename : bag:pand
+      geometry : geom
+      id       : identificatie
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out): OSM only
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

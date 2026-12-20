@@ -48,12 +48,14 @@ its own polygon file (`{url, id}`).
 |---|---|---|
 | `ign-bdortho` | BD ORTHO archive of the département (JP2 tiles) | `fr` |
 | `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
+| `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
 | `none` | the tiles are already in `source_images_dir` | any |
 
 ```
 python download_images.py 017 2024                 # France
 python download_images.py CH013 2023 --region ch   # Geneva
 DEPTS="CH013:2023" REGION=ch ./run.sh              # full run
+DEPTS="NL329:2026" REGION=nl ./run.sh              # Groot-Amsterdam
 ```
 
 **Ingestion** (common) reads any folder of tiles that meets the input contract:
@@ -100,6 +102,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 |---|---|---|---|---|
 | `fr` | BD ORTHO 20 cm, `ign-bdortho` | département | LiDAR HD, then MNS Correl | BD TOPO (WFS) + OSM |
 | `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
+| `nl` | Beeldmateriaal HR 5-8 cm, `grid` (2026) | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
 
 ## Outputs
 
@@ -127,8 +130,9 @@ Not in the pipeline, for checking a run:
 
 ## Not done on purpose
 
-- No other access mode (WMS, WMTS, lists of URLs): added with the first
-  country that needs one.
+- No WMS / WMTS access mode: added with the first country that needs one.
+- Netherlands: only 2026 is templated (earlier years are stored by block and
+  parcel of the Beeldmateriaal index).
 - No reprojection or retiling of the imagery: the input contract is checked
   instead.
 - No resampling and no check of the GSD against the model.

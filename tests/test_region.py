@@ -15,10 +15,10 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
-    assert r.crs and r.gsd in (0.1, 0.2)       # declared native GSD
+    assert r.crs and r.gsd in (0.08, 0.1, 0.2)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
             assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
@@ -224,3 +224,38 @@ def test_download_layer_reads_by_bbox_and_downloads_once(tmp_path, monkeypatch):
     bad = layers.build(dict(spec, id='egid'), crs=2056, downloads_dir=dl)
     with pytest.raises(layers.LayerServiceError, match='no column'):
         bad.fetch((0, 0, 1, 1))
+
+
+# ------------------------------------------------------------ imagery sources
+
+def test_grid_cells_cover_the_zone():
+    import sources
+    from pyproj import Transformer
+    # a 2.5 x 1.5 km rectangle in RD New, given in lon/lat
+    tr = Transformer.from_crs(28992, 4326, always_xy=True)
+    rect = shapely.ops.transform(tr.transform, box(121200, 487300, 123700, 488800))
+    cells = sources.grid_cells(rect, 28992, 1000)
+    assert sorted(cells) == [(x, y) for x in (121000, 122000, 123000) for y in (487000, 488000)]
+
+
+def test_grid_download_skips_missing_tiles(tmp_path, monkeypatch):
+    import sources
+    from pyproj import Transformer
+    tr = Transformer.from_crs(28992, 4326, always_xy=True)
+    geom = shapely.ops.transform(tr.transform, box(121200, 487300, 122700, 487800))
+    asked = []
+
+    def fake_stream(url, path, **kw):
+        asked.append(url)
+        if '122000' in url:
+            return False          # 404: not delivered
+        open(path, 'w').close()
+        return True
+
+    monkeypatch.setattr(sources, '_download_stream', fake_stream)
+    spec = region.load_region({'region': 'nl'}).download
+    sources.download_grid(spec, 28992, 2026, geom, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ['2026_121000_487000_RGB_JPEG_hrl.tif']
+    assert len(asked) == 2 and asked[0].startswith('https://basisdata.nl/bm-2026-ortho/')
+    with pytest.raises(RuntimeError, match='no tile URL'):
+        sources.download_grid(spec, 28992, 2019, geom, str(tmp_path))

@@ -11,6 +11,10 @@ region profile.
                collection, asset_regex (which asset of an item); the items
                intersecting the zone (region.zone_geometry) for the year
                (item datetime)
+  grid         tiles of a regular grid in the profile CRS at templated URLs
+               (url or urls per year, size_m), e.g. the Dutch Beeldmateriaal
+               HR orthophoto (1 km GeoTIFFs): the cells intersecting the zone;
+               a cell without a tile (404) is skipped
   none         tiles already in source_images_dir
 
 Every source writes to the same layout, read by imagery.RasterFolderIndex
@@ -87,6 +91,80 @@ def download_stac(spec, bbox, year, output_dir, zone_geom=None):
 
 
 # ---------------------------------------------------------------------------
+# Grid of tiles at templated URLs
+# ---------------------------------------------------------------------------
+
+def grid_cells(geom, crs, size_m):
+    """(xmin, ymin) of the size_m grid cells (profile CRS) intersecting geom (lon/lat)."""
+    import math
+    import shapely, shapely.ops, shapely.prepared
+    from pyproj import Transformer
+    tr = Transformer.from_crs(4326, crs, always_xy=True)
+    g = shapely.ops.transform(tr.transform, geom)
+    x0, y0, x1, y1 = g.bounds
+    prep = shapely.prepared.prep(g)
+    cells = []
+    for x in range(int(math.floor(x0 / size_m)) * size_m, int(math.ceil(x1 / size_m)) * size_m, size_m):
+        for y in range(int(math.floor(y0 / size_m)) * size_m, int(math.ceil(y1 / size_m)) * size_m, size_m):
+            if prep.intersects(shapely.box(x, y, x + size_m, y + size_m)):
+                cells.append((x, y))
+    return cells
+
+
+def _download_stream(url, path, timeout=300, retries=3):
+    """Stream url to path; False on HTTP 404 (no tile there), raises on other failures."""
+    import shutil
+    import urllib.error
+    if os.path.isfile(path):
+        return True
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+            with urllib.request.urlopen(req, timeout=timeout) as r, open(path + '.part', 'wb') as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+            os.replace(path + '.part', path)
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            err = e
+        except Exception as e:
+            err = e
+        if attempt == retries:
+            raise RuntimeError('{} unavailable: {!r}'.format(url, err))
+        time.sleep(2 * 2 ** attempt)
+
+
+def download_grid(spec, crs, year, geom, output_dir):
+    """
+    Tiles of a regular grid (profile CRS), one file per cell, at a URL built from
+    a template: {year}, {x} {y} (lower-left corner of the cell, metres) and
+    {x_km} {y_km}. spec: url (one template) or urls ({year: template}), size_m.
+    Cells without a tile (HTTP 404: outside the coverage or not delivered yet)
+    are skipped.
+    """
+    urls = spec.get('urls') or {}
+    template = urls.get(int(year)) or urls.get(str(year)) or spec.get('url')
+    if not template:
+        raise RuntimeError('no tile URL for {} (imagery.download.urls: {})'.format(year, sorted(urls)))
+    size = int(spec.get('size_m', 1000))
+    cells = grid_cells(geom, crs, size)
+    print('{} grid cells of {} m.'.format(len(cells), size), flush=True)
+    got = missing = 0
+    for i, (x, y) in enumerate(cells, 1):
+        url = template.format(year=year, x=x, y=y, x_km=x // 1000, y_km=y // 1000)
+        name = os.path.basename(urllib.parse.urlparse(url).path)
+        if _download_stream(url, os.path.join(output_dir, name)):
+            got += 1
+            print('  [{}/{}] {}'.format(i, len(cells), name), flush=True)
+        else:
+            missing += 1
+    print('{} tiles downloaded, {} cells without a tile (404).'.format(got, missing), flush=True)
+    if not got:
+        raise RuntimeError('no tile for {} at {}'.format(year, template))
+
+
+# ---------------------------------------------------------------------------
 
 def download(region, zone, year, output_dir, bbox=None):
     """Download the tiles of a zone into output_dir, as the region's imagery.download says."""
@@ -105,4 +183,8 @@ def download(region, zone, year, output_dir, bbox=None):
         bbox = zone_geom.bounds
     if kind == 'stac':
         return download_stac(spec, bbox, year, output_dir, zone_geom)
-    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, none)'.format(kind))
+    if kind == 'grid':
+        import shapely
+        return download_grid(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
+                             output_dir)
+    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, none)'.format(kind))
