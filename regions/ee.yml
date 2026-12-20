@@ -8,11 +8,11 @@
 # in some rural sheets); sheets flown every two to four years. Checked on
 # 2026-12-20.
 #
-# No surface model: Estonia is not covered by pypvroof, the tilt is imputed
-# (dsm.default_tilt) and the azimuth taken from the polygon.
+# Estonia is not covered by pypvroof: the tilt and azimuth come from the
+# LOD2 building models (see dsm).
 
 name        : ee
-description : Estonia, Maa- ja Ruumiamet orthophoto (20 cm), ETAK (WFS) + OSM, no surface model
+description : Estonia, Maa- ja Ruumiamet orthophoto (20 cm), ETAK (WFS) + OSM, LOD2 roofs
 
 crs : 3301                        # Estonian Coordinate System of 1997 (L-EST97)
 
@@ -34,11 +34,20 @@ imagery :
     listing : https://geoportaal.maaruum.ee/index.php?lang_id=1&plugin_act=otsing&kaardiruut={sheet}&andmetyyp={product}&page_id=610
     file    : https://geoportaal.maaruum.ee/index.php?lang_id=1&plugin_act=otsing&kaardiruut={sheet}&andmetyyp={product}&dl=1&f={file}&page_id=610
 
+# Surface model: not a pypvroof service (Estonia is not covered). The LOD2
+# building models of Maa- ja Ruumiamet (whole country, reconstructed from the
+# airborne LiDAR and the ETAK footprints, open data) give the tilt and azimuth
+# of the roof faces under each polygon (scripts/src/lod2.py); the LiDAR year
+# (als_aasta) is the measurement date. 360 MB FileGDB, downloaded once.
 dsm :
-  primary      : none             # not covered by pypvroof
+  primary      : lod2
   fallback     : none
-  date_column  : null
-  default_tilt : 20               # deg, provisional: CH and NL LiDAR medians 15.5 and 27.1 (Dec 2026 runs)
+  date_column  : lod2_date
+  default_tilt : 20               # deg, polygons on no LOD2 roof (newer buildings): rough, see the LOD2 slopes
+  lod2 :
+    url   : https://geoportaal.maaruum.ee/index.php?lang_id=2&plugin_act=otsing&andmetyyp=hooned_lod2&dl=1&f=hooned_lod2-eesti-gdb.zip&page_id=837
+    layer : hooned_lod2
+    date  : als_aasta
 
 osm :
   extract : europe/estonia

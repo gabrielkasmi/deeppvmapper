@@ -100,6 +100,13 @@ class VectorLayer:
         raise NotImplementedError
 
 
+def _north_first(epsg):
+    """True when the CRS lists northing (or latitude) first, as EPSG:3301 or EPSG:4326."""
+    from pyproj import CRS
+    axes = CRS.from_epsg(int(epsg)).axis_info
+    return bool(axes) and axes[0].direction.lower() in ('north', 'south')
+
+
 class WFSLayer(VectorLayer):
     kind = 'wfs'
 
@@ -153,8 +160,9 @@ class WFSLayer(VectorLayer):
         if self.cql:       # GeoServer does not combine BBOX and CQL_FILTER: bbox inside the CQL
             params['CQL_FILTER'] = "({}) AND BBOX({},{},{},{},{},'EPSG:{}')".format(
                 self.cql, self.geometry_field, *bbox, self.srs)
-        else:
-            params['BBOX'] = '{},{},{},{},urn:ogc:def:crs:EPSG::{}'.format(*bbox, self.srs)
+        else:   # the URN form follows the CRS axis order (north first in e.g. EPSG:3301)
+            b = (bbox[1], bbox[0], bbox[3], bbox[2]) if _north_first(self.srs) else tuple(bbox)
+            params['BBOX'] = '{},{},{},{},urn:ogc:def:crs:EPSG::{}'.format(*b, self.srs)
         feats, start, page = [], 0, None
         while True:
             if page is None:

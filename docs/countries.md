@@ -17,7 +17,7 @@ profiles (`regions/fr.yml`, `regions/ch.yml`, `regions/nl.yml`, `regions/ee.yml`
 | Working CRS | EPSG:2154, Lambert 93 | EPSG:2056, CH1903+ / LV95 | EPSG:28992, Amersfoort / RD New | EPSG:3301, L-EST97 |
 | Zone | département (`13`, `2A`) | canton, NUTS-3 code (`CH013` Geneva) | COROP region, NUTS-3 code (`NL329` Groot-Amsterdam) | NUTS-3 region (`EE001` Põhja-Eesti, Tallinn) |
 | Imagery | BD ORTHO, 20 cm | SWISSIMAGE 10, 10 cm | Beeldmateriaal HR orthophoto, 5-8 cm | national orthophoto, 20 cm |
-| Surface model | LiDAR HD MNS, then MNS Correl | swissSURFACE3D Raster | AHN DSM | none (tilt imputed) |
+| Surface model | LiDAR HD MNS, then MNS Correl | swissSURFACE3D Raster | AHN DSM | LOD2 building models (roof faces) |
 | Reference layers | BD TOPO (WFS) + OSM | swissTLM3D (download) + OSM | BAG (WFS) + OSM | ETAK (WFS) + OSM |
 | OSM extract | Geofabrik, French regions | Geofabrik, `europe/switzerland` | Geofabrik, `europe/netherlands` | Geofabrik, `europe/estonia` |
 | Status | production | validated on five zones | validated on five zones | profile written, not yet run |
@@ -52,15 +52,15 @@ The NUTS-3 units are the départements in France, the cantons in
 Switzerland and the COROP regions in the Netherlands: the same file serves
 all.
 
-## Surface models (pypvroof)
+## Surface models
 
 | | France | Switzerland | Netherlands | Estonia |
 |---|---|---|---|---|
-| Primary (`dsm.primary`) | `fr-lidar`: IGN LiDAR HD MNS, 0.5 m, split into roof planes | `ch-swisssurface3d`: swissSURFACE3D Raster, 0.5 m, split into roof planes | `nl-ahn`: AHN DSM (PDOK WCS), 0.5 m | none: not covered by pypvroof |
-| Coverage | partial (LiDAR HD still being published) | whole country | whole country | n/a |
+| Primary (`dsm.primary`) | `fr-lidar`: IGN LiDAR HD MNS, 0.5 m, split into roof planes | `ch-swisssurface3d`: swissSURFACE3D Raster, 0.5 m, split into roof planes | `nl-ahn`: AHN DSM (PDOK WCS), 0.5 m | `lod2`: LOD2 building models of Maa- ja Ruumiamet (from the national LiDAR), roof faces under each polygon, in DeepPVMapper (`lod2.py`), not pypvroof |
+| Coverage | partial (LiDAR HD still being published) | whole country | whole country | whole country (buildings in the models) |
 | Fallback (`dsm.fallback`) | `fr-correl`: MNS Correl (from the BD ORTHO images), whole polygon | none | none | none |
-| Acquisition date (`dsm.date_column`) | `meta_date_fin_acquisition` | `meta_datetime` (STAC item) | none | n/a |
-| Without a measure | tilt imputed (median of the run) | tilt imputed (median of the run) | tilt imputed (median of the run) | tilt `default_tilt` (20°, provisional), azimuth from the polygon |
+| Acquisition date (`dsm.date_column`) | `meta_date_fin_acquisition` | `meta_datetime` (STAC item) | none | `lod2_date`: LiDAR year of the model (`als_aasta`) |
+| Without a measure | tilt imputed (median of the run) | tilt imputed (median of the run) | tilt imputed (median of the run) | tilt `default_tilt` (20°, rough: buildings newer than the models) |
 
 ## Reference layers
 

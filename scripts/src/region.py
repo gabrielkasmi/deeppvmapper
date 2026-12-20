@@ -74,6 +74,7 @@ class Region:
         self.dsm_primary = _none(prim if prim is not None else dsm.get('primary'))
         self.dsm_fallback = _none(fall if fall is not None else dsm.get('fallback'))
         self.dsm_date_column = _none(dsm.get('date_column'))
+        self.dsm_lod2 = dsm.get('lod2')      # primary 'lod2': LOD2 building models (lod2.py)
         dt = configuration.get('default_tilt', dsm.get('default_tilt'))
         self.default_tilt = None if _none(dt) is None else float(dt)
 

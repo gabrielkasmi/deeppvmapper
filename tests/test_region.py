@@ -174,6 +174,15 @@ def test_wfs_layer_follows_a_server_page_cap():
                .fetch((0, 0, 300, 1), session=s)) == 42 and len(s.params) == 1
 
 
+def test_wfs_bbox_follows_the_crs_axis_order():
+    # EPSG:3301 (Estonia) lists the northing first: the URN BBOX must be swapped
+    for epsg, want in ((2154, '1,2,3,4'), (3301, '2,1,4,3')):
+        l = layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't'}, crs=epsg)
+        s = FakeSession([])
+        l.fetch((1, 2, 3, 4), session=s)
+        assert s.params[0]['BBOX'] == '{},urn:ogc:def:crs:EPSG::{}'.format(want, epsg)
+
+
 def test_wfs_layer_requested_in_another_crs():
     l = layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't', 'srs': 4326}, crs=2154)
     lon, lat = 2.35, 48.85
@@ -297,5 +306,47 @@ def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
 
 def test_ee_profile_imputes_the_tilt():
     r = region.load_region({'region': 'ee'})
-    assert r.dsm_primary is None and r.dsm_fallback is None and r.default_tilt == 20.0
+    assert r.dsm_primary == 'lod2' and r.dsm_fallback is None and r.default_tilt == 20.0
+    assert r.dsm_lod2['layer'] == 'hooned_lod2' and r.dsm_date_column == 'lod2_date'
     assert r.download['kind'] == 'ee-maaamet' and '{sheet}' in r.download['listing']
+
+
+def _gable(x0=0.0, y0=0.0, w=10.0, d=8.0, h=3.0, z0=50.0, eave=4.0):
+    """3D box house, ridge along x at y0 + d/2: a south face and a north face, walls, ground."""
+    P = lambda *c: shapely.Polygon(c)
+    ze, zr, ym = z0 + eave, z0 + eave + h, y0 + d / 2
+    x1, y1 = x0 + w, y0 + d
+    return shapely.MultiPolygon([
+        P((x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)),                   # ground
+        P((x0, y0, ze), (x1, y0, ze), (x1, ym, zr), (x0, ym, zr)),                   # south roof
+        P((x0, ym, zr), (x1, ym, zr), (x1, y1, ze), (x0, y1, ze)),                   # north roof
+        P((x0, y0, z0), (x1, y0, z0), (x1, y0, ze), (x0, y0, ze)),                   # wall
+    ])
+
+
+def test_lod2_roof_faces_tilt_and_azimuth():
+    import lod2
+    faces = lod2.face_planes(_gable(), z_min=50.0)
+    assert len(faces) == 2                                   # ground and wall dropped
+    (ps, ts, az_s), (pn, tn, az_n) = sorted(faces, key=lambda f: f[0].centroid.y)
+    assert abs(ts - np.degrees(np.arctan(3 / 4))) < 1e-6 and abs(tn - ts) < 1e-6
+    assert abs(az_s - 180) < 1e-6 and abs(az_n % 360) < 1e-6    # 0 = north, clockwise
+    assert abs(ps.area - 40) < 1e-6
+
+
+def test_lod2_measure_dominant_face_and_split():
+    import geopandas as gpd
+    import lod2
+    p, t, a = zip(*lod2.face_planes(_gable(), z_min=50.0))
+    faces = gpd.GeoDataFrame({'tilt': t, 'azimuth': a, 'date': '2019-01-01', 'building': 0}, geometry=list(p))
+    polys = gpd.GeoDataFrame(geometry=[box(1, 0.5, 6, 3.5),            # south face only
+                                       box(1, 2, 6, 7),                # both faces (half each)
+                                       box(20, 20, 22, 22)],           # no roof
+                             index=[10, 11, 12], crs=3301)
+    one = lod2.measure(polys, faces, split=False, date_col='lod2_date')
+    assert list(one['parent_id']) == [10, 11, 12] and list(one['status']) == ['ok', 'ok', 'no_data']
+    assert abs(one['azimuth'].iloc[0] - 180) < 1e-6 and one['lod2_date'].iloc[0] == '2019-01-01'
+    two = lod2.measure(polys, faces, split=True, date_col='lod2_date')
+    parts = two[two['parent_id'] == 11]
+    assert len(parts) == 2 and abs(parts.geometry.area.sum() - 25) < 1e-6
+    assert sorted(np.round(parts['azimuth'] % 360)) == [0, 180]

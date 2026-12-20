@@ -105,7 +105,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `fr` | BD ORTHO 20 cm, `ign-bdortho` | département | LiDAR HD, then MNS Correl | BD TOPO (WFS) + OSM |
 | `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
 | `nl` | Beeldmateriaal HR 5-8 cm, `grid` (2026) | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
-| `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | none (tilt imputed, `default_tilt` 20°) | ETAK (WFS, buildings); car parks and PV plants from OSM |
+| `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | LOD2 building models (`lod2`, not pypvroof) | ETAK (WFS, buildings); car parks and PV plants from OSM |
 
 ## Outputs
 
