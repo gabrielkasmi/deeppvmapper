@@ -48,6 +48,7 @@ layers :
       typename : bag:pand
       geometry : geom
       id       : identificatie
+      page_size : 1000     # PDOK returns at most 1000 features per page whatever COUNT asks
   parkings :
     - kind : osm
       tags : {amenity: parking}

@@ -155,10 +155,11 @@ class WFSLayer(VectorLayer):
                 self.cql, self.geometry_field, *bbox, self.srs)
         else:
             params['BBOX'] = '{},{},{},{},urn:ogc:def:crs:EPSG::{}'.format(*bbox, self.srs)
-        feats, start = [], 0
+        feats, start, page = [], 0, None
         while True:
-            page = self._get_json(session, dict(params, STARTINDEX=start))
-            got = page.get('features', [])
+            if page is None:
+                page = self._get_json(session, dict(params, STARTINDEX=start))
+            got, page = page.get('features', []), None
             for f in got:
                 if f.get('geometry'):
                     g = shapely.force_2d(shape(f['geometry']))
@@ -167,7 +168,17 @@ class WFSLayer(VectorLayer):
                             self._from_srs.transform(xy[:, 0], xy[:, 1])))
                     feats.append((g, f.get('properties') or {}))
             if len(got) < self.page_size:
-                return self._post(feats)
+                # A short page is the last one, unless the server caps the page
+                # size below COUNT (PDOK: 1000): a round count is checked once
+                # against the next page, and the cap adopted if it has features.
+                if not got or len(got) % 100:
+                    return self._post(feats)
+                page = self._get_json(session, dict(params, STARTINDEX=start + len(got)))
+                if not page.get('features'):
+                    return self._post(feats)
+                print('[{}] server caps pages at {} features (asked {}).'.format(
+                    self.label, len(got), self.page_size), flush=True)
+                self.page_size = len(got)
             start += self.page_size
 
 

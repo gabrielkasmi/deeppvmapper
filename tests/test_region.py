@@ -150,6 +150,30 @@ def test_wfs_layer_cql_where_and_dates():
     assert set(p['PROPERTYNAME'].split(',')) == {'geom', 'cid', 'built', 'sub'}
 
 
+class CappedSession(FakeSession):
+    """A WFS that returns at most `cap` features per page, whatever COUNT asks (PDOK: 1000)."""
+    def __init__(self, features, cap):
+        super().__init__(features)
+        self.cap = cap
+
+    def get(self, url, params=None, timeout=None):
+        self.params.append(params)
+        start = int(params.get('STARTINDEX', 0))
+        return FakeResponse({'features': self.features[start:start + self.cap]})
+
+
+def test_wfs_layer_follows_a_server_page_cap():
+    feats = [feature(box(i, 0, i + 0.5, 0.5), cid=str(i)) for i in range(250)]
+    l = layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't', 'id': 'cid'}, crs=2154)
+    s = CappedSession(feats, cap=100)
+    assert len(l.fetch((0, 0, 300, 1), session=s)) == 250
+    assert [int(p['STARTINDEX']) for p in s.params] == [0, 100, 200]
+    # a short page with a non-round count is the last one: no extra request
+    s = CappedSession(feats[:42], cap=100)
+    assert len(layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't'}, crs=2154)
+               .fetch((0, 0, 300, 1), session=s)) == 42 and len(s.params) == 1
+
+
 def test_wfs_layer_requested_in_another_crs():
     l = layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't', 'srs': 4326}, crs=2154)
     lon, lat = 2.35, 48.85
