@@ -15,7 +15,7 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
     assert r.crs and r.gsd in (0.08, 0.1, 0.2)     # declared native GSD
@@ -283,3 +283,19 @@ def test_grid_download_skips_missing_tiles(tmp_path, monkeypatch):
     assert len(asked) == 2 and asked[0].startswith('https://basisdata.nl/bm-2026-ortho/')
     with pytest.raises(RuntimeError, match='no tile URL'):
         sources.download_grid(spec, 28992, 2019, geom, str(tmp_path))
+
+
+def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
+    import sources_ee
+    names = ['63843_OF_RGB_ECW_2025_05_10-05_11.zip', '63843_OF_RGB_GeoTIFF_2022_06_11.zip',
+             '63843_OF_RGB_GeoTIFF_2024_04_30-05_08.zip', '63843_OF_RGB_GeoTIFF_2025_05_10-05_11.zip',
+             '63844_OF_RGB_GeoTIFF_2025_05_10.zip']
+    assert sources_ee.pick(names, '63843', 2025) == ('63843_OF_RGB_GeoTIFF_2025_05_10-05_11.zip', 2025)
+    assert sources_ee.pick(names, '63843', 2023) == ('63843_OF_RGB_GeoTIFF_2022_06_11.zip', 2022)
+    assert sources_ee.pick(names, '63843', 2020) is None
+
+
+def test_ee_profile_imputes_the_tilt():
+    r = region.load_region({'region': 'ee'})
+    assert r.dsm_primary is None and r.dsm_fallback is None and r.default_tilt == 20.0
+    assert r.download['kind'] == 'ee-maaamet' and '{sheet}' in r.download['listing']

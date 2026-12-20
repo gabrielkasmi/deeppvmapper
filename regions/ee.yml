@@ -1,0 +1,65 @@
+# Region profile: Estonia (Maa- ja Ruumiamet, the Land and Spatial
+# Development Board).
+#
+# Imagery: the national orthophoto, open data (Maa- ja Ruumiamet open data
+# licence, attribution with the data date), 5 x 5 km map sheets of the
+# 1:10 000 Basic Map in L-EST97, one zipped GeoTIFF (YCbCr JPEG, 25 000 px)
+# per sheet and flight. 20 cm in most of the country (16 cm in towns, 25-40 cm
+# in some rural sheets); sheets flown every two to four years. Checked on
+# 2026-12-20.
+#
+# No surface model: Estonia is not covered by pypvroof, the tilt is imputed
+# (dsm.default_tilt) and the azimuth taken from the polygon.
+
+name        : ee
+description : Estonia, Maa- ja Ruumiamet orthophoto (20 cm), ETAK (WFS) + OSM, no surface model
+
+crs : 3301                        # Estonian Coordinate System of 1997 (L-EST97)
+
+# A zone is a NUTS-3 region (EE001 Põhja-Eesti (Tallinn), EE004 Lääne-Eesti,
+# EE008 Lõuna-Eesti (Tartu), EE009 Kesk-Eesti, EE00A Kirde-Eesti), or a bbox.
+zone :
+  label     : NUTS-3 region
+  normalize : upper
+  polygons  : {source: nuts3, prefix: EE}
+
+imagery :
+  gsd        : 0.20               # native GSD (m), declared: the most common one, read as is
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind    : ee-maaamet          # per sheet, the newest flight of the year or before
+    product : ortofoto_eesti_rgb
+    index   : https://geoportaal.maaruum.ee/docs/Avaandmed/epk10_eng.zip
+    listing : https://geoportaal.maaruum.ee/index.php?lang_id=1&plugin_act=otsing&kaardiruut={sheet}&andmetyyp={product}&page_id=610
+    file    : https://geoportaal.maaruum.ee/index.php?lang_id=1&plugin_act=otsing&kaardiruut={sheet}&andmetyyp={product}&dl=1&f={file}&page_id=610
+
+dsm :
+  primary      : none             # not covered by pypvroof
+  fallback     : none
+  date_column  : null
+  default_tilt : 20               # deg, provisional: CH and NL LiDAR medians 15.5 and 27.1 (Dec 2026 runs)
+
+osm :
+  extract : europe/estonia
+
+# Reference layers. ETAK (Estonian Topographic Database) serves the buildings
+# through a WFS, like the BD TOPO in France: alone for the buildings. Car
+# parks and PV plants from OSM, as in Switzerland and the Netherlands.
+layers :
+  buildings :
+    - kind     : wfs
+      url      : https://gsavalik.envir.ee/geoserver/etak/wfs
+      typename : etak:e_401_hoone_ka
+      geometry : shape
+      id       : etak_id
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out): OSM only
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

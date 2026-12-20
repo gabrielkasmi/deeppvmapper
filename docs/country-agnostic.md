@@ -49,6 +49,7 @@ its own polygon file (`{url, id}`).
 | `ign-bdortho` | BD ORTHO archive of the département (JP2 tiles) | `fr` |
 | `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
 | `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
+| `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
 | `none` | the tiles are already in `source_images_dir` | any |
 
 ```
@@ -56,6 +57,7 @@ python download_images.py 017 2024                 # France
 python download_images.py CH013 2023 --region ch   # Geneva
 DEPTS="CH013:2023" REGION=ch ./run.sh              # full run
 DEPTS="NL329:2026" REGION=nl ./run.sh              # Groot-Amsterdam
+DEPTS="EE008:2025" REGION=ee BBOX=26.60,58.33,26.85,58.42 ./run.sh   # Tartu
 ```
 
 **Ingestion** (common) reads any folder of tiles that meets the input contract:
@@ -103,6 +105,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `fr` | BD ORTHO 20 cm, `ign-bdortho` | département | LiDAR HD, then MNS Correl | BD TOPO (WFS) + OSM |
 | `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
 | `nl` | Beeldmateriaal HR 5-8 cm, `grid` (2026) | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
+| `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | none (tilt imputed, `default_tilt` 20°) | ETAK (WFS, buildings); car parks and PV plants from OSM |
 
 ## Outputs
 

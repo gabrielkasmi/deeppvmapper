@@ -15,6 +15,8 @@ region profile.
                (url or urls per year, size_m), e.g. the Dutch Beeldmateriaal
                HR orthophoto (1 km GeoTIFFs): the cells intersecting the zone;
                a cell without a tile (404) is skipped
+  ee-maaamet   Estonian orthophoto, 5 km map sheets, the newest flight of the
+               year or before for each sheet (sources_ee.py)
   none         tiles already in source_images_dir
 
 Every source writes to the same layout, read by imagery.RasterFolderIndex
@@ -187,4 +189,9 @@ def download(region, zone, year, output_dir, bbox=None):
         import shapely
         return download_grid(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
                              output_dir)
-    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, none)'.format(kind))
+    if kind == 'ee-maaamet':
+        import shapely
+        from sources_ee import download as download_ee
+        return download_ee(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
+                           output_dir)
+    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, none)'.format(kind))
