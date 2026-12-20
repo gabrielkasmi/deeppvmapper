@@ -1,5 +1,4 @@
-# Region profile: Massachusetts (United States), out-of-distribution test site.
-# No training data is drawn here.
+# Region profile: Massachusetts (United States).
 #
 # Imagery: MassGIS 2025 leaf-off orthoimagery, 15 cm (7.5 cm on Cape Cod),
 # 1,500 m tiles in UTM 18N / 19N (NAD83(2011)), one zipped 8-bit JPEG 2000 per
@@ -10,7 +9,7 @@
 # No surface model in pypvroof: tilt imputed.
 
 name        : us-ma
-description : Massachusetts, MassGIS orthoimagery 15 cm (2025), OSM, no surface model (OOD test site)
+description : Massachusetts, MassGIS orthoimagery 15 cm (2025), OSM, no surface model
 
 crs : 6348                        # NAD83(2011) / UTM zone 19N (metres)
 

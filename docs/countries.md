@@ -80,11 +80,9 @@ country gets it. The sources of a role are combined with OR.
 | Access | WFS, queried per tile | national GeoPackage (4.6 GB zip, 10 GB unzipped), downloaded once into `downloads_dir`, read per tile | WFS, queried per tile | WFS, queried per tile |
 | Licence | Etalab Open Licence 2.0 | swisstopo OGD (free, attribution) | CC0 | Estonian Environment Agency open data (attribution) |
 
-## United States (out-of-distribution test sites)
+## United States
 
-Three sites, run with the same pipeline but **no training data drawn from
-them**: they compare the current and the final models on imagery, buildings
-and roofs unlike the European ones. Zones are counties (5-digit FIPS, US
+Three areas are supported: New York City, Massachusetts and Connecticut. Zones are counties (5-digit FIPS, US
 Census cartographic boundaries) or a bbox. All reference layers come from OSM
 (the city and state building footprints were imported into OSM).
 

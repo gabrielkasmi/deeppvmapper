@@ -1,5 +1,4 @@
-# Region profile: Connecticut (United States), out-of-distribution test site.
-# No training data is drawn here.
+# Region profile: Connecticut (United States).
 #
 # Imagery: Connecticut 2023 statewide orthoimagery (CT ECO, UConn), 3 inch
 # (7.5 cm), 4 bands, leaf-off spring 2023. Tiles are not served as files: the
@@ -13,7 +12,7 @@
 # acknowledged.
 
 name        : us-ct
-description : Connecticut, CT ECO orthoimagery 7.5 cm (2023), OSM, 2023 LiDAR (us-ct) (OOD test site)
+description : Connecticut, CT ECO orthoimagery 7.5 cm (2023), OSM, 2023 LiDAR (us-ct)
 
 crs : 6347                        # NAD83(2011) / UTM zone 18N (metres)
 

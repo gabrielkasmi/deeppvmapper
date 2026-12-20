@@ -1,6 +1,4 @@
-# Region profile: New York City (United States), out-of-distribution test site.
-# No training data is drawn here: the zone is kept to compare the current and
-# the final models on imagery and buildings unlike the European ones.
+# Region profile: New York City (United States).
 #
 # Imagery: New York State orthoimagery program (NYS ITS GIS), 2024 (and 2022),
 # 6 inch (15 cm) in the city, 4 bands (RGB + NIR), JP2 tiles of 2,500 ft, one
@@ -12,7 +10,7 @@
 # No surface model (no open DSM service known): tilt imputed.
 
 name        : us-nyc
-description : New York City, NYS orthoimagery 15 cm (2024), OSM, no surface model (OOD test site)
+description : New York City, NYS orthoimagery 15 cm (2024), OSM, no surface model
 
 crs : 6347                        # NAD83(2011) / UTM zone 18N (metres)
 
