@@ -173,9 +173,41 @@ class Segmentation:
 
         merged, n_merged = data_handlers.merge_across_tiles(merged)
         print('Polygons merged across tile borders: {}.'.format(n_merged))
+        merged = self.clip_to_zone(merged)
         data_handlers.export_to_geojson(merged, self.output_tag, self.outputs_dir, self.region.crs)
 
     # ------------------------------------------------------------------
+
+    def clip_to_zone(self, merged):
+        """
+        Keeps the polygons whose representative point lies in the zone polygon
+        (no buffer). The imagery of a zone is downloaded with a margin and whole
+        tiles, so without this a border zone (Geneva) would export detections
+        of the neighbouring country, where its reference layers have no data.
+        No-op when the region has no zone polygons (France: the BD ORTHO is
+        cut by département) or the zone is not one of them (bbox run).
+        """
+        try:
+            zone = self.region.zone_geometry(self.dpt)
+        except ValueError:
+            return merged
+        import shapely, shapely.ops, shapely.prepared
+        from pyproj import Transformer
+        tr = Transformer.from_crs(4326, self.region.crs, always_xy=True)
+        zone = shapely.prepared.prep(shapely.ops.transform(tr.transform, zone))
+        kept, dropped = {}, 0
+        for tile, polys in merged.items():
+            kept[tile] = {}
+            for idx, poly in polys.items():
+                coords = poly.get('LAMB93') or []
+                inside = len(coords) >= 3 and zone.contains(
+                    shapely.Polygon(coords).buffer(0).representative_point())
+                if inside:
+                    kept[tile][len(kept[tile])] = poly
+                else:
+                    dropped += 1
+        print('Polygons outside zone {}: {} dropped.'.format(self.dpt, dropped))
+        return kept
 
     def run(self):
         # No positive patch left: either a resumed run whose segmentation already
