@@ -178,6 +178,18 @@ class Segmentation:
     # ------------------------------------------------------------------
 
     def run(self):
+        # No positive patch left: either a resumed run whose segmentation already
+        # finished (the patches are deleted at the end of it, the arrays file is
+        # there) or a zone without any positive patch.
+        seg_dir = os.path.join(self.temp_dir, 'segmentation')
+        if not os.path.isdir(seg_dir) or not os.listdir(seg_dir):
+            arrays = os.path.join(self.outputs_dir, 'arrays_{}.geojson'.format(self.output_tag))
+            if os.path.isfile(arrays):
+                print('No positive patch left: segmentation already done, reusing {}.'.format(arrays))
+            else:
+                print('No positive patch: writing an empty {}.'.format(arrays))
+                data_handlers.export_to_geojson({}, self.output_tag, self.outputs_dir, self.region.crs)
+            return
         with TIMINGS.stage('segmentation/model_load'):
             model, device = self.initialization()
         with TIMINGS.stage('segmentation/inference'):
