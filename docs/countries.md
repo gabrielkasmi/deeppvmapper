@@ -6,7 +6,7 @@ profiles (`regions/fr.yml`, `regions/ch.yml`, `regions/nl.yml`, `regions/ee.yml`
 
 !!! note "One column per country"
     Switzerland and the Netherlands were each validated by runs on five
-    zones (December 2026); the Estonia profile is written, not yet run. Add a column with each new
+    zones (December 2026), Estonia on five zones too. Add a column with each new
     profile.
 
 ## Overview
@@ -20,7 +20,7 @@ profiles (`regions/fr.yml`, `regions/ch.yml`, `regions/nl.yml`, `regions/ee.yml`
 | Surface model | LiDAR HD MNS, then MNS Correl | swissSURFACE3D Raster | AHN DSM | LOD2 building models (roof faces) |
 | Reference layers | BD TOPO (WFS) + OSM | swissTLM3D (download) + OSM | BAG (WFS) + OSM | ETAK (WFS) + OSM |
 | OSM extract | Geofabrik, French regions | Geofabrik, `europe/switzerland` | Geofabrik, `europe/netherlands` | Geofabrik, `europe/estonia` |
-| Status | production | validated on five zones | validated on five zones | profile written, not yet run |
+| Status | production | validated on five zones | validated on five zones | validated on five zones |
 
 ## Imagery
 
