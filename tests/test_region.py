@@ -206,7 +206,7 @@ def test_wfs_service_error_is_a_layer_error():
 
 GML_PAGE = b'''<?xml version="1.0" encoding="utf-8"?>
 <wfs:FeatureCollection numberReturned="1" xmlns="http://example.org/b" xmlns:gml="http://www.opengis.net/gml/3.2"
- xmlns:wfs="http://www.opengis.net/wfs/2.0"><wfs:member><Building gml:id="b1"><oid>B1</oid><geom>
+ xmlns:wfs="http://www.opengis.net/wfs/2.0"><wfs:member><Building gml:id="b1"><oid>B1</oid><beginnt>2014-11-28T12:00:00Z</beginnt><geom>
 <gml:Polygon gml:id="g1" srsName="urn:ogc:def:crs:EPSG::25832" srsDimension="2"><gml:exterior><gml:LinearRing>
 <gml:posList>356000 5642000 356010 5642000 356010 5642010 356000 5642000</gml:posList>
 </gml:LinearRing></gml:exterior></gml:Polygon></geom></Building></wfs:member></wfs:FeatureCollection>'''
@@ -316,6 +316,13 @@ def test_grid_download_skips_missing_tiles(tmp_path, monkeypatch):
     assert len(asked) == 2 and asked[0].startswith('https://basisdata.nl/bm-2026-ortho/')
     with pytest.raises(RuntimeError, match='no tile URL'):
         sources.download_grid(spec, 28992, 2019, geom, str(tmp_path))
+
+
+def test_grid_tile_name_from_path_or_query():
+    import sources
+    assert sources._tile_name('https://h/a/2026_1_2_RGB.tif') == '2026_1_2_RGB.tif'
+    assert sources._tile_name('https://h/dienste/dop20_download?index=0&dataset=f9-4d&file=dop_33_310_6000.tif') \
+        == 'dop_33_310_6000.tif'
 
 
 def test_ee_sheet_pick_newest_flight_of_the_year_or_before():

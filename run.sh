@@ -178,10 +178,35 @@ update_config() {
     fi
 }
 
+# Images and temp state are only reused by a run over the same area: a folder
+# downloaded for another BBOX (e.g. a small MAX_TILES test), or holding no
+# raster (a failed or empty download), is removed and fetched again; the temp
+# state of a run with another BBOX or MAX_TILES is dropped too (its progress
+# would make main.py "resume" a different run).
+has_rasters() {
+    [ -n "$(find "$1" -maxdepth 2 -type f \( -iname '*.tif' -o -iname '*.tiff' -o -iname '*.jp2' -o -iname '*.vrt' -o -iname '*.img' \) -print -quit 2>/dev/null)" ]
+}
+
+reuse_or_reset() {
+    local dept=$1 year=$2
+    local img="${IMAGES_BASE}/D${dept}_${year}"
+    # no stamp: a folder put there by hand, kept as is
+    if [ -d "$img" ] && { ! has_rasters "$img" || { [ -f "$img/.bbox" ] && [ "$(cat "$img/.bbox")" != "${BBOX}" ]; }; }; then
+        echo "[PREFETCH] D${dept}_${year}: no raster, or images of another BBOX: downloaded again."
+        rm -rf "$img"
+    fi
+    if [ -n "$TEMP_DIR" ] && [ -d "${TEMP_DIR}/D${dept}_${year}" ] \
+        && [ "$(cat "${TEMP_DIR}/D${dept}_${year}/.run" 2>/dev/null)" != "bbox=${BBOX} max_tiles=${MAX_TILES}" ]; then
+        echo "[PREFETCH] D${dept}_${year}: temp state of another run (BBOX / MAX_TILES), dropped."
+        rm -rf "${TEMP_DIR}/D${dept}_${year}"
+    fi
+}
+
 download_next() {
     local dept=$1
     local year=$2
 
+    [ "$STEPS" = "3" ] || reuse_or_reset "$dept" "$year"
     if [ "$STEPS" = "3" ]; then
         PREFETCH_IMG_PID=""
     elif [ -d "${IMAGES_BASE}/D${dept}_${year}" ]; then
@@ -224,8 +249,9 @@ wait_prefetch() {
             fi
             sleep "${PROGRESS_EVERY:-30}"
         done
-        if wait $PREFETCH_IMG_PID; then
+        if wait $PREFETCH_IMG_PID && has_rasters "${IMAGES_BASE}/D${dept}_${year}"; then
             echo "[PREFETCH] Images D${dept} OK"
+            printf '%s' "${BBOX}" > "${IMAGES_BASE}/D${dept}_${year}/.bbox"
         else
             echo "[PREFETCH] ERROR images D${dept} - see /tmp/prefetch_img_${dept}.log"
             echo "FAIL D${dept} - image download error - $(date)" >> $LOG_FILE
@@ -286,11 +312,15 @@ for i in "${!DEPTS_YEARS[@]}"; do
     elif [ "$STEPS" = "3" ] && [ ! -f "${OUT}/arrays_${D_TAG}.geojson" ]; then
         echo "[SKIP] ${OUT}/arrays_${D_TAG}.geojson not found."
         echo "FAIL D${DEPT}_${YEAR} - arrays not found - $(date)" >> $LOG_FILE
-    elif download_failed "$DEPT"; then
+    elif download_failed "$DEPT" || { [ "$STEPS" != "3" ] && ! has_rasters "${IMAGES_BASE}/D${DEPT}_${YEAR}"; }; then
         echo "[SKIP] D${DEPT} download incomplete - main.py not started."
         echo "FAIL D${DEPT}_${YEAR} - not started (incomplete download) - $(date)" >> $LOG_FILE
     else
         cd "$CODE_DIR"
+        if [ -n "$TEMP_DIR" ]; then
+            mkdir -p "${TEMP_DIR}/D${DEPT}_${YEAR}"
+            printf '%s' "bbox=${BBOX} max_tiles=${MAX_TILES}" > "${TEMP_DIR}/D${DEPT}_${YEAR}/.run"
+        fi
         # passed as a plain string -- main.py normalizes zero-padding itself and
         # handles Corsica ("02A"/"02B") directly; no more base-10 bash arithmetic
         # (which broke on values like "02A": "value too great for base")
