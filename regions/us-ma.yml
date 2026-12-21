@@ -3,7 +3,7 @@
 # Imagery: MassGIS 2025 leaf-off orthoimagery, 15 cm (7.5 cm on Cape Cod),
 # 1,500 m tiles in UTM 18N / 19N (NAD83(2011)), one zipped 8-bit JPEG 2000 per
 # tile, listed with its link in the tile index COQ2025INDEX_POLY. The tiles of
-# zone 18N are reprojected to 19N (the working CRS). Free, attribution to
+# zone 18N are reprojected to 19N (the working CRS, lossless JPEG 2000). Free, attribution to
 # MassGIS. Checked on 2026-12-20.
 #
 # No surface model in pypvroof: tilt imputed.
@@ -25,8 +25,9 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind      : tile-index        # the 2025 flight only
-    index     : https://s3.us-east-1.amazonaws.com/download.massgis.digital.mass.gov/images/coq2025_jp2/COQ2025INDEX_POLY.zip
+    kind      : files             # the 2025 flight only
+    catalog   : index
+    index     : {kind: download, url: 'https://s3.us-east-1.amazonaws.com/download.massgis.digital.mass.gov/images/coq2025_jp2/COQ2025INDEX_POLY.zip'}
     url_field : URL
 
 dsm :

@@ -3,7 +3,7 @@
 # Imagery: the UrbIS orthophoto, 5 cm, RGB, CC0, served by the urbisgrid
 # GeoServer as a WCS 2.0 coverage per year in Belgian Lambert 72 (no tile
 # download). Cut into 250 m tiles, one GetCoverage each (a 1 km tile times
-# out), as JPEG-compressed GeoTIFFs. 2024: two flights (East-West and
+# out), as Deflate (lossless) GeoTIFFs. 2024: two flights (East-West and
 # North-South axes, 20-21 Sept.); the East-West one is used. Checked on
 # 2026-12-21.
 
@@ -25,12 +25,14 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind      : wcs
+    kind      : service
+    protocol  : wcs
+    compression : Deflate         # lossless, ~48 MB per tile (JPEG: ~3 MB, ~30% faster)
     url       : https://geoservices-grid.irisnet.be/geoserver/urbisgrid/ows
     coverages :
       2023 : urbisgrid__Ortho2023
       2024 : urbisgrid__Ortho2024EO
-    size_m    : 250               # 5000 x 5000 px, ~5 MB, ~30 s for the server
+    size_m    : 250               # 5000 x 5000 px, ~40 s for the server
     workers   : 6
 
 dsm :

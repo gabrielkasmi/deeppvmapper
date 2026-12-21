@@ -22,7 +22,8 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind         : stac
+    kind         : files
+    catalog      : stac
     stac_url     : https://data.geo.admin.ch/api/stac/v0.9
     collection   : ch.swisstopo.swissimage-dop10
     asset_regex  : '_0\.1_2056\.tif$'

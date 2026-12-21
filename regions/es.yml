@@ -32,7 +32,8 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind   : wms
+    kind     : service
+    protocol : wms
     url    : https://www.ign.es/wms-inspire/pnoa-ma
     layer  : OI.OrthoimageCoverage
     size_m : 600                  # 4000 px at 15 cm (WMS MaxWidth 4096)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Download the orthophoto tiles of one zone and year into ./D{zone}_{year}, from
-the source of the region profile (imagery.download, see scripts/src/sources.py).
+the source of the region profile (imagery.download, see scripts/src/sources/).
 
     python download_images.py 017 2024                       # France: BD ORTHO of a department
     python download_images.py CH013 2023 --region ch           # Switzerland: SWISSIMAGE of a canton (NUTS-3)
@@ -25,7 +25,7 @@ if __name__ == "__main__":
     parser.add_argument("year", help="Year (e.g. 2024)")
     parser.add_argument("--region", default="fr", help="region profile, name or path (default fr)")
     parser.add_argument("--bbox", default=None,
-                        help="lon_min,lat_min,lon_max,lat_max instead of the zone polygon (STAC source)")
+                        help="lon_min,lat_min,lon_max,lat_max instead of the zone polygon")
     parser.add_argument("--out", default=None, help="output folder (default D{zone}_{year})")
     parser.add_argument("--downloads-dir", default=None,
                         help="national files downloaded once, e.g. province zips (default <repo>/downloads)")

@@ -4,7 +4,8 @@
 # (7.5 cm), 4 bands, leaf-off spring 2023. Tiles of 2,500 ft (~760 m) in CT
 # State Plane (US feet), one zipped uncompressed GeoTIFF (~300 MB) each, listed
 # with their link in the CT ECO download grid (an ArcGIS layer, field
-# aerial_2023_tif; aerial_2026_tif announced). Reprojected to UTM 18N. Free
+# aerial_2023_tif; aerial_2026_tif announced). Reprojected to UTM 18N
+# (lossless JPEG 2000). Free
 # (State of Connecticut / CT ECO). Checked on 2026-12-21.
 #
 # Surface model: the CT ECO 2023 statewide LiDAR (maximum surface height,
@@ -30,8 +31,9 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind      : tile-index
-    index     : https://cteco.uconn.edu/ctraster/rest/services/maps/download_grids/MapServer/1
+    kind      : files
+    catalog   : index
+    index     : {kind: arcgis, url: 'https://cteco.uconn.edu/ctraster/rest/services/maps/download_grids/MapServer/1'}
     url_field : 'aerial_{year}_tif'   # 2023 (2026 when published)
     workers   : 8                     # ~1 MB/s per connection from Europe
 

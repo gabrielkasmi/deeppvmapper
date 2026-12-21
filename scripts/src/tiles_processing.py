@@ -108,11 +108,11 @@ def sort_polygons(polygons, index):
     contains it). Uses an STRtree for fast spatial lookup instead of
     O(polygons x tiles).
 
-    index : imagery.TileIndex (footprints and grids at the target GSD)
+    index : imagery.TileIndex (footprints and native grids of the tiles)
 
     Returns {tile_name: {polygon_id: {'LAMB93': [...], 'PX': [...]}}}
     ('LAMB93' historically: coordinates in the working CRS of the region;
-    'PX': pixel coordinates in the tile grid at the target GSD)
+    'PX': pixel coordinates in the native grid of the tile)
     """
     all_items = []   # (img_name, polygon_id, Polygon object, raw ndarray)
     for img in polygons:

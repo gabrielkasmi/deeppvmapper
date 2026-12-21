@@ -1,0 +1,46 @@
+# -*- coding: utf-8 -*-
+"""
+Imagery sources: download the orthophoto tiles of a zone to a local folder
+(the pipeline always runs on local tiles), as set by imagery.download in the
+region profile. Each source is a catalogue listing the tiles of the zone;
+fetch.fetch_all gets them, kept as the source delivers them (see fetch.py).
+
+  ign-bdortho  IGN BD ORTHO archive of a French department (ign.py)
+  files        one downloadable file per tile, found by a catalogue: grid,
+               listing, index or stac (files.py)
+  service      a WMS or WCS cut into a grid of tiles (service.py)
+  zip-index    tiles inside a large zip, read remotely or downloaded once (zips.py)
+  ee-maaamet   Estonian 5 km map sheets, the file name read per sheet (ee.py)
+  vlaanderen   Flemish mosaics, ordered per map sheet (vlaanderen.py)
+  none         tiles already in source_images_dir
+"""
+
+import os
+
+from . import ee, files, service, vlaanderen, zips
+from .fetch import fetch_all
+from .zone import Zone
+
+ZONE_BUFFER_M = 500     # the zone polygons are generalized (NUTS 1:1M): keep the border tiles
+CATALOGS = {'files': files.tiles, 'service': service.tiles, 'zip-index': zips.tiles,
+            'ee-maaamet': ee.tiles, 'vlaanderen': vlaanderen.tiles}
+DEFAULT_WORKERS = {'service': 4, 'vlaanderen': 2}
+
+
+def download(region, zone, year, output_dir, bbox=None):
+    """Download the tiles of a zone (or of a lon/lat bbox) into output_dir."""
+    spec = region.download or {'kind': 'none'}
+    kind = spec.get('kind', 'none')
+    os.makedirs(output_dir, exist_ok=True)
+    if kind == 'ign-bdortho':
+        from .ign import download_and_extract_bdortho
+        return download_and_extract_bdortho(zone, year, output_dir)
+    if kind == 'none':
+        raise RuntimeError("region {}: no imagery download (imagery.download.kind 'none'): put the tiles "
+                           "in source_images_dir".format(region.name))
+    if kind not in CATALOGS:
+        raise ValueError('unknown imagery source {!r} ({})'.format(kind, ', '.join(['ign-bdortho', *CATALOGS, 'none'])))
+    import shapely
+    geom = shapely.box(*bbox) if bbox else region.zone_geometry(zone, buffer_m=ZONE_BUFFER_M)
+    z = Zone(str(zone), int(year), geom, region.crs, output_dir, region.downloads_dir)
+    fetch_all(CATALOGS[kind](spec, z), z, spec.get('workers', DEFAULT_WORKERS.get(kind, 2)))

@@ -26,9 +26,10 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]          # RGBI: the near infrared band is dropped
   download :
-    kind   : grid
-    size_m : 2000
-    url    : https://www.geodaten-mv.de/dienste/dop20_download?index=0&dataset=f94d17fa-b29b-41f7-a4b8-6e10f1aae38e&file=dop20rgbi_33_{x_km}_{y_km}_2_mv.tif
+    kind    : files
+    catalog : grid
+    size_m  : 2000
+    url     : https://www.geodaten-mv.de/dienste/dop20_download?index=0&dataset=f94d17fa-b29b-41f7-a4b8-6e10f1aae38e&file=dop20rgbi_33_{x_km}_{y_km}_2_mv.tif
 
 dsm :
   primary      : de-mv            # LAiV DOM1, 1 m (WCS, CC BY 4.0)

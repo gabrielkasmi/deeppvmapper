@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""
+The download loop shared by every imagery source: a catalogue lists the tiles
+of the zone, fetch_all gets them, `workers` at a time.
+
+A tile is kept as the source delivers it (format, compression, bands): moved
+into the tile folder under its name, with its sidecar files (world file,
+.aux.xml). Only a tile in another CRS than the working one is rewritten:
+reprojected at its native resolution (bilinear) into a lossless JPEG 2000.
+A downloaded zip holding one raster is unzipped. Tiles already in the folder
+are not fetched again (a stopped download resumes).
+"""
+
+import os
+import shutil
+import urllib.parse
+import zipfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+import net
+
+RASTER_EXT = ('.tif', '.tiff', '.jp2')
+
+
+@dataclass
+class Tile:
+    name: str               # file stem of the tile in the folder
+    url: str = None         # fetched with net.save (HTTP 404: no tile there) ...
+    get: object = None      # ... or get(work_dir) -> path of the raw file, None if there is none
+    year: int = None        # flight year and pixel (m), when the catalogue says them
+    pixel: float = None
+    geom: object = None     # footprint in the working CRS (selection by the catalogue)
+
+
+def url_name(url):
+    """File name of a URL: the last part of its path, or else the last query value
+    naming a file (a download script, e.g. .../dop20_download?file=x.tif)."""
+    u = urllib.parse.urlparse(url)
+    name = os.path.basename(urllib.parse.unquote(u.path))
+    if '.' not in name:
+        name = next((v for _, v in reversed(urllib.parse.parse_qsl(u.query)) if '.' in v), name)
+    return name
+
+
+def stem(name):
+    return os.path.splitext(name)[0]
+
+
+def _sidecars(path):
+    """Files next to path sharing its stem: world file (.tfw, .j2w), .aux.xml..."""
+    d, s = os.path.split(os.path.splitext(path)[0])
+    return [os.path.join(d, f) for f in os.listdir(d) if f.startswith(s + '.') and os.path.join(d, f) != path]
+
+
+def extract(zf, member, folder):
+    """A member of an open zip (and the members sharing its stem) into folder; path of the member."""
+    s = os.path.splitext(member)[0]
+    for n in zf.namelist():
+        if n == member or os.path.splitext(n)[0] == s or n.startswith(member + '.'):
+            dst = os.path.join(folder, os.path.basename(n.replace('\\', '/')))
+            with zf.open(n) as src, open(dst + '.part', 'wb') as f:
+                shutil.copyfileobj(src, f, 1 << 22)
+            os.replace(dst + '.part', dst)
+    return os.path.join(folder, os.path.basename(member.replace('\\', '/')))
+
+
+def unzip_raster(path):
+    """The raster of a downloaded zip (with its sidecars), next to it; the zip removed."""
+    with zipfile.ZipFile(path) as zf:
+        ras = next((n for n in zf.namelist() if n.lower().endswith(RASTER_EXT)), None)
+        if ras is None:
+            raise RuntimeError('{}: no raster in the archive'.format(os.path.basename(path)))
+        out = extract(zf, ras, os.path.dirname(path))
+    os.remove(path)
+    return out
+
+
+def same_crs(tile_crs, crs):
+    from pyproj import CRS
+    if tile_crs.to_epsg() == int(crs):
+        return True
+    return CRS.from_wkt(tile_crs.to_wkt()).equals(CRS.from_epsg(int(crs)), ignore_axis_order=True)
+
+
+def reproject(src_path, dst, crs):
+    """src_path in EPSG:crs at its native resolution (bilinear), lossless JPEG 2000."""
+    import rasterio
+    import rasterio.shutil
+    from rasterio.enums import Resampling
+    from rasterio.vrt import WarpedVRT
+    tmp = os.path.join(os.path.dirname(src_path), '_reprojected.jp2')
+    with rasterio.open(src_path) as src, WarpedVRT(src, crs='EPSG:{}'.format(int(crs)),
+                                                   resampling=Resampling.bilinear) as vrt:
+        rasterio.shutil.copy(vrt, tmp, driver='JP2OpenJPEG', QUALITY=100, REVERSIBLE='YES', YCBCR420='NO')
+    os.replace(tmp, dst)
+    return dst
+
+
+def finish(raw, out, name, crs):
+    """The raw tile into out as name.<its extension>, reprojected only when in another CRS."""
+    import rasterio
+    with rasterio.open(raw) as ds:
+        tile_crs = ds.crs
+    if tile_crs is not None and not same_crs(tile_crs, crs):
+        dst = reproject(raw, os.path.join(out, name + '.jp2'), crs)
+        for f in [raw] + _sidecars(raw):
+            os.remove(f)
+        return dst
+    raw_stem = os.path.splitext(raw)[0]
+    for side in _sidecars(raw):         # no CRS: the world file and the working CRS
+        os.replace(side, os.path.join(out, name + side[len(raw_stem):]))
+    dst = os.path.join(out, name + os.path.splitext(raw)[1].lower())
+    os.replace(raw, dst)
+    return dst
+
+
+def fetch_all(tiles, zone, workers=4):
+    """Every tile of the catalogue into zone.out; raises when the zone has no tile at all."""
+    os.makedirs(zone.out, exist_ok=True)
+    have = {stem(f): os.path.join(zone.out, f) for f in os.listdir(zone.out) if f.lower().endswith(RASTER_EXT)}
+    work = zone.scratch('raw')
+
+    def one(t):
+        if t.name in have:
+            return have[t.name]
+        raw = t.get(work) if t.get else net.save(t.url, os.path.join(work, url_name(t.url)))
+        if raw is None:
+            return None
+        if raw.lower().endswith('.zip'):
+            raw = unzip_raster(raw)
+        return finish(raw, zone.out, t.name, zone.crs)
+
+    n, got, flights = len(tiles), 0, Counter()
+    print('{} tiles to fetch ({} already there).'.format(n, sum(t.name in have for t in tiles)), flush=True)
+    with ThreadPoolExecutor(max(1, int(workers))) as ex:
+        for i, (t, path) in enumerate(zip(tiles, ex.map(one, tiles)), 1):
+            if path:
+                got += 1
+                flights[(t.year, t.pixel)] += 1
+            if path and (n <= 200 or i % (n // 100) == 0):
+                print('  [{}/{}] {}'.format(i, n, os.path.basename(path)), flush=True)
+    shutil.rmtree(os.path.join(zone.out, '_work'), ignore_errors=True)
+    known = {'{} ({} m)'.format(y, p) if p else str(y): c for (y, p), c in sorted(flights.items(), key=str) if y}
+    print('{} tiles in the folder, {} without a tile at the source{}.'.format(
+        got, n - got, ', by flight year (pixel): {}'.format(known) if known else ''), flush=True)
+    if not got:
+        raise RuntimeError('no imagery tile for the zone')

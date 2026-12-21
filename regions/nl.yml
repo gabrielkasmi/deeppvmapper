@@ -23,9 +23,10 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind   : grid
-    size_m : 1000
-    urls   :
+    kind    : files
+    catalog : grid
+    size_m  : 1000
+    urls    :
       2026 : https://basisdata.nl/bm-2026-ortho/Ortho/HR_mosaic/tif/rgb/{year}_{x:06d}_{y:06d}_RGB_JPEG_hrl.tif
 
 dsm :

@@ -17,9 +17,9 @@ probed one by one (historical behaviour), then the single .7z.
 import re
 import subprocess
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
+
+import net
 
 BASE     = "https://data.geopf.fr/telechargement"
 VERSIONS = ["2-0", "1-0"]
@@ -30,9 +30,7 @@ def archive_name(version, dept, year):
 
 
 def _get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "deeppvmapper"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read().decode("utf-8", "replace")
+    return net.get(url, timeout=60, retries=0).decode("utf-8", "replace")
 
 
 def catalogue_names(dept):
@@ -71,7 +69,7 @@ def list_archive_files(name):
             page = _get(url)
             files = set(re.findall(re.escape(name) + r"\.7z(?:\.\d{3})?(?=[\"<\s])", page))
             return sorted(files)
-        except urllib.error.HTTPError as e:
+        except net.HTTPError as e:
             if e.code == 404:
                 return []
             err = e

@@ -4,7 +4,7 @@
 # 6 inch (15 cm) in the city, 4 bands (RGB + NIR), JP2 tiles of 2,500 ft, one
 # zip per borough with a tile index (Queens 2024: 667 tiles, 6.7 GB). Tiles in
 # the State Plane Long Island (US feet, EPSG:6539): the tiles of the zone are
-# read from the remote zip and reprojected to UTM 18N (metres). Public domain
+# read from the remote zip and reprojected to UTM 18N (metres, lossless JPEG 2000). Public domain
 # (NYS). Checked on 2026-12-20.
 #
 # No surface model (no open DSM service known): tilt imputed.

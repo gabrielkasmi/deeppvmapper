@@ -27,11 +27,20 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind      : gugik-orto        # per place, the newest RGB sheet of the year or before
-    index     : https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WFS/Skorowidze
-    typename  : gugik:SkorowidzOrtofomapy{year}
-    lookback  : 6                 # years
-    workers   : 4
+    kind        : files
+    catalog     : index           # per place, the newest RGB sheet of the year or before
+    index       :                 # the sheet index, one WFS layer per year (GML only)
+      kind          : wfs
+      url           : https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WFS/Skorowidze
+      typename      : 'gugik:SkorowidzOrtofomapy{year}'
+      geometry      : msGeometry
+      output_format : 'application/gml+xml; version=3.2'
+      where         : {kolor: RGB}   # not the CIR sheets
+    url_field   : url_do_pobrania
+    year_field  : akt_rok
+    pixel_field : piksel
+    lookback    : 6               # years
+    workers     : 4
 
 # Surface model: the GUGiK national DSM (NMPT, 0.5 m, WCS 1.0.0, coverage
 # DSM_PL-EVRF2007-NH), pypvroof 'pl' (>= 0.4.1, read as ESRI ASCII grid: the

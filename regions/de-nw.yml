@@ -25,7 +25,8 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]          # RGBI: the infrared band is dropped
   download :
-    kind    : file-list
+    kind    : files
+    catalog : listing
     listing : https://www.opengeodata.nrw.de/produkte/geobasis/lusat/akt/dop/dop_jp2_f10/
     pattern : 'dop10rgbi_32_(?P<x>\d+)_(?P<y>\d+)_1_nw_(?P<year>\d{4})\.jp2'
     unit_m  : 1000                # x, y of the file name: lower-left corner in km
