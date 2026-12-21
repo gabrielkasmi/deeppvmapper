@@ -344,24 +344,36 @@ def test_grid_tile_name_from_path_or_query():
         == 'dop_33_310_6000.tif'
 
 
-def test_arcgis_export_cells_at_the_native_gsd(tmp_path, monkeypatch):
-    import urllib.parse
-    import sources_arcgis as sa
-    asked, written = [], []
-    monkeypatch.setattr(sa, '_get', lambda url: asked.append(url) or b'jpeg')
-    monkeypatch.setattr(sa, 'to_geotiff', lambda body, path, crs, x, y, size: written.append((x, y, size)))
-    spec = {'urls': {2026: 'https://h/arcgis/rest/services/IMAGERIE/ORTHO_2026_PRINTEMPS/MapServer'}, 'workers': 2}
+def test_zip_index_whole_zip_by_raster_extent_and_zone_prefix(tmp_path, monkeypatch):
+    import zipfile
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
     from pyproj import Transformer
-    t = Transformer.from_crs(31370, 4326, always_xy=True)
-    lon0, lat0 = t.transform(234100, 148100)
-    lon1, lat1 = t.transform(235900, 148900)
-    sa.download(spec, 31370, 0.25, 2026, box(lon0, lat0, lon1, lat1), str(tmp_path))
-    assert sorted(written) == [(234000, 148000, 1000), (235000, 148000, 1000)]
-    q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(sorted(asked)[0]).query))
-    assert q['bbox'] == '234000,148000,235000,149000' and q['size'] == '4000,4000'
-    assert q['bboxSR'] == q['imageSR'] == '31370' and q['format'] == 'jpg'
-    with pytest.raises(RuntimeError, match='no MapServer for 2019'):
-        sa.download(spec, 31370, 0.25, 2019, box(lon0, lat0, lon1, lat1), str(tmp_path))
+    import sources_tiles as st
+    # a province zip without tile index: two 1 km tiles (Lambert 72) with world files, no CRS
+    src = tmp_path / 'PROV_LIEGE.zip'
+    with zipfile.ZipFile(src, 'w') as zf:
+        zf.writestr('Conditions.html', 'x')
+        for i, x in enumerate((234000, 240000)):
+            p = tmp_path / 't{}.tif'.format(i)
+            with rasterio.open(p, 'w', driver='GTiff', width=4, height=4, count=3, dtype='uint8',
+                               transform=from_origin(x, 149000, 250, 250)) as d:
+                d.write(np.zeros((3, 4, 4), 'uint8'))
+            zf.write(p, 'planche/t{}.tif'.format(i))
+            zf.writestr('planche/t{}.tfw'.format(i), '250\n0\n0\n-250\n{}\n{}\n'.format(x + 125, 149000 - 125))
+    saved = []
+    monkeypatch.setattr(st, '_save', lambda url, path, progress=False: saved.append(url) or str(src))
+    monkeypatch.setattr(st, 'conform', _copy_conform)
+    tr = Transformer.from_crs(31370, 4326, always_xy=True)
+    zone = shapely.ops.transform(tr.transform, box(234200, 148200, 234800, 148800))
+    spec = {'urls': {2026: {'BE33': 'http://x/PROV_LIEGE.zip', 'BE3': 'http://x/other.zip'}}, 'whole': True}
+    out = tmp_path / 'out'
+    out.mkdir()
+    st.download_zip_index(spec, 31370, [1, 2, 3], 2026, 'BE332', zone, str(out), str(tmp_path / 'dl'))
+    assert saved == ['http://x/PROV_LIEGE.zip'] and sorted(os.listdir(out)) == ['t0.tif']
+    with pytest.raises(RuntimeError, match='no downloads_dir'):
+        st.download_zip_index(spec, 31370, [1, 2, 3], 2026, 'BE332', zone, str(out))
 
 
 def test_ee_sheet_pick_newest_flight_of_the_year_or_before():

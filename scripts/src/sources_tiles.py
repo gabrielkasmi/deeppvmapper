@@ -3,13 +3,19 @@
 Imagery sources published as tiles that are not in the working CRS, or not
 as plain files (first used for the United States):
 
-  zip-index     tiles inside a large zip with a tile index (shapefile) next to
-                them, e.g. the New York State orthoimagery, one zip per borough
-                (6.7 GB for Queens): the index and the tiles intersecting the
-                zone are read from the remote zip with HTTP range requests,
-                not the whole archive.
-                spec: urls {year: {zone: url}}, name_field (index field
-                holding the tile name), suffix ('.jp2')
+  zip-index     tiles inside a large zip, one zip per zone or per group of
+                zones, e.g. the New York State orthoimagery (one zip per
+                borough, 6.7 GB for Queens) or the Walloon orthophotos (one
+                zip per province, up to 41 GB). The tiles intersecting the
+                zone are read from the remote zip with HTTP range requests;
+                with `whole: true` (servers without range requests) the zip is
+                downloaded once into downloads_dir and read from there, so
+                later zones of the same zip cost nothing. Tiles are picked
+                with the tile index (shapefile) of the zip, or else by the
+                extent of each raster (georeferenced or with a world file).
+                spec: urls {year: {zone code or prefix: url}} (longest prefix
+                wins: BE33 for the arrondissements BE33x), name_field (index
+                field holding the tile name), suffix ('.jp2'), whole
   tile-index    a tile index with one download link per tile (a zip holding
                 one raster, or the raster itself): a zipped shapefile, e.g.
                 MassGIS 2025, or an ArcGIS layer queried by the zone extent,
@@ -64,8 +70,8 @@ def conform(src, dst, crs, bands=(1, 2, 3)):
     co = ['COMPRESS=JPEG', 'PHOTOMETRIC=YCBCR', 'JPEG_QUALITY=90', 'TILED=YES', 'BIGTIFF=IF_SAFER']
     tmp = dst + '.part.tif'
     vrt = gdal.Translate('', ds, format='VRT', bandList=list(bands))
-    if _same_crs(ds, crs):
-        gdal.Translate(tmp, vrt, format='GTiff', creationOptions=co)
+    if ds.GetSpatialRef() is None or _same_crs(ds, crs):     # no CRS (world file): the working one
+        gdal.Translate(tmp, vrt, format='GTiff', creationOptions=co, outputSRS='EPSG:{}'.format(int(crs)))
     else:
         gdal.Warp(tmp, vrt, format='GTiff', dstSRS='EPSG:{}'.format(int(crs)), resampleAlg='bilinear',
                   creationOptions=co, multithread=True)
@@ -90,11 +96,20 @@ def _open(url, headers=None, timeout=300, retries=3):
             time.sleep(2 * 2 ** attempt)
 
 
-def _save(url, path):
+def _save(url, path, progress=False):
     if os.path.isfile(path):
         return path
     with _open(url) as r, open(path + '.part', 'wb') as f:
-        shutil.copyfileobj(r, f, 1 << 22)
+        n, t0 = 0, time.time()
+        while True:
+            b = r.read(1 << 22)
+            if not b:
+                break
+            f.write(b)
+            n += len(b)
+            if progress and n % (1 << 30) < len(b):
+                print('  {}: {:.0f} GB, {:.1f} MB/s'.format(os.path.basename(path), n / 1e9,
+                                                          n / 1e6 / (time.time() - t0)), flush=True)
     os.replace(path + '.part', path)
     return path
 
@@ -173,38 +188,78 @@ def _for_year(spec, year):
 # Sources
 # ---------------------------------------------------------------------------
 
-def download_zip_index(spec, crs, bands, year, zone, geom, output_dir):
+def _zone_value(by_zone, zone):
+    """Value of a {zone code or code prefix: value} mapping for the zone (longest prefix wins)."""
+    z = str(zone).upper()
+    keys = [k for k in by_zone if z.startswith(str(k).upper())]
+    return by_zone[max(keys, key=lambda k: len(str(k)))] if keys else None
+
+
+def _members_by_extent(path, names, crs, geom):
+    """Rasters of a local zip whose extent intersects geom (lon/lat); no CRS: the working one."""
+    import rasterio
+    import shapely
+    from pyproj import Transformer
+    hits = []
+    for n in names:
+        if os.path.splitext(n)[1].lower() not in ('.tif', '.tiff', '.jp2'):
+            continue
+        with rasterio.open('/vsizip/{}/{}'.format(path, n)) as ds:
+            g = shapely.ops.transform(Transformer.from_crs(4326, ds.crs or int(crs), always_xy=True).transform, geom)
+            if shapely.box(*ds.bounds).intersects(g):
+                hits.append(n)
+    return hits
+
+
+def download_zip_index(spec, crs, bands, year, zone, geom, output_dir, downloads_dir=None):
     import geopandas as gpd
     by_zone = _for_year(spec, year)
-    url = by_zone.get(str(zone)) or by_zone.get(str(zone).upper())
+    url = _zone_value(by_zone, zone)
     if not url:
         raise RuntimeError('no imagery zip for zone {} in {} (zones: {})'.format(zone, year, sorted(by_zone)))
-    zf = remote_zip(url)
+    local = None
+    if spec.get('whole'):       # no range requests: the whole zip, once, into downloads_dir
+        if not downloads_dir:
+            raise RuntimeError('no downloads_dir for {}'.format(url))
+        os.makedirs(os.path.join(downloads_dir, 'zips'), exist_ok=True)
+        local = os.path.join(downloads_dir, 'zips', os.path.basename(urllib.parse.urlparse(url).path))
+        if not os.path.isfile(local):
+            print('{}: downloading the whole zip (once, into {})...'.format(os.path.basename(local), downloads_dir),
+                  flush=True)
+        local = _save(url, local, progress=True)
+        zf = zipfile.ZipFile(local)
+    else:
+        zf = remote_zip(url)
     names = zf.namelist()
-    shp = next((n for n in names if n.lower().endswith('.shp')), None)
-    if shp is None:
-        raise RuntimeError('{}: no tile index (.shp) in the zip'.format(url))
-    tmp = os.path.join(output_dir, '_index')
+    tmp = os.path.join(output_dir, '_zip')
     os.makedirs(tmp, exist_ok=True)
-    stem = shp[:-4]
-    for n in names:
-        if n.startswith(stem + '.') and n[len(stem):].lower() in ('.shp', '.shx', '.dbf', '.prj', '.cpg'):
-            _extract(zf, n, os.path.join(tmp, os.path.basename(n)))
-    index = gpd.read_file(os.path.join(tmp, os.path.basename(shp)))
-    hits = _intersecting(index, geom)
-    field, suffix = spec.get('name_field', 'Image'), spec.get('suffix', '.jp2')
-    by_base = {os.path.basename(n).lower(): n for n in names}
-    members = [by_base[(str(v) + suffix).lower()] for v in hits[field] if (str(v) + suffix).lower() in by_base]
-    print('{}: {} tiles in the zip, {} intersecting the zone.'.format(os.path.basename(url), len(index), len(members)),
-          flush=True)
+    shp = next((n for n in names if n.lower().endswith('.shp')), None)
+    if shp is not None:
+        stem = shp[:-4]
+        for n in names:
+            if n.startswith(stem + '.') and n[len(stem):].lower() in ('.shp', '.shx', '.dbf', '.prj', '.cpg'):
+                _extract(zf, n, os.path.join(tmp, os.path.basename(n)))
+        index = gpd.read_file(os.path.join(tmp, os.path.basename(shp)))
+        hits = _intersecting(index, geom)
+        field, suffix = spec.get('name_field', 'Image'), spec.get('suffix', '.jp2')
+        by_base = {os.path.basename(n).lower(): n for n in names}
+        members = [by_base[(str(v) + suffix).lower()] for v in hits[field] if (str(v) + suffix).lower() in by_base]
+    elif local is not None:
+        members = _members_by_extent(local, names, crs, geom)
+    else:
+        raise RuntimeError('{}: no tile index (.shp) in the zip'.format(url))
+    print('{}: {} intersecting the zone.'.format(os.path.basename(url), len(members)), flush=True)
     paths = []
     for m in members:
-        dst = os.path.join(output_dir, os.path.splitext(os.path.basename(m))[0] + '.tif')
-        if os.path.isfile(dst):
+        if os.path.isfile(os.path.join(output_dir, os.path.splitext(os.path.basename(m))[0] + '.tif')):
             continue
-        paths.append(_extract(zf, m, os.path.join(output_dir, os.path.basename(m))))
-    shutil.rmtree(tmp, ignore_errors=True)
+        stem = os.path.splitext(m)[0]
+        for side in names:          # world file and the like, next to the raster
+            if side != m and os.path.splitext(side)[0] == stem:
+                _extract(zf, side, os.path.join(tmp, os.path.basename(side)))
+        paths.append(_extract(zf, m, os.path.join(tmp, os.path.basename(m))))
     _conform_all(paths, crs, bands, output_dir)
+    shutil.rmtree(tmp, ignore_errors=True)
     if not members:
         raise RuntimeError('no tile of {} intersects the zone'.format(url))
 

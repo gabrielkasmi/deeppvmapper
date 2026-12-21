@@ -17,12 +17,8 @@ region profile.
                a cell without a tile (404) is skipped
   ee-maaamet   Estonian orthophoto, 5 km map sheets, the newest flight of the
                year or before for each sheet (sources_ee.py)
-  arcgis-export
-               an ArcGIS REST MapServer read through `export` on a grid of
-               cells at the native GSD, e.g. the Walloon SPW orthophotos
-               (sources_arcgis.py)
   zip-index, tile-index
-               tiles in a remote zip with a tile index, or a tile index (file
+               tiles in a large zip (read remotely, or downloaded once), or a tile index (file
                or ArcGIS layer) with a link per tile; tiles in another CRS are
                reprojected to the working one (sources_tiles.py)
   none         tiles already in source_images_dir
@@ -212,17 +208,13 @@ def download(region, zone, year, output_dir, bbox=None):
         from sources_ee import download as download_ee
         return download_ee(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
                            output_dir)
-    if kind == 'arcgis-export':
-        import shapely
-        from sources_arcgis import download as download_arcgis
-        return download_arcgis(spec, region.crs, region.gsd, year,
-                               zone_geom if zone_geom is not None else shapely.box(*bbox), output_dir)
     if kind in ('zip-index', 'tile-index'):
         import shapely
         import sources_tiles as st
         geom = zone_geom if zone_geom is not None else shapely.box(*bbox)
         if kind == 'zip-index':
-            return st.download_zip_index(spec, region.crs, region.bands, year, zone, geom, output_dir)
+            return st.download_zip_index(spec, region.crs, region.bands, year, zone, geom, output_dir,
+                                       region.downloads_dir)
         return st.download_tile_index(spec, region.crs, region.bands, year, geom, output_dir)
-    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, arcgis-export, '
+    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, '
                      'zip-index, tile-index, none)'.format(kind))

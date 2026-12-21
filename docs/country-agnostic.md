@@ -52,7 +52,8 @@ docker run --gpus all -v $WS:/workspace -e REGION=nl -e DEPTS="NL329:2026" $IMAG
 docker run --gpus all -v $WS:/workspace -e REGION=ee -e DEPTS="EE001:2025" \
     -e BBOX=24.60,59.37,24.95,59.47 $IMAGE
 
-# Belgium, Wallonia: Liège (the city, within the arrondissement)
+# Belgium, Wallonia: Liège (the city, within the arrondissement); the first
+# zone of a province downloads the province zip (up to 41 GB) once
 docker run --gpus all -v $WS:/workspace -e REGION=be-wal -e DEPTS="BE332:2026" \
     -e BBOX=5.50,50.58,5.68,50.68 $IMAGE
 
@@ -128,8 +129,7 @@ its own polygon file (`{url, id}`).
 | `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
 | `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF), `de-mv` (LAiV DOP20, 2 km GeoTIFF; the file name taken from the query when the URL is a download script) |
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
-| `arcgis-export` | an ArcGIS REST MapServer read through `export`, on a grid of cells (`size_m`) at the native GSD, one JPEG per cell written as a GeoTIFF; `workers` cells at a time | `be-wal` (SPW orthophotos, 1 km cells of 4000 px) |
-| `zip-index` | tiles inside a large remote zip, selected with the tile index inside it, read with HTTP range requests (not the whole archive); reprojected to the working CRS | `us-nyc` (NYS orthoimagery, one zip per borough) |
+| `zip-index` | tiles inside a large zip per zone or per group of zones (`urls` keyed by zone code or prefix), read with HTTP range requests, or with `whole: true` downloaded once into `downloads_dir` (servers without range requests); tiles picked with the zip's tile index, or by their extent; reprojected to the working CRS | `us-nyc` (one zip per borough), `be-wal` (one zip per province, `whole`) |
 | `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
 | `none` | the tiles are already in `source_images_dir` | any |
 
@@ -190,7 +190,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
 | `nl` | Beeldmateriaal HR 5-8 cm, `grid` | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
 | `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | LOD2 building models (`lod2`, not pypvroof) | ETAK (WFS, buildings); car parks and PV plants from OSM |
-| `be-wal` | SPW orthophotos 25 cm, `arcgis-export` | arrondissement (NUTS-3) | none (tilt imputed) | PICC (`arcgis`, buildings); car parks and PV plants from OSM |
+| `be-wal` | SPW orthophotos 25 cm, `zip-index` (province zips, `whole`) | arrondissement (NUTS-3) | none (tilt imputed) | PICC (`arcgis`, buildings); car parks and PV plants from OSM |
 | `us-nyc` | NYS orthoimagery 15 cm, `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
 | `us-ma` | MassGIS 15 cm, `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
 | `us-ct` | CT ECO 7.5 cm, `tile-index` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |

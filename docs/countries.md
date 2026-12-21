@@ -35,7 +35,7 @@ All are read at their native GSD, without resampling.
 | Switzerland | SWISSIMAGE 10 | 0.10 m | 1 km Cloud Optimized GeoTIFF (10 000 px) | `stac`: items of `ch.swisstopo.swissimage-dop10` intersecting the canton | swisstopo OGD (attribution) |
 | Netherlands | Beeldmateriaal HR orthophoto (winter, leafless) | 0.08 m (5 cm in part of the country) | 1 km GeoTIFF, YCbCr JPEG (~90 MB) | `grid`: 1 km cells intersecting the zone, templated URL | CC BY 4.0 |
 | Estonia | Maa- ja Ruumiamet orthophoto (spring, leafless) | 0.20 m (16 cm in towns, 25-40 cm in some rural sheets) | 5 km map sheets, zipped GeoTIFF (~200 MB) | `ee-maaamet`: per sheet, the file read from its listing page | Maa- ja Ruumiamet open data (attribution, data date) |
-| Wallonia | SPW orthophotos (yearly campaigns), 4 bands | 0.25 m | 1 km cells of 4000 px rendered by the MapServer (JPEG) | `arcgis-export`: `export` of the ArcGIS MapServer per 1 km cell (the GeoTIFF tiles are only downloadable as one 13-41 GB zip per province) | CC BY 4.0 (SPW) |
+| Wallonia | SPW orthophotos (yearly campaigns), 4 bands | 0.25 m | GeoTIFF tiles with world files, one zip per province (13 to 41 GB) | `zip-index` with `whole: true`: the province zip downloaded once (no range requests), then the tiles of each zone taken by their extent | CC BY 4.0 (SPW) |
 | New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
@@ -119,10 +119,11 @@ OSM comes from the Geofabrik extract of the country (French regions,
   raster surface model, so they are measured in DeepPVMapper rather than in
   pypvroof. The ETAK WFS expects the BBOX in the axis order of EPSG:3301
   (northing first).
-- **Wallonia**: the SPW serves its orthophotos and the PICC through ArcGIS
-  REST services, without WFS; the imagery is read through the MapServer
-  `export` at the native 25 cm (1 km cells), the buildings through the layer
-  query. The SPW LiDAR surface model (MNS 2021-2022, 50 cm, CC BY 4.0) is
+- **Wallonia**: the orthophotos come as one zip per province, served
+  without range requests: the first zone of a province downloads the whole
+  zip (up to 41 GB) into `downloads_dir`, the next zones of the province
+  reuse it. Meant for large runs; keep `DOWNLOADS_DIR` on a persistent
+  volume. The PICC buildings come from an ArcGIS REST layer query (no WFS). The SPW LiDAR surface model (MNS 2021-2022, 50 cm, CC BY 4.0) is
   only downloadable as one zip per province (17 to 67 GB, Lambert 2008), not
   served per area: not in pypvroof, tilt imputed.
 - **United States**: the city and state building footprints were imported
