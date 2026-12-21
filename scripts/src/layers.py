@@ -31,6 +31,8 @@ Kinds (one entry of a role in the region profile):
         file (e.g. swissTLM3D): url (file or .zip), member (file inside the
         zip, default the first .gpkg), layer, id, date, where. Downloaded
         once into downloads_dir, then read by bbox (spatial index)
+  catastro-atom  Spanish Cadastre buildings, per municipality from its ATOM
+        service (layers_catastro.py)
 """
 
 import random
@@ -402,4 +404,7 @@ def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', 
                         filters=osm_filters)
     if kind == 'download':
         return DownloadLayer(spec, crs, role, index, downloads_dir=downloads_dir)
-    raise ValueError('unknown layer kind {!r} (wfs, arcgis, osm, download)'.format(kind))
+    if kind == 'catastro-atom':
+        from layers_catastro import CatastroLayer
+        return CatastroLayer(spec, crs, role, index, downloads_dir=downloads_dir)
+    raise ValueError('unknown layer kind {!r} (wfs, arcgis, osm, download, catastro-atom)'.format(kind))

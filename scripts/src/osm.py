@@ -10,9 +10,10 @@ layers.OSMLayer), each kept as a small GeoParquet cache in the working CRS,
 then the .osm.pbf is deleted like the other temporary files. A resumed run
 reads the caches again without downloading.
 
-Extract: a Geofabrik path ('europe/switzerland'), a full .osm.pbf URL, or
+Extract: a Geofabrik path ('europe/switzerland'), a full .osm.pbf URL,
 'fr-departments' (the Geofabrik region of a French department: Geofabrik
-splits France by the former regions).
+splits France by the former regions), or {zone code prefix: one of these}
+(the longest prefix of the zone code wins, e.g. NUTS-2 -> Geofabrik region).
 
 The pipeline input stays the orthophoto: these are auxiliary layers for the
 post-processing, downloaded to avoid querying an online service per tile.
@@ -80,6 +81,11 @@ def extract_url(extract, zone=None):
     """URL of the .osm.pbf for a profile's osm.extract value."""
     if not extract:
         raise ValueError('no OSM extract set for this region (osm.extract in the profile)')
+    if isinstance(extract, dict):   # {zone code prefix: extract}: the longest prefix of the zone
+        keys = [k for k in extract if str(zone or '').upper().startswith(str(k).upper())]
+        if not keys:
+            raise ValueError('no OSM extract for zone {} (osm.extract: {})'.format(zone, sorted(extract)))
+        extract = extract[max(keys, key=len)]
     if extract == 'fr-departments':
         return GEOFABRIK.format('europe/france/{}'.format(region_of(zone)))
     if extract.startswith(('http://', 'https://')):

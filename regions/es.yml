@@ -1,0 +1,95 @@
+# Region profile: Spain, peninsula and Balearic Islands (IGN / CNIG).
+#
+# Imagery: the PNOA máxima actualidad mosaic of the IGN (Plan Nacional de
+# Ortofotografía Aérea), open data (CC BY 4.0, "PNOA cedido por © Instituto
+# Geográfico Nacional"), the newest flight of each area: 25 cm, 15 cm in the
+# areas flown since 2024-2025 (e.g. Sevilla). The CNIG distributes the sheets
+# as ECW only (no GDAL driver in the image), so the tiles are cut from the IGN
+# WMS (GeoTIFF GetMap, 4096 px at most), 600 m cells, each at the native
+# resolution of the flight under it (OI.MosaicElement footprints). The WMS
+# reprojects on the fly: one working CRS, UTM 30N (most of the peninsula);
+# zones in UTM 29 (Galicia, west) or 31 (Catalonia, Balearics) get tiles
+# resampled to it. Canary Islands (UTM 28, REGCAN95) not covered. Checked on
+# 2026-12-21.
+#
+# No open DSM at 1 m or finer served by a web service (PNOA-LiDAR point
+# clouds and the 5 m MDS05 only): tilt imputed.
+
+name        : es
+description : Spain, PNOA máxima actualidad (25 / 15 cm, IGN WMS), Catastro buildings + OSM, no surface model
+
+crs : 25830                       # ETRS89 / UTM zone 30N
+
+# A zone is a province (NUTS-3 code, e.g. ES300 Madrid, ES618 Sevilla, ES523
+# Valencia), or a bbox.
+zone :
+  label     : province (NUTS-3)
+  normalize : upper
+  polygons  : {source: nuts3, prefix: ES}
+
+imagery :
+  gsd        : 0.25               # native GSD (m), declared: the common one (15 cm in part), read as is
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind   : wms
+    url    : https://www.ign.es/wms-inspire/pnoa-ma
+    layer  : OI.OrthoimageCoverage
+    size_m : 600                  # 4000 px at 15 cm (WMS MaxWidth 4096)
+    gsd    : 0.25                 # cells without a footprint
+    native : {layer: OI.MosaicElement, field: RESOLUCION, date: FECHA}
+
+dsm :
+  primary      : none
+  fallback     : none
+  date_column  : null
+  default_tilt : 20               # deg, rough: low-pitched tiled roofs and frames on flat roofs
+
+# OSM: the Geofabrik extract of the autonomous community (NUTS-2) of the
+# zone, 0.1-0.2 GB instead of 1.5 GB for Spain.
+osm :
+  extract :
+    ES11 : europe/spain/galicia
+    ES12 : europe/spain/asturias
+    ES13 : europe/spain/cantabria
+    ES21 : europe/spain/pais-vasco
+    ES22 : europe/spain/navarra
+    ES23 : europe/spain/la-rioja
+    ES24 : europe/spain/aragon
+    ES30 : europe/spain/madrid
+    ES41 : europe/spain/castilla-y-leon
+    ES42 : europe/spain/castilla-la-mancha
+    ES43 : europe/spain/extremadura
+    ES51 : europe/spain/cataluna
+    ES52 : europe/spain/valencia
+    ES53 : europe/spain/islas-baleares
+    ES61 : europe/spain/andalucia
+    ES62 : europe/spain/murcia
+    ES63 : europe/spain/ceuta
+    ES64 : europe/spain/melilla
+
+# Reference layers. Buildings: the Spanish Cadastre (INSPIRE buildings, one
+# GML zip per municipality from its ATOM service, downloaded once) OR OSM
+# (where the Catastro is missing: Basque Country and Navarre have their own
+# cadastres). OSM alone misses many buildings (south of Sevilla: 57 % of the
+# detections off buildings). The Catastro WFS (bu:Building) is not used: GML
+# only, no paging, boxes of 4 km² at most, over a minute for 0.5 km² in
+# towns. Car parks and PV plants from OSM.
+layers :
+  buildings :
+    - kind : catastro-atom
+      feed : https://www.catastro.hacienda.gob.es/INSPIRE/buildings/ES.SDGC.BU.atom.xml
+      id   : localId
+    - kind : osm
+      tags : {building: '*'}
+      not_tags : {building: ['no']}
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out)
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

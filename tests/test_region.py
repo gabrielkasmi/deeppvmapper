@@ -15,13 +15,13 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv', 'be-wal'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv', 'be-wal', 'es', 'be-vlg'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
     assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
-            assert l.kind in ('wfs', 'arcgis', 'osm', 'download') and l.cache_name
+            assert l.kind in ('wfs', 'arcgis', 'osm', 'download', 'catastro-atom') and l.cache_name
 
 
 def test_profile_needs_a_crs(tmp_path):
@@ -90,6 +90,11 @@ def test_osm_extract_url():
     assert osm.extract_url('https://x/y.osm.pbf') == 'https://x/y.osm.pbf'
     with pytest.raises(ValueError):
         osm.extract_url(None)
+    by_zone = {'ES': 'europe/spain', 'ES30': 'europe/spain/madrid'}
+    assert osm.extract_url(by_zone, 'ES300').endswith('europe/spain/madrid-latest.osm.pbf')
+    assert osm.extract_url(by_zone, 'es618').endswith('europe/spain-latest.osm.pbf')
+    with pytest.raises(ValueError, match='no OSM extract for zone'):
+        osm.extract_url(by_zone, 'FR101')
 
 
 def test_all_osm_layers_extracted_in_one_pass(monkeypatch, tmp_path):
@@ -386,6 +391,70 @@ def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
     assert sources_ee.pick(names, '63843', 2020) is None
 
 
+def test_wms_tiles_at_the_native_resolution_of_each_flight(tmp_path, monkeypatch):
+    import urllib.parse
+    import rasterio
+    from rasterio.transform import from_bounds
+    import sources_wms
+    from pyproj import Transformer
+    info = "Layer 'OI.MosaicElement'\n  Feature 2: \n    FECHA = '2025-06'\n    RESOLUCION = '0.15'\n"
+    assert sources_wms.parse_info(info, 'RESOLUCION', 'FECHA') == (0.15, '2025-06')
+    assert sources_wms.parse_info('no feature', 'RESOLUCION', 'FECHA') == (None, None)
+
+    def fake_get(url, **kw):    # GetFeatureInfo: 15 cm west of x = 1200, else nothing
+        x = float(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['BBOX'][0].split(',')[0])
+        return 'text/plain', (info if x < 1200 else 'no feature').encode()
+
+    asked = []
+
+    def fake_stream(url, path, **kw):    # GetMap: a GeoTIFF of the asked bbox and size
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        b = [float(v) for v in q['BBOX'][0].split(',')]
+        w, h = int(q['WIDTH'][0]), int(q['HEIGHT'][0])
+        asked.append(w)
+        with rasterio.open(path, 'w', driver='GTiff', width=w, height=h, count=3, dtype='uint8',
+                           crs='EPSG:25830', transform=from_bounds(*b, w, h)) as dst:
+            dst.write(np.full((3, h, w), 100, dtype='uint8'))
+        return True
+
+    monkeypatch.setattr(sources_wms, '_get', fake_get)
+    monkeypatch.setattr(sources_wms, '_download_stream', fake_stream)
+    spec = dict(region.load_region({'region': 'es'}).download, size_m=600)
+    tr = Transformer.from_crs(25830, 4326, always_xy=True)
+    geom = shapely.ops.transform(tr.transform, box(700, 100, 1300, 500))     # cells x 600 and 1200
+    sources_wms.download(spec, 25830, 2025, geom, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ['1200_0.tif', '600_0.tif'] and sorted(asked) == [2400, 4000]
+    with rasterio.open(str(tmp_path / '600_0.tif')) as src:
+        assert src.width == 4000 and abs(src.res[0] - 0.15) < 1e-9 and src.compression.name == 'deflate'
+
+
+def test_catastro_reads_the_municipalities_meeting_the_bbox(monkeypatch, tmp_path):
+    import layers_catastro as lc
+    from pyproj import Transformer
+
+    def feed(*items):
+        return ''.join('<entry><link rel="enclosure" href="{}" type="x"/>'
+                       '<georss:polygon>{}</georss:polygon></entry>'.format(h, p) for h, p in items)
+    national = feed(('http://c/41/atom_41.xml', ' 37.0\t-6.5\t37.0\t-5.0\t38.0\t-5.0\t38.0\t-6.5\t37.0\t-6.5'),
+                    ('http://c/02/atom_02.xml', '38.0 -2.9 38.0 -0.9 39.4 -0.9 39.4 -2.9 38.0 -2.9'))
+    province = feed(('https://c/41/41900-SEVILLA/A.zip', '37.30 -6.05 37.30 -5.90 37.45 -5.90 37.45 -6.05 37.30 -6.05'),
+                    ('https://c/41/41038-DOS HERMANAS/B.zip', '37.20 -5.95 37.20 -5.85 37.29 -5.85 37.29 -5.95 37.20 -5.95'))
+    assert [h for h, _ in lc.entries(province)][1].endswith('DOS HERMANAS/B.zip')
+    feeds = {'http://c/feed.xml': national, 'http://c/41/atom_41.xml': province}
+    asked, loaded = [], []
+    layer = region.load_region({'region': 'es', 'downloads_dir': str(tmp_path)}).layers('buildings', zone='ES618')[0]
+    assert layer.kind == 'catastro-atom'
+    layer.feed = 'http://c/feed.xml'
+    x, y = Transformer.from_crs(4326, 25830, always_xy=True).transform(-5.98, 37.38)
+    monkeypatch.setattr(layer, '_get', lambda url, path=None: asked.append(url) or feeds[url])
+    monkeypatch.setattr(layer, '_load', lambda url: loaded.append(url) or (
+        np.asarray([box(x, y, x + 10, y + 10)], dtype=object), [{'id': 'b1', 'date': None}],
+        shapely.STRtree(np.asarray([box(x, y, x + 10, y + 10)], dtype=object))))
+    got = layer.fetch((x - 50, y - 50, x + 50, y + 50))
+    assert [a['id'] for _, a in got] == ['b1'] and loaded == ['https://c/41/41900-SEVILLA/A.zip']
+    assert layer.fetch((x + 100, y + 100, x + 200, y + 200)) == [] and len(asked) == 2 and len(loaded) == 1
+
+
 def test_ee_profile_imputes_the_tilt():
     r = region.load_region({'region': 'ee'})
     assert r.dsm_primary == 'lod2' and r.dsm_fallback is None and r.default_tilt == 20.0
@@ -440,6 +509,44 @@ def _copy_conform(src, dst, crs, bands=(1, 2, 3)):
     import shutil
     shutil.copy(src, dst)
     return dst
+
+
+def test_vlaanderen_orders_the_sheets_of_the_zone(tmp_path, monkeypatch):
+    import zipfile
+    import sources_vlaanderen as sv
+    from pyproj import Transformer
+    # two 1:10 000 sheets of sheet 22 (Lambert 72), the zone inside 22/1N only
+    index = gpd.GeoDataFrame({'CODE': ['22/1N', '22/2N']},
+                             geometry=[box(98000, 193000, 106000, 198000), box(106000, 193000, 114000, 198000)],
+                             crs=31370)
+    assert set(sv.subsheets(index, 3812, shapely.ops.transform(
+        Transformer.from_crs(31370, 4326, always_xy=True).transform, box(99000, 194000, 101000, 195000)))) == {'K221n'}
+    names = ['OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K221n.jp2', 'OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K221n.j2w',
+             'OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K222n.jp2']
+    assert sv.members(names, {'K221n'}) == names[:1]
+
+    def fake_fetch(api, product, file_id, path, **kw):
+        with zipfile.ZipFile(path, 'w') as zf:
+            for n in (names if product == 11098 else ['x/Shapefile/Kbl16.shp']):
+                zf.writestr(n, b'')
+        return path
+    files = {'files': [{'name': 'OMWRGB26VL_K22_LB08.zip', 'fileId': '11098/KBL/OMWRGB26VL_K22_LB08.zip'},
+                       {'name': 'OMWRGB26VL_44021_LB08.zip', 'fileId': '11098/KBL/OMWRGB26VL_44021_LB08.zip'}]}
+    got = {}
+    monkeypatch.setattr(sv, 'fetch', fake_fetch)
+    monkeypatch.setattr(sv, '_json', lambda url, data=None: files)
+    monkeypatch.setattr(gpd, 'read_file', lambda p: index)
+    monkeypatch.setattr(sv, 'cut', lambda src, cells, size, crs, prefix, out: got.update(src=src, cells=cells,
+                                                                                       prefix=prefix) or len(cells))
+    spec = region.load_region({'region': 'be-vlg'}).download
+    zone = shapely.ops.transform(Transformer.from_crs(3812, 4326, always_xy=True).transform,
+                                 box(600200, 694200, 601800, 694800))
+    sv.download(spec, 3812, 2026, zone, str(tmp_path))
+    assert got['prefix'] == 'OMWRGB26VL' and sorted(got['cells']) == [(600000, 694000), (601000, 694000)]
+    assert len(got['src']) == 1 and got['src'][0].endswith('OMWRGB26VL_K22_LB08/JPEG2000/OMWRGB26VL_K221n.jp2')
+    assert not os.path.exists(tmp_path / '_zips')
+    with pytest.raises(RuntimeError, match='no orthophoto product'):
+        sv.download(spec, 3812, 2019, zone, str(tmp_path))
 
 
 def _index_zip(tmp_path, rows, crs, name='index'):

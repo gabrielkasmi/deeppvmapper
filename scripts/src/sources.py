@@ -17,6 +17,12 @@ region profile.
                a cell without a tile (404) is skipped
   ee-maaamet   Estonian orthophoto, 5 km map sheets, the newest flight of the
                year or before for each sheet (sources_ee.py)
+  wms          GeoTIFF tiles cut from a WMS on a grid of the profile CRS, at the
+               native resolution of each flight when a footprint layer says it
+               (sources_wms.py), e.g. the Spanish PNOA mosaic
+  vlaanderen   Flemish orthophoto mosaics, ordered per map sheet from the
+               Digitaal Vlaanderen download application, cut into 1 km tiles
+               (sources_vlaanderen.py)
   zip-index, tile-index
                tiles in a large zip (read remotely, or downloaded once), or a tile index (file
                or ArcGIS layer) with a link per tile; tiles in another CRS are
@@ -208,6 +214,16 @@ def download(region, zone, year, output_dir, bbox=None):
         from sources_ee import download as download_ee
         return download_ee(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
                            output_dir)
+    if kind == 'wms':
+        import shapely
+        from sources_wms import download as download_wms
+        return download_wms(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
+                            output_dir)
+    if kind == 'vlaanderen':
+        import shapely
+        from sources_vlaanderen import download as download_vl
+        return download_vl(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
+                           output_dir)
     if kind in ('zip-index', 'tile-index'):
         import shapely
         import sources_tiles as st
@@ -216,5 +232,5 @@ def download(region, zone, year, output_dir, bbox=None):
             return st.download_zip_index(spec, region.crs, region.bands, year, zone, geom, output_dir,
                                        region.downloads_dir)
         return st.download_tile_index(spec, region.crs, region.bands, year, geom, output_dir)
-    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, '
+    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, wms, vlaanderen, '
                      'zip-index, tile-index, none)'.format(kind))
