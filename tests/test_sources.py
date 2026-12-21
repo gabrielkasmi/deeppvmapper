@@ -59,6 +59,8 @@ def test_newest_per_place_keeps_the_edge_tiles():
              T('old', 2010, box(2000, 0, 4000, 2000))]
     assert [t.name for t in newest(tiles, zone, 2025, lookback=6)] == ['a25_5cm', 'b22']
     assert [t.name for t in newest(tiles, zone, 2025)] == ['a25_5cm', 'b22', 'edge']
+    flights = [T('s_2025_06_01', 2025, box(0, 0, 2000, 2000)), T('s_2025_07_17', 2025, box(0, 0, 2000, 2000))]
+    assert [t.name for t in newest(flights, zone, 2025)] == ['s_2025_07_17']     # the later flight
 
 
 def test_url_name_from_path_or_query():

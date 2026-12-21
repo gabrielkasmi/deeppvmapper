@@ -71,14 +71,16 @@ class Zone:
 
 def newest(tiles, area, year, lookback=None):
     """
-    Per place, the newest tile flown in `year` or before (finest pixel first
-    for a same year), at most `lookback` years back: a tile is kept when its
+    Per place, the newest tile flown in `year` or before (for a same year:
+    finest pixel first, then the last name, i.e. the later flight in names
+    that carry its date), at most `lookback` years back: a tile is kept when its
     part of the zone (area, working CRS) is not already covered by the tiles
     kept (2% margin). Tiles without a year are all kept.
     """
     dated = [t for t in tiles if t.year is not None and t.year <= int(year)
              and (lookback is None or t.year > int(year) - int(lookback))]
-    dated.sort(key=lambda t: (-t.year, t.pixel or 0, t.name))
+    dated.sort(key=lambda t: t.name, reverse=True)
+    dated.sort(key=lambda t: (-t.year, t.pixel or 0))       # stable: the later name first within
     kept, covered = [t for t in tiles if t.year is None], shapely.Polygon()
     for t in dated:
         part = t.geom.intersection(area)
