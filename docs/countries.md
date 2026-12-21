@@ -65,7 +65,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | New York City | none | — | none | none | `default_tilt`: 10° (flat roofs dominate) |
 | Massachusetts | none | — | none | none | `default_tilt`: 25° |
 | Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
-| Poland | `pl`: GUGiK NMPT (WCS), 0.5 m (slow server) | whole country | none | none | tilt imputed (median of the run) |
+| Poland | none (GUGiK NMPT in pypvroof as `pl`, not usable yet: see Notes) | — | none | none | `default_tilt`: 30° |
 
 Every surface model is split into roof planes.
 
@@ -132,3 +132,8 @@ OSM comes from the Geofabrik extract of the country (French regions,
   on the newest 25 cm flight of each place, the closest to the 20 cm the
   models were trained at. Remove `min_pixel` to take the newest sheet
   whatever its pixel. A zone can mix flights of two or three years.
+  GUGiK's national DSM (NMPT, 0.5 m, WCS) is in pypvroof as `pl`, but the
+  WCS gives float heights only as `image/x-aaigrid`; the `image/tiff` the
+  preset asks for is a rendered 8-bit image (whole metres, 0-255 m), on
+  which most roofs come out flat. The profile uses no surface model until
+  the preset is fixed.
