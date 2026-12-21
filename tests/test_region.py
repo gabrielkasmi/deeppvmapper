@@ -15,7 +15,7 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'be-vlg'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
     assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD
@@ -358,6 +358,44 @@ def _copy_conform(src, dst, crs, bands=(1, 2, 3)):
     import shutil
     shutil.copy(src, dst)
     return dst
+
+
+def test_vlaanderen_orders_the_sheets_of_the_zone(tmp_path, monkeypatch):
+    import zipfile
+    import sources_vlaanderen as sv
+    from pyproj import Transformer
+    # two 1:10 000 sheets of sheet 22 (Lambert 72), the zone inside 22/1N only
+    index = gpd.GeoDataFrame({'CODE': ['22/1N', '22/2N']},
+                             geometry=[box(98000, 193000, 106000, 198000), box(106000, 193000, 114000, 198000)],
+                             crs=31370)
+    assert set(sv.subsheets(index, 3812, shapely.ops.transform(
+        Transformer.from_crs(31370, 4326, always_xy=True).transform, box(99000, 194000, 101000, 195000)))) == {'K221n'}
+    names = ['OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K221n.jp2', 'OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K221n.j2w',
+             'OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K222n.jp2']
+    assert sv.members(names, {'K221n'}) == names[:1]
+
+    def fake_fetch(api, product, file_id, path, **kw):
+        with zipfile.ZipFile(path, 'w') as zf:
+            for n in (names if product == 11098 else ['x/Shapefile/Kbl16.shp']):
+                zf.writestr(n, b'')
+        return path
+    files = {'files': [{'name': 'OMWRGB26VL_K22_LB08.zip', 'fileId': '11098/KBL/OMWRGB26VL_K22_LB08.zip'},
+                       {'name': 'OMWRGB26VL_44021_LB08.zip', 'fileId': '11098/KBL/OMWRGB26VL_44021_LB08.zip'}]}
+    got = {}
+    monkeypatch.setattr(sv, 'fetch', fake_fetch)
+    monkeypatch.setattr(sv, '_json', lambda url, data=None: files)
+    monkeypatch.setattr(gpd, 'read_file', lambda p: index)
+    monkeypatch.setattr(sv, 'cut', lambda src, cells, size, crs, prefix, out: got.update(src=src, cells=cells,
+                                                                                       prefix=prefix) or len(cells))
+    spec = region.load_region({'region': 'be-vlg'}).download
+    zone = shapely.ops.transform(Transformer.from_crs(3812, 4326, always_xy=True).transform,
+                                 box(600200, 694200, 601800, 694800))
+    sv.download(spec, 3812, 2026, zone, str(tmp_path))
+    assert got['prefix'] == 'OMWRGB26VL' and sorted(got['cells']) == [(600000, 694000), (601000, 694000)]
+    assert len(got['src']) == 1 and got['src'][0].endswith('OMWRGB26VL_K22_LB08/JPEG2000/OMWRGB26VL_K221n.jp2')
+    assert not os.path.exists(tmp_path / '_zips')
+    with pytest.raises(RuntimeError, match='no orthophoto product'):
+        sv.download(spec, 3812, 2019, zone, str(tmp_path))
 
 
 def _index_zip(tmp_path, rows, crs, name='index'):
