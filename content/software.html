@@ -27,6 +27,10 @@ header_html: |2-
                       bayesian-pv-census
                       <span class="dropdown-item-sub">Bayesian bias-correction &amp; registry auditing</span>
                   </a>
+                  <a href="#qgis-plugin" class="dropdown-item">
+                      QGIS plugin
+                      <span class="dropdown-item-sub">Load the registry directly in QGIS</span>
+                  </a>
               </div>
           </div>
           <a href="#model-weights" class="quick-link">Model Weights &amp; Data</a>
@@ -107,6 +111,13 @@ characteristics = extractor.extract_all_characteristics(arrays["features"][0])</
                     <h3>bayesian-pv-census</h3>
                     <p>The Bayesian bias-correction methodology behind the Registry Audit, extracted as a standalone, domain-agnostic package: turns imperfect detector counts — given a validated precision/recall sample — into posterior credible intervals, then checks whether a registry's reported values fall inside them.</p>
                     <span class="btn">View on PyPI &rarr;</span>
+                </a>
+
+                <a href="https://plugins.qgis.org/plugins/dpvm_qgis/" target="_blank" class="hub-card" id="qgis-plugin">
+                    <img src="https://img.shields.io/badge/QGIS-Plugin-589632?logo=qgis&logoColor=white" alt="QGIS plugin" class="hub-card-badge">
+                    <h3>DeepPVMapper for QGIS</h3>
+                    <p>Load the registry directly in QGIS: pick an area (map extent, a rectangle, a layer of your project, or a commune or département by name), filter by confidence, installed capacity, first-seen year or canopies, and colour the installations by confidence, year or capacity. Includes summary statistics and GeoPackage export. Read-only, MIT licensed — first release, feedback welcome.</p>
+                    <span class="btn">Get the plugin &rarr;</span>
                 </a>
 
             </div>

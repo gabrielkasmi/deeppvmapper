@@ -27,6 +27,10 @@ header_html: |2-
                       bayesian-pv-census
                       <span class="dropdown-item-sub">Correction bayésienne des biais et audit de registres</span>
                   </a>
+                  <a href="#qgis-plugin" class="dropdown-item">
+                      Extension QGIS
+                      <span class="dropdown-item-sub">Charger le registre directement dans QGIS</span>
+                  </a>
               </div>
           </div>
           <a href="#model-weights" class="quick-link">Modèles et données</a>
@@ -107,6 +111,13 @@ characteristics = extractor.extract_all_characteristics(arrays["features"][0])</
                     <h3>bayesian-pv-census</h3>
                     <p>La méthodologie bayésienne de correction des biais derrière l'audit des registres, extraite sous forme de paquet autonome et indépendant du domaine : elle transforme des comptages imparfaits d'un détecteur — à partir d'un échantillon validé de précision/rappel — en intervalles de crédibilité a posteriori, puis vérifie si les valeurs déclarées d'un registre s'y trouvent.</p>
                     <span class="btn">Voir sur PyPI &rarr;</span>
+                </a>
+
+                <a href="https://plugins.qgis.org/plugins/dpvm_qgis/" target="_blank" class="hub-card" id="qgis-plugin">
+                    <img src="https://img.shields.io/badge/QGIS-Extension-589632?logo=qgis&logoColor=white" alt="Extension QGIS" class="hub-card-badge">
+                    <h3>DeepPVMapper pour QGIS</h3>
+                    <p>Chargez le registre directement dans QGIS : choisissez une zone (emprise de la carte, rectangle, couche de votre projet, ou commune / département par son nom), filtrez par confiance, puissance installée, année de première observation ou ombrières, et colorez les installations par confiance, année ou puissance. Statistiques de la zone et export GeoPackage inclus. Lecture seule, licence MIT — première version, retours bienvenus.</p>
+                    <span class="btn">Obtenir l'extension &rarr;</span>
                 </a>
 
             </div>
