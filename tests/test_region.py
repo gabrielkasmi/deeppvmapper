@@ -21,7 +21,7 @@ def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
-            assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
+            assert l.kind in ('wfs', 'arcgis', 'osm', 'download') and l.cache_name
 
 
 def test_profile_needs_a_crs(tmp_path):
@@ -226,6 +226,25 @@ def test_wfs_layer_reads_gml():
     assert s.params[0]['OUTPUTFORMAT'] == 'application/gml+xml; version=3.2' and len(s.params) == 1
     assert len(got) == 1 and got[0][1]['id'] == 'B1' and got[0][0].area == pytest.approx(50)
     assert layers._gml_page(b'<wfs:FeatureCollection numberReturned="0"/>') == {'features': []}
+
+
+def test_arcgis_layer_pages_on_exceeded_transfer_limit():
+    feats = [feature(box(i, 0, i + 0.5, 0.5), GEOREF_ID=str(i)) for i in range(5)]
+
+    class Paged(FakeSession):
+        def get(self, url, params=None, timeout=None):
+            self.params.append(params)
+            start, n = int(params['resultOffset']), int(params['resultRecordCount'])
+            return FakeResponse({'features': self.features[start:start + n],
+                                 'properties': {'exceededTransferLimit': start + n < len(self.features)}})
+    l = layers.build({'kind': 'arcgis', 'url': 'https://x/arcgis/rest/services/T/P/MapServer/11',
+                      'id': 'GEOREF_ID', 'page_size': 2}, crs=31370)
+    s = Paged(feats)
+    got = l.fetch((0, 0, 10, 1), session=s)
+    assert [a['id'] for _, a in got] == ['0', '1', '2', '3', '4']
+    assert [p['resultOffset'] for p in s.params] == [0, 2, 4]
+    p = s.params[0]
+    assert p['geometry'] == '0,0,10,1' and p['inSR'] == p['outSR'] == 31370 and p['outFields'] == 'GEOREF_ID'
 
 
 # ------------------------------------------------------------ imagery contract

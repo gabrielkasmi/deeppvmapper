@@ -159,6 +159,8 @@ not depend on the GSD.
   `rooftop_plants`). What a role means is common to every country; how a
   country serves it is set by the profile:
     - `wfs`: an OGC WFS 2.0 service, queried by bbox (France: BD TOPO);
+    - `arcgis`: a layer of an ArcGIS REST MapServer / FeatureServer, queried
+      by bbox, for geoportals without a WFS (Wallonia: PICC);
     - `download`: the same, on a national dataset a country only publishes
       as a file (Switzerland: swissTLM3D, a 10 GB GeoPackage). Downloaded once
       into `downloads_dir`, kept across zones and runs, then read by bbox;
