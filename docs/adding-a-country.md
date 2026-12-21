@@ -37,7 +37,7 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 | `zone` | `label`, `normalize`, `polygons`: `{source: nuts3, prefix: XX}` or `{url, id, prefix}` (zipped shapefile, GeoPackage…) | `region.zone_geometry` |
 | `imagery` | `gsd` (native, declared), `tile_index` (`raster-folder`), `bands`, `download` (below) | `download_images.py`, `scripts/src/sources.py` |
 | `dsm` | `primary`, `fallback` (pypvroof services, `lod2` or `none`), `date_column`, `default_tilt` | `scripts/pipeline_components/aggregation.py` |
-| `osm` | `extract`: the Geofabrik path (`europe/spain`, `north-america/us/connecticut`) | car parks, PV plants, buildings |
+| `osm` | `extract`: the Geofabrik path (`europe/netherlands`, `north-america/us/connecticut`), or a mapping zone code prefix → path (`es`: NUTS-2 → `europe/spain/madrid`…) | car parks, PV plants, buildings |
 | `layers` | per role (`buildings`, `parkings`, `solar_farms`, `rooftop_plants`), a list of sources, combined with OR: `wfs`, `download`, `osm` | `scripts/src/layers.py` |
 
 ### Imagery: pick a download kind
@@ -47,6 +47,7 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 | a STAC API with the tiles as assets | `stac` | `ch` |
 | tiles on a regular grid at a templated URL | `grid` | `nl` |
 | a tile index (shapefile or ArcGIS layer) with a link per tile | `tile-index` | `us-ma`, `us-ct` |
+| a WMS only (GeoTIFF GetMap) | `wms` | `es` |
 | big zips holding the tiles and their index | `zip-index` | `us-nyc` |
 | something else | new module | `ee-maaamet` (`sources_ee.py`) |
 
@@ -64,6 +65,9 @@ to what the country needs.
 - **National file** (`kind: download`): downloaded once into
   `downloads_dir` (`DOWNLOADS_DIR`), read by bbox.
 - **OSM** (`kind: osm`, `tags`, `not_tags`): from the extract of `osm.extract`.
+- **Another protocol**: a small layer module (`es`: `catastro-atom`,
+  `scripts/src/layers_catastro.py`, files per municipality from an ATOM
+  feed) and its branch in `layers.build()`.
 
 A role without a source is skipped (no building check, for instance).
 
