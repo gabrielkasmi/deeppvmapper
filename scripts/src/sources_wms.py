@@ -8,7 +8,8 @@ IGN; the CNIG distributes the sheets as ECW only).
 The mosaic mixes flights of several resolutions (PNOA: 25 cm, 15 cm in
 part): when the profile names a footprint layer (native: layer, field,
 date), each cell is asked at the resolution of the flight under its centre
-(WMS GetFeatureInfo), else at spec gsd. Tiles are rewritten as deflate
+(WMS GetFeatureInfo), else (or when it does not answer) at spec gsd,
+printed as date None. Tiles are rewritten as deflate
 GeoTIFFs. The year of the run is a label: the mosaic holds the newest flight
 of each area; the flight dates used are printed.
 
@@ -17,6 +18,7 @@ stay under the WMS MaxWidth), gsd, native {layer, field, date}, workers.
 """
 import os
 import re
+import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -25,6 +27,18 @@ from sources import _download_stream, _get, grid_cells
 
 def _query(url, params):
     return url + ('&' if '?' in url else '?') + urllib.parse.urlencode(params)
+
+
+def _retry(fn, url, retries=5):
+    """fn(url), retried with backoff. The IGN front caches error answers (HTTP 502)
+    per URL: a retry adds a parameter the WMS ignores (try=n) to get past it."""
+    for attempt in range(retries + 1):
+        try:
+            return fn(url if not attempt else '{}&try={}'.format(url, attempt))
+        except RuntimeError:
+            if attempt == retries:
+                raise
+            time.sleep(2 * 2 ** attempt)
 
 
 def native(spec, crs, x, y):
@@ -36,7 +50,10 @@ def native(spec, crs, x, y):
          'QUERY_LAYERS': n['layer'], 'STYLES': '', 'CRS': 'EPSG:{}'.format(crs),
          'BBOX': '{},{},{},{}'.format(x - 50, y - 50, x + 50, y + 50), 'WIDTH': 100, 'HEIGHT': 100,
          'I': 50, 'J': 50, 'INFO_FORMAT': 'text/plain'}
-    _, body = _get(_query(spec['url'], p))
+    try:
+        _, body = _retry(lambda u: _get(u, retries=0), _query(spec['url'], p), retries=3)
+    except RuntimeError:     # the footprint layer down: spec gsd
+        return None, None
     return parse_info(body.decode('utf-8', 'replace'), n.get('field'), n.get('date'))
 
 
@@ -61,7 +78,7 @@ def _cell(spec, crs, x, y, size, output_dir):
          'CRS': 'EPSG:{}'.format(crs), 'BBOX': '{},{},{},{}'.format(x, y, x + size, y + size),
          'WIDTH': px, 'HEIGHT': px, 'FORMAT': 'image/tiff'}
     raw = path + '.wms'
-    if not _download_stream(_query(spec['url'], p), raw):
+    if not _retry(lambda u: _download_stream(u, raw, retries=0), _query(spec['url'], p)):
         return None
     with rasterio.open(raw) as src:
         if src.crs is None or src.crs.to_epsg() != int(crs):
