@@ -21,6 +21,7 @@ support countries outside France.
 | United States, New York City | `us-nyc` | borough, county FIPS (`36081` Queens) | NYS orthoimagery, 15 cm | none (tilt imputed) | pipeline tested |
 | United States, Massachusetts | `us-ma` | county FIPS (`25025` Suffolk, Boston) | MassGIS, 15 cm | none (tilt imputed) | pipeline tested |
 | United States, Connecticut | `us-ct` | planning region FIPS (`09170` South Central) | CT ECO, 7.5 cm | CT ECO 2023 LiDAR | pipeline tested |
+| Germany, Mecklenburg-Vorpommern | `de-mv` | Kreis, NUTS-3 (`DE803` Rostock) | LAiV DOP20, 20 cm | LAiV DOM1 | validated on five zones |
 
 Sources, layers and licences country by country: [Country equivalences](countries.md).
 A country missing, or a service that broke or moved: see
@@ -60,6 +61,11 @@ docker run --gpus all -v $WS:/workspace -e REGION=us-ma -e DEPTS="25025:2025" $I
 # ~520 MB per km²: a bbox keeps the download small)
 docker run --gpus all -v $WS:/workspace -e REGION=us-ct -e DEPTS="09170:2023" \
     -e BBOX=-72.94,41.295,-72.91,41.32 $IMAGE
+
+# Germany, Mecklenburg-Vorpommern: Rostock (tiles of ~420 MB each, ~105 MB
+# per km²)
+docker run --gpus all -v $WS:/workspace -e REGION=de-mv -e DEPTS="DE803:2024" \
+    -e BBOX=12.02,54.05,12.20,54.13 $IMAGE
 ```
 
 Options, as environment variables (`-e`):
@@ -115,7 +121,7 @@ its own polygon file (`{url, id}`).
 |---|---|---|
 | `ign-bdortho` | BD ORTHO archive of the département (JP2 tiles) | `fr` |
 | `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
-| `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
+| `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF), `de-mv` (LAiV DOP20, 2 km GeoTIFF; the file name taken from the query when the URL is a download script) |
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
 | `zip-index` | tiles inside a large remote zip, selected with the tile index inside it, read with HTTP range requests (not the whole archive); reprojected to the working CRS | `us-nyc` (NYS orthoimagery, one zip per borough) |
 | `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
@@ -179,6 +185,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `us-nyc` | NYS orthoimagery 15 cm, `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
 | `us-ma` | MassGIS 15 cm, `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
 | `us-ct` | CT ECO 7.5 cm, `tile-index` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
+| `de-mv` | LAiV DOP20 20 cm, `grid` | Kreis (NUTS-3) | `de-mv`: DOM1 | ALKIS (WFS, GML, buildings); car parks and PV plants from OSM |
 
 ### Outputs
 
