@@ -23,6 +23,10 @@ Kinds (one entry of a role in the region profile):
         without GeoJSON, e.g. the German ALKIS WFS, read with GDAL)
   osm   tag filter on the region's OpenStreetMap extract: tags, not_tags
         (see osm.tag_matcher); all OSM layers come out of one pass
+  arcgis  a layer of an ArcGIS REST MapServer / FeatureServer (query, GeoJSON,
+        paged), for geoportals without a WFS (e.g. the Walloon PICC): url
+        (.../MapServer/{layer}), id, date, where, page_size (the service's
+        maxRecordCount, default 1000)
   download  same as wfs, on a national dataset a country only publishes as a
         file (e.g. swissTLM3D): url (file or .zip), member (file inside the
         zip, default the first .gpkg), layer, id, date, where. Downloaded
@@ -208,6 +212,37 @@ class WFSLayer(VectorLayer):
             start += self.page_size
 
 
+class ArcGISLayer(WFSLayer):
+    kind = 'arcgis'
+
+    def __init__(self, spec, crs, role='layer', index=0, **kw):
+        spec = dict(spec, typename=spec.get('typename') or spec['url'].rstrip('/').split('/services/')[-1])
+        super().__init__(dict(spec, page_size=spec.get('page_size', 1000)), crs, role, index, **kw)
+        self.url = spec['url'].rstrip('/') + '/query'
+        self.fields = ','.join(dict.fromkeys(f for f in [self.id_field, self.date_field] + list(self.where) if f))
+
+    def fetch(self, bbox, session=None):
+        session = session or requests.Session()
+        session.headers.setdefault('User-Agent', USER_AGENT)
+        params = {'f': 'geojson', 'where': '1=1', 'outFields': self.fields or 'OBJECTID',
+                  'geometry': '{},{},{},{}'.format(*bbox), 'geometryType': 'esriGeometryEnvelope',
+                  'inSR': self.crs, 'outSR': self.crs, 'spatialRel': 'esriSpatialRelIntersects',
+                  'orderByFields': 'OBJECTID', 'resultRecordCount': self.page_size}
+        feats, start = [], 0
+        while True:
+            page = self._get_json(session, dict(params, resultOffset=start))
+            if 'error' in page:
+                raise LayerServiceError(str(page['error']))
+            got = page.get('features') or []
+            for f in got:
+                if f.get('geometry'):
+                    feats.append((shapely.force_2d(shape(f['geometry'])), f.get('properties') or {}))
+            more = page.get('exceededTransferLimit') or (page.get('properties') or {}).get('exceededTransferLimit')
+            if not got or not more:
+                return self._post(feats)
+            start += len(got)
+
+
 class _IndexedLayer(VectorLayer):
     """Sources loaded once (whole zone) then queried by bbox in memory."""
 
@@ -358,6 +393,8 @@ def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', 
     kind = spec.get('kind')
     if kind == 'wfs':
         return WFSLayer(spec, crs, role, index)
+    if kind == 'arcgis':
+        return ArcGISLayer(spec, crs, role, index)
     if kind == 'osm':
         import os
         return OSMLayer(spec, crs, role, index, extract=osm_extract, zone=zone,
@@ -365,4 +402,4 @@ def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', 
                         filters=osm_filters)
     if kind == 'download':
         return DownloadLayer(spec, crs, role, index, downloads_dir=downloads_dir)
-    raise ValueError('unknown layer kind {!r} (wfs, osm, download)'.format(kind))
+    raise ValueError('unknown layer kind {!r} (wfs, arcgis, osm, download)'.format(kind))

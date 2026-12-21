@@ -15,13 +15,13 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv', 'be-wal'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
-    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD
+    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
-            assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
+            assert l.kind in ('wfs', 'arcgis', 'osm', 'download') and l.cache_name
 
 
 def test_profile_needs_a_crs(tmp_path):
@@ -228,6 +228,25 @@ def test_wfs_layer_reads_gml():
     assert layers._gml_page(b'<wfs:FeatureCollection numberReturned="0"/>') == {'features': []}
 
 
+def test_arcgis_layer_pages_on_exceeded_transfer_limit():
+    feats = [feature(box(i, 0, i + 0.5, 0.5), GEOREF_ID=str(i)) for i in range(5)]
+
+    class Paged(FakeSession):
+        def get(self, url, params=None, timeout=None):
+            self.params.append(params)
+            start, n = int(params['resultOffset']), int(params['resultRecordCount'])
+            return FakeResponse({'features': self.features[start:start + n],
+                                 'properties': {'exceededTransferLimit': start + n < len(self.features)}})
+    l = layers.build({'kind': 'arcgis', 'url': 'https://x/arcgis/rest/services/T/P/MapServer/11',
+                      'id': 'GEOREF_ID', 'page_size': 2}, crs=31370)
+    s = Paged(feats)
+    got = l.fetch((0, 0, 10, 1), session=s)
+    assert [a['id'] for _, a in got] == ['0', '1', '2', '3', '4']
+    assert [p['resultOffset'] for p in s.params] == [0, 2, 4]
+    p = s.params[0]
+    assert p['geometry'] == '0,0,10,1' and p['inSR'] == p['outSR'] == 31370 and p['outFields'] == 'GEOREF_ID'
+
+
 # ------------------------------------------------------------ imagery contract
 
 def test_header_checks():
@@ -323,6 +342,26 @@ def test_grid_tile_name_from_path_or_query():
     assert sources._tile_name('https://h/a/2026_1_2_RGB.tif') == '2026_1_2_RGB.tif'
     assert sources._tile_name('https://h/dienste/dop20_download?index=0&dataset=f9-4d&file=dop_33_310_6000.tif') \
         == 'dop_33_310_6000.tif'
+
+
+def test_arcgis_export_cells_at_the_native_gsd(tmp_path, monkeypatch):
+    import urllib.parse
+    import sources_arcgis as sa
+    asked, written = [], []
+    monkeypatch.setattr(sa, '_get', lambda url: asked.append(url) or b'jpeg')
+    monkeypatch.setattr(sa, 'to_geotiff', lambda body, path, crs, x, y, size: written.append((x, y, size)))
+    spec = {'urls': {2026: 'https://h/arcgis/rest/services/IMAGERIE/ORTHO_2026_PRINTEMPS/MapServer'}, 'workers': 2}
+    from pyproj import Transformer
+    t = Transformer.from_crs(31370, 4326, always_xy=True)
+    lon0, lat0 = t.transform(234100, 148100)
+    lon1, lat1 = t.transform(235900, 148900)
+    sa.download(spec, 31370, 0.25, 2026, box(lon0, lat0, lon1, lat1), str(tmp_path))
+    assert sorted(written) == [(234000, 148000, 1000), (235000, 148000, 1000)]
+    q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(sorted(asked)[0]).query))
+    assert q['bbox'] == '234000,148000,235000,149000' and q['size'] == '4000,4000'
+    assert q['bboxSR'] == q['imageSR'] == '31370' and q['format'] == 'jpg'
+    with pytest.raises(RuntimeError, match='no MapServer for 2019'):
+        sa.download(spec, 31370, 0.25, 2019, box(lon0, lat0, lon1, lat1), str(tmp_path))
 
 
 def test_ee_sheet_pick_newest_flight_of_the_year_or_before():

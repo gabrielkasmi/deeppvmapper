@@ -1,0 +1,67 @@
+# Region profile: Wallonia (Belgium), Service public de Wallonie (SPW).
+#
+# Imagery: the SPW orthophotos (yearly campaigns, 25 cm, RGB + NIR), open
+# data (CC BY 4.0, source: SPW), served by ArcGIS MapServers of the
+# Geoportail de la Wallonie (geoservices.wallonie.be, IMAGERIE/ORTHO_{year}...)
+# in Belgian Lambert 72. The GeoTIFF tiles are only downloadable as one zip per
+# province (13 to 41 GB, served without HTTP range requests): the MapServer is
+# read through `export` instead, 1 km cells of 4000 px at the native 25 cm
+# (~5 s per cell). 2026: spring campaign (2 March - 24 April 2026, leaf-off,
+# the whole region). Checked on 2026-12-21.
+#
+# No open DSM in pypvroof for Wallonia (the SPW LiDAR MNS 2021-2022, 50 cm,
+# is only downloadable as one 17-67 GB zip per province): tilt imputed.
+
+name        : be-wal
+description : Wallonia (Belgium), SPW orthophotos 25 cm (MapServer export), PICC buildings (ArcGIS REST), OSM, no surface model
+
+crs : 31370                       # Belge 1972 / Belgian Lambert 72
+
+# A zone is an arrondissement (NUTS-3 code, e.g. BE332 Liege, BE352 Namur,
+# BE32B Charleroi, BE310 Nivelles = Walloon Brabant), or a bbox.
+zone :
+  label     : arrondissement
+  normalize : upper
+  polygons  : {source: nuts3, prefix: BE3}
+
+imagery :
+  gsd        : 0.25               # native GSD (m), declared, read as is
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind    : arcgis-export
+    size_m  : 1000                # 4000 px (the service renders at most 4096)
+    workers : 4
+    urls    :
+      2026 : https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/ORTHO_2026_PRINTEMPS/MapServer
+      2025 : https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/ORTHO_2025_PRINTEMPS/MapServer
+
+dsm :
+  primary      : none
+  fallback     : none
+  date_column  : null
+  default_tilt : 30               # deg, rough: mostly pitched roofs (houses)
+
+osm :
+  extract : europe/belgium
+
+# Reference layers. Buildings: the PICC (Projet Informatique de Cartographie
+# Continue, the SPW large-scale topographic map, CC BY 4.0), layer
+# "Construction - Batiment - Emprise" of its ArcGIS REST MapServer (no WFS;
+# 2000 features per page). Car parks and PV plants from OSM.
+layers :
+  buildings :
+    - kind      : arcgis
+      url       : https://geoservices.wallonie.be/arcgis/rest/services/TOPOGRAPHIE/PICC_VDIFF/MapServer/11
+      id        : GEOREF_ID
+      page_size : 2000            # maxRecordCount of the service
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out): OSM only
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

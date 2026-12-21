@@ -38,7 +38,7 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 | `imagery` | `gsd` (native, declared), `tile_index` (`raster-folder`), `bands`, `download` (below) | `download_images.py`, `scripts/src/sources.py` |
 | `dsm` | `primary`, `fallback` (pypvroof services, `lod2` or `none`), `date_column`, `default_tilt` | `scripts/pipeline_components/aggregation.py` |
 | `osm` | `extract`: the Geofabrik path (`europe/spain`, `north-america/us/connecticut`) | car parks, PV plants, buildings |
-| `layers` | per role (`buildings`, `parkings`, `solar_farms`, `rooftop_plants`), a list of sources, combined with OR: `wfs`, `download`, `osm` | `scripts/src/layers.py` |
+| `layers` | per role (`buildings`, `parkings`, `solar_farms`, `rooftop_plants`), a list of sources, combined with OR: `wfs`, `arcgis`, `download`, `osm` | `scripts/src/layers.py` |
 
 ### Imagery: pick a download kind
 
@@ -61,6 +61,9 @@ to what the country needs.
 - **WFS** (`kind: wfs`, `url`, `typename`, `geometry`, `id`): check the
   service's page cap (`page_size`; PDOK caps at 1000) and that the bbox comes
   back with features (some services expect the axis order of the CRS).
+- **ArcGIS layer** (`kind: arcgis`, `url` of the `.../MapServer/{layer}`,
+  `id`), for a geoportal without a WFS: set `page_size` to the service's
+  `maxRecordCount`.
 - **National file** (`kind: download`): downloaded once into
   `downloads_dir` (`DOWNLOADS_DIR`), read by bbox.
 - **OSM** (`kind: osm`, `tags`, `not_tags`): from the extract of `osm.extract`.
