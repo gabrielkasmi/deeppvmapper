@@ -44,7 +44,8 @@ imagery :
 
 # Surface model: the GUGiK national DSM (NMPT, 0.5 m, WCS 1.0.0, coverage
 # DSM_PL-EVRF2007-NH), pypvroof 'pl' (>= 0.4.1, read as ESRI ASCII grid: the
-# image/tiff of this WCS is a rendered 8-bit picture). Slow: ~20 s per request.
+# image/tiff of this WCS is a rendered 8-bit picture). ~50 s a request whatever
+# its size: pypvroof >= 0.4.2 reads 500 m blocks shared by the polygons.
 dsm :
   primary      : pl
   fallback     : none
