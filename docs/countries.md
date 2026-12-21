@@ -1,130 +1,121 @@
 # Country equivalences
 
-The equivalent input of each country, side by side, as set in the country
-profiles (`regions/fr.yml`, `regions/ch.yml`, `regions/nl.yml`, `regions/ee.yml`). How the profiles work:
+The inputs of each supported country, one row per country profile
+(`regions/{name}.yml`). How the profiles work:
 [Outside France](country-agnostic.md).
 
-!!! note "One column per country"
-    Switzerland and the Netherlands were each validated by runs on five
-    zones (December 2026), Estonia on five zones too. Add a column with each new
-    profile.
+!!! note "One row per country"
+    Add a row to each table with each new profile, and a line under
+    [Notes](#notes) if the country has a particularity.
 
 ## Overview
 
-| | France (`fr`) | Switzerland (`ch`) | Netherlands (`nl`) | Estonia (`ee`) |
-|---|---|---|---|---|
-| Provider | IGN (Géoplateforme) | swisstopo (geo.admin.ch) | Kadaster, Beeldmateriaal Nederland, PDOK | Maa- ja Ruumiamet (geoportaal.maaruum.ee), Estonian Environment Agency (ETAK WFS) |
-| Working CRS | EPSG:2154, Lambert 93 | EPSG:2056, CH1903+ / LV95 | EPSG:28992, Amersfoort / RD New | EPSG:3301, L-EST97 |
-| Zone | département (`13`, `2A`) | canton, NUTS-3 code (`CH013` Geneva) | COROP region, NUTS-3 code (`NL329` Groot-Amsterdam) | NUTS-3 region (`EE001` Põhja-Eesti, Tallinn) |
-| Imagery | BD ORTHO, 20 cm | SWISSIMAGE 10, 10 cm | Beeldmateriaal HR orthophoto, 5-8 cm | national orthophoto, 20 cm |
-| Surface model | LiDAR HD MNS, then MNS Correl | swissSURFACE3D Raster | AHN DSM | LOD2 building models (roof faces) |
-| Reference layers | BD TOPO (WFS) + OSM | swissTLM3D (download) + OSM | BAG (WFS) + OSM | ETAK (WFS) + OSM |
-| OSM extract | Geofabrik, French regions | Geofabrik, `europe/switzerland` | Geofabrik, `europe/netherlands` | Geofabrik, `europe/estonia` |
-| Status | production | validated on five zones | validated on five zones | validated on five zones |
+| Country (profile) | Provider | Working CRS | Status |
+|---|---|---|---|
+| France (`fr`) | IGN (Géoplateforme) | EPSG:2154, Lambert 93 | production |
+| Switzerland (`ch`) | swisstopo (geo.admin.ch) | EPSG:2056, CH1903+ / LV95 | validated on five zones |
+| Netherlands (`nl`) | Kadaster, Beeldmateriaal Nederland, PDOK | EPSG:28992, Amersfoort / RD New | validated on five zones |
+| Estonia (`ee`) | Maa- ja Ruumiamet (geoportaal.maaruum.ee), Estonian Environment Agency (ETAK) | EPSG:3301, L-EST97 | validated on five zones |
+| United States, New York City (`us-nyc`) | NYS ITS GIS | EPSG:6347, UTM 18N | pipeline tested (Queens) |
+| United States, Massachusetts (`us-ma`) | MassGIS | EPSG:6348, UTM 19N | pipeline tested (Boston) |
+| United States, Connecticut (`us-ct`) | CT ECO (UConn, CT DEEP) | EPSG:6347, UTM 18N | pipeline tested (New Haven) |
 
 ## Imagery
 
-| | France | Switzerland | Netherlands | Estonia |
-|---|---|---|---|---|
-| Product | BD ORTHO | SWISSIMAGE 10 | Beeldmateriaal HR orthophoto mosaic (winter, leafless) | Maa- ja Ruumiamet orthophoto (spring, leafless) |
-| Native GSD (`imagery.gsd`) | 0.20 m | 0.10 m | 0.08 m (5 cm in part of the country) | 0.20 m (16 cm in towns, 25-40 cm in some rural sheets) |
-| Tiles | 5 km JP2 tiles (25 000 px) | 1 km Cloud Optimized GeoTIFF (10 000 px) | 1 km GeoTIFF, YCbCr JPEG (16 000-20 000 px, ~90 MB) | 5 km map sheets of the Basic Map, zipped GeoTIFF, YCbCr JPEG (25 000 px, ~200 MB) |
-| Access (`imagery.download.kind`) | `ign-bdortho`: one 7z archive per département | `stac`: the items of `ch.swisstopo.swissimage-dop10` intersecting the canton | `grid`: the 1 km cells intersecting the zone, at a templated URL (2026 only) | `ee-maaamet`: per sheet, the file read from its listing page (the name carries the flight dates) |
-| Tile index | `ign-dalles` (`dalles.shp`) | `raster-folder` | `raster-folder` | `raster-folder` |
-| Vintage | one per département, revisited every ~3 years | one per area, revisited every ~3 years (Geneva: 2020, 2023) | whole country every year | per sheet, flown every 2-4 years (towns more often): the newest flight of the year or before |
-| GPU decoding | yes (nvJPEG2000) | no (GeoTIFF, GDAL) | no (GeoTIFF, GDAL) | no (GeoTIFF, GDAL) |
-| Licence | Etalab Open Licence 2.0 | swisstopo OGD (free, attribution) | CC BY 4.0 | Maa- ja Ruumiamet open data licence (attribution, data date) |
+All are read at their native GSD, without resampling.
 
-All are read at their native GSD. The models were trained on the BD ORTHO
-(20 cm) and run as they are on the 10 cm Swiss and 5-8 cm Dutch imagery; the
-Estonian imagery is at 20 cm, as in training.
+| Country | Product | Native GSD (`imagery.gsd`) | Tiles | Access (`imagery.download.kind`) | Vintage | Licence |
+|---|---|---|---|---|---|---|
+| France | BD ORTHO | 0.20 m | 5 km JP2 (25 000 px), GPU decoding (nvJPEG2000) | `ign-bdortho`: one 7z archive per département; index `ign-dalles` | one per département, every ~3 years | Etalab Open Licence 2.0 |
+| Switzerland | SWISSIMAGE 10 | 0.10 m | 1 km Cloud Optimized GeoTIFF (10 000 px) | `stac`: items of `ch.swisstopo.swissimage-dop10` intersecting the canton | every ~3 years (Geneva: 2020, 2023) | swisstopo OGD (attribution) |
+| Netherlands | Beeldmateriaal HR orthophoto (winter, leafless) | 0.08 m (5 cm in part of the country) | 1 km GeoTIFF, YCbCr JPEG (~90 MB) | `grid`: 1 km cells intersecting the zone, templated URL (2026) | whole country every year | CC BY 4.0 |
+| Estonia | Maa- ja Ruumiamet orthophoto (spring, leafless) | 0.20 m (16 cm in towns, 25-40 cm in some rural sheets) | 5 km map sheets, zipped GeoTIFF (~200 MB) | `ee-maaamet`: per sheet, the file read from its listing page | per sheet, every 2-4 years: newest flight of the year or before | Maa- ja Ruumiamet open data (attribution, data date) |
+| New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens 2024: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | 2024, 2022 | public (NYS) |
+| Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | 2025 | free, attribution to MassGIS |
+| Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | ArcGIS ImageServer, cells of 150 m (2000 px, ~30 s each) | `arcgis-image`: `exportImage` in the working CRS (the server reprojects) | 2023 | public |
 
 ## Zone
 
-| | France | Switzerland | Netherlands | Estonia |
+| Country | Unit | Code | Polygon | Example |
 |---|---|---|---|---|
-| Unit | département | canton | COROP region | NUTS-3 region |
-| Code | INSEE code (`013` → `13`) | NUTS-3 (`CH011` Vaud … `CH070` Ticino, 26 cantons) | NUTS-3 (`NL111` … `NL423`, 40 regions) | NUTS-3 (`EE001` … `EE00A`, 5 regions) |
-| Polygon | not needed (the archive is per département) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | same | same |
-| Example | `DEPTS="013:2024"` | `DEPTS="CH013:2023" REGION=ch` | `DEPTS="NL329:2026" REGION=nl` | `DEPTS="EE008:2025" REGION=ee` (+ `BBOX`) |
+| France | département | INSEE code (`013` → `13`) | not needed (the archive is per département) | `DEPTS="013:2024"` |
+| Switzerland | canton | NUTS-3 (`CH011` … `CH070`, 26 cantons) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="CH013:2023" REGION=ch` |
+| Netherlands | COROP region | NUTS-3 (`NL111` … `NL423`, 40 regions) | same | `DEPTS="NL329:2026" REGION=nl` |
+| Estonia | NUTS-3 region | NUTS-3 (`EE001` … `EE00A`, 5 regions) | same | `DEPTS="EE008:2025" REGION=ee` |
+| New York City | borough | county FIPS (`36005`, `36047`, `36061`, `36081`, `36085`) | US Census cartographic boundaries 2023 | `DEPTS="36081:2024" REGION=us-nyc` |
+| Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `DEPTS="25025:2025" REGION=us-ma` |
+| Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `DEPTS="09170:2023" REGION=us-ct` |
 
-The NUTS-3 units are the départements in France, the cantons in
-Switzerland and the COROP regions in the Netherlands: the same file serves
-all.
+Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 
 ## Surface models
 
-| | France | Switzerland | Netherlands | Estonia |
-|---|---|---|---|---|
-| Primary (`dsm.primary`) | `fr-lidar`: IGN LiDAR HD MNS, 0.5 m, split into roof planes | `ch-swisssurface3d`: swissSURFACE3D Raster, 0.5 m, split into roof planes | `nl-ahn`: AHN DSM (PDOK WCS), 0.5 m | `lod2`: LOD2 building models of Maa- ja Ruumiamet (from the national LiDAR), roof faces under each polygon, in DeepPVMapper (`lod2.py`), not pypvroof |
-| Coverage | partial (LiDAR HD still being published) | whole country | whole country | whole country (buildings in the models) |
-| Fallback (`dsm.fallback`) | `fr-correl`: MNS Correl (from the BD ORTHO images), whole polygon | none | none | none |
-| Acquisition date (`dsm.date_column`) | `meta_date_fin_acquisition` | `meta_datetime` (STAC item) | none | `lod2_date`: LiDAR year of the model (`als_aasta`) |
-| Without a measure | tilt imputed (median of the run) | tilt imputed (median of the run) | tilt imputed (median of the run) | tilt `default_tilt` (20°, rough: buildings newer than the models) |
+| Country | Primary (`dsm.primary`) | Coverage | Fallback (`dsm.fallback`) | Acquisition date (`dsm.date_column`) | Without a measure |
+|---|---|---|---|---|---|
+| France | `fr-lidar`: IGN LiDAR HD MNS, 0.5 m | partial (still being published) | `fr-correl`: MNS Correl (from the BD ORTHO), whole polygon | `meta_date_fin_acquisition` | tilt imputed (median of the run) |
+| Switzerland | `ch-swisssurface3d`: swissSURFACE3D Raster, 0.5 m | whole country | none | `meta_datetime` (STAC item) | tilt imputed (median of the run) |
+| Netherlands | `nl-ahn`: AHN DSM (PDOK WCS), 0.5 m | whole country | none | none | tilt imputed (median of the run) |
+| Estonia | `lod2`: LOD2 building models (from the national LiDAR), roof faces under each polygon, in DeepPVMapper (`lod2.py`) | whole country (buildings in the models) | none | `lod2_date` (`als_aasta`) | `default_tilt`: 20° |
+| New York City | none | — | none | none | `default_tilt`: 10° (flat roofs dominate) |
+| Massachusetts | none | — | none | none | `default_tilt`: 25° |
+| Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
+
+Every surface model is split into roof planes.
 
 ## Reference layers
 
 A role means the same thing in every country; the profile says where each
 country gets it. The sources of a role are combined with OR.
 
-| Role | Used for | France | Switzerland | Netherlands | Estonia |
+| Role | Used for |
+|---|---|
+| **Buildings** | `on_building`; buildings more recent than the surface model (`updated`) |
+| **Car parks** | `on_parking`, `is_carport`, carport merge |
+| **Ground-mounted PV plants** | `in_solar_farm` (dropped) |
+| **Rooftop PV plants** | keep the polygons at the plane cap (`review`) |
+
+| Country | Buildings | Car parks | Ground-mounted PV plants | Rooftop PV plants | National database: access, licence |
 |---|---|---|---|---|---|
-| **Buildings** | `on_building`; buildings more recent than the surface model (`updated`) | BD TOPO `batiment` (WFS), with `date_creation` | swissTLM3D `tlm_bauten_gebaeude_footprint` (download) OR OSM `building=*`; no date | BAG `bag:pand` (PDOK WFS), alone; no date (`bouwjaar` not used yet) | ETAK `etak:e_401_hoone_ka` (WFS), alone; no date |
-| **Car parks** | `on_parking`, `is_carport`, carport merge | OSM `amenity=parking` OR BD TOPO `equipement_de_transport`, `nature = 'Parking'` (WFS) | swissTLM3D `tlm_areale_verkehrsareal`, public and private car parks (download) OR OSM `amenity=parking` | OSM `amenity=parking` | OSM `amenity=parking` |
-| **Ground-mounted PV plants** (dropped) | `in_solar_farm` | BD TOPO `zone_d_activite_ou_d_interet`: ground-mounted, agrivoltaic and floating PV plants (WFS) | OSM `power=plant`, `plant:source=solar`, not on a roof | same as Switzerland | same as Switzerland |
-| **Rooftop PV plants** | keep the polygons at the plane cap (`review`) | BD TOPO `zone_d_activite_ou_d_interet`: PV plants on buildings (WFS) | OSM `power=plant`, `plant:source=solar`, `location=roof` | same as Switzerland | same as Switzerland |
+| France | BD TOPO `batiment` (WFS), with `date_creation` | OSM `amenity=parking` OR BD TOPO `equipement_de_transport` (`nature = 'Parking'`) | BD TOPO `zone_d_activite_ou_d_interet` (ground, agrivoltaic, floating) | BD TOPO `zone_d_activite_ou_d_interet` (on buildings) | BD TOPO: WFS per tile; Etalab 2.0 |
+| Switzerland | swissTLM3D `tlm_bauten_gebaeude_footprint` OR OSM `building=*`; no date | swissTLM3D `tlm_areale_verkehrsareal` OR OSM | OSM `power=plant`, `plant:source=solar`, not on a roof | OSM `power=plant`, `plant:source=solar`, `location=roof` | swissTLM3D: national GeoPackage (4.6 GB zip), downloaded once, read per tile; swisstopo OGD |
+| Netherlands | BAG `bag:pand` (PDOK WFS), alone; no date | OSM | OSM | OSM | BAG: WFS per tile (pages of 1000); CC0 |
+| Estonia | ETAK `etak:e_401_hoone_ka` (WFS), alone; no date | OSM | OSM | OSM | ETAK: WFS per tile; Estonian Environment Agency open data |
+| New York City | OSM `building=*` | OSM | OSM | OSM | none |
+| Massachusetts | OSM `building=*` | OSM | OSM | OSM | none |
+| Connecticut | OSM `building=*` | OSM | OSM | OSM | none |
 
-| | France | Switzerland | Netherlands | Estonia |
-|---|---|---|---|---|
-| National reference database | BD TOPO | swissTLM3D | BAG (buildings only) | ETAK (buildings only) |
-| Access | WFS, queried per tile | national GeoPackage (4.6 GB zip, 10 GB unzipped), downloaded once into `downloads_dir`, read per tile | WFS, queried per tile | WFS, queried per tile |
-| Licence | Etalab Open Licence 2.0 | swisstopo OGD (free, attribution) | CC0 | Estonian Environment Agency open data (attribution) |
-
-## United States
-
-Three areas are supported: New York City, Massachusetts and Connecticut. Zones are counties (5-digit FIPS, US
-Census cartographic boundaries) or a bbox. All reference layers come from OSM
-(the city and state building footprints were imported into OSM).
-
-| | New York City (`us-nyc`) | Massachusetts (`us-ma`) | Connecticut (`us-ct`) |
-|---|---|---|---|
-| Imagery | NYS orthoimagery, 15 cm (2024, 2022), 4 bands | MassGIS, 15 cm (7.5 cm on Cape Cod), 2025, leaf-off | CT ECO, 7.5 cm, 2023, leaf-off, 4 bands |
-| Access | `zip-index`: one zip per borough (Queens 2024: 667 JP2 tiles, 6.7 GB), tiles of the zone read from the remote zip | `tile-index`: index of 12,345 tiles with a link each (one zipped JP2) | `arcgis-image`: ImageServer, 150 m cells, ~30 s each |
-| Source CRS | State Plane Long Island, US feet (reprojected) | UTM 18N / 19N (18N reprojected) | Web Mercator (the server reprojects) |
-| Working CRS | EPSG:6347, UTM 18N | EPSG:6348, UTM 19N | EPSG:6347, UTM 18N |
-| Zone | borough (`36005`, `36047`, `36061`, `36081`, `36085`) | county (`25025` Suffolk = Boston) | planning region (`09170` South Central = New Haven) |
-| Surface model | none: tilt imputed (10 deg, flat roofs dominate) | none: tilt imputed (25 deg) | `us-ct` (pypvroof 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m |
-| Licence | public (NYS) | free, attribution to MassGIS | public, no restrictions (USGS acknowledgement) |
-
-No open high-resolution imagery was found on the West Coast (Los Angeles
-LARIAC: licensed to the consortium; San Francisco: coastal NOAA mosaics only;
-Washington, Oregon: licensed or commercial).
+OSM comes from the Geofabrik extract of the country (French regions,
+`europe/switzerland`, `europe/netherlands`, `europe/estonia`,
+`north-america/us/new-york`, `.../massachusetts`, `.../connecticut`).
 
 ## Validation sources
 
 Not used by the pipeline: for checking a run.
 
-| What | France | Switzerland |
+| Country | Installations (location, capacity) | Roof planes (tilt, azimuth) |
 |---|---|---|
-| Installations (location, capacity) | BDAPPV (training and test set) | register of the electricity production plants, Swiss Federal Office of Energy (`ch.bfe.elektrizitaetsproduktionsanlagen`): power (kW), commissioning date, building id (`egid`) |
-| Roof planes (tilt, azimuth) | — | Sonnendach (`ch.bfe.solarenergie-eignung-daecher`) |
+| France | BDAPPV (training and test set) | — |
+| Switzerland | register of the electricity production plants, Swiss Federal Office of Energy (`ch.bfe.elektrizitaetsproduktionsanlagen`): power (kW), commissioning date, building id (`egid`) | Sonnendach (`ch.bfe.solarenergie-eignung-daecher`) |
 
-## Differences to keep in mind
+## Notes
 
-- **Buildings**: France uses the BD TOPO alone, Switzerland swissTLM3D OR
-  OSM. With OR, a detection counts as on a building when either source has
-  one: the check is more permissive than in France.
-- **Building dates**: no construction date in Switzerland (the building
-  register GWR is left aside), so the `updated` check is skipped.
-  swissTLM3D only has capture dates, like the `date_creation` of the
-  BD TOPO.
-- **PV plants**: in France both roles come from the BD TOPO; in Switzerland
-  from OSM only. swissTLM3D has power plant areas (`Kraftwerkareal`) but does
-  not say which are solar. Rooftop plants are rarely tagged in OSM: more
-  polygons at the plane cap are dropped than in France.
-- **Surface model fallback**: none in Switzerland, where swissSURFACE3D
-  covers the whole country.
-- **Model**: trained on the BD ORTHO at 20 cm; run zero-shot on SWISSIMAGE
-  at 10 cm and on the Dutch orthophoto at 5-8 cm.
+- **France**: the models were trained on the BD ORTHO (20 cm); every other
+  country is run as is, whatever its GSD.
+- **Switzerland**: buildings from swissTLM3D OR OSM, so a detection counts
+  as on a building when either source has one (more permissive than in
+  France). No construction date (the building register GWR is left aside):
+  the `updated` check is skipped. swissTLM3D has power plant areas but does
+  not say which are solar, so PV plants come from OSM, where rooftop plants
+  are rarely tagged: more polygons at the plane cap are dropped than in
+  France.
 - **Netherlands**: the BAG covers every building, so it is used alone, as
-  the BD TOPO in France; car parks come from OSM only.
+  the BD TOPO in France. PDOK caps WFS pages at 1000 features.
+- **Estonia**: tilt and azimuth come from the LOD2 building models, not a
+  raster surface model, so they are measured in DeepPVMapper rather than in
+  pypvroof. The ETAK WFS expects the BBOX in the axis order of EPSG:3301
+  (northing first).
+- **United States**: the city and state building footprints were imported
+  into OSM, so all reference layers come from OSM. No open high-resolution
+  imagery was found on the West Coast (Los Angeles LARIAC: licensed to the
+  consortium; San Francisco: coastal NOAA mosaics only; Washington, Oregon:
+  licensed or commercial).
