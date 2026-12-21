@@ -11,7 +11,7 @@
 # (they did from a European data centre).
 
 name        : pl
-description : Poland, GUGiK orthophotomap (25 cm), OSM, no surface model (yet)
+description : Poland, GUGiK orthophotomap (25 cm), OSM, GUGiK NMPT surface model
 
 crs : 2180                        # ETRF2000-PL / CS92 (PL-1992)
 
@@ -33,17 +33,14 @@ imagery :
     lookback  : 6                 # years
     workers   : 4
 
-# Surface model: none for now. GUGiK publishes a national DSM (NMPT, 0.5 m,
-# WCS 1.0.0, coverage DSM_PL-EVRF2007-NH), in pypvroof as 'pl', but the WCS
-# serves float heights only as image/x-aaigrid: the image/tiff that the
-# pypvroof preset asks for is a rendered 3-band 8-bit image (heights cut to
-# whole metres and to 0-255 m), on which most roofs come out flat. Set
-# primary to 'pl' once pypvroof requests image/x-aaigrid.
+# Surface model: the GUGiK national DSM (NMPT, 0.5 m, WCS 1.0.0, coverage
+# DSM_PL-EVRF2007-NH), pypvroof 'pl' (>= 0.4.1, read as ESRI ASCII grid: the
+# image/tiff of this WCS is a rendered 8-bit picture). Slow: ~20 s per request.
 dsm :
-  primary      : none
+  primary      : pl
   fallback     : none
   date_column  : null
-  default_tilt : 30               # deg, rough: pitched roofs of houses dominate
+  default_tilt : null             # no LiDAR value: tilt imputed (median of the run)
 
 osm :
   extract : europe/poland

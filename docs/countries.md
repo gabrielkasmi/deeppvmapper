@@ -68,7 +68,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | New York City | none | — | none | none | `default_tilt`: 10° (flat roofs dominate) |
 | Massachusetts | none | — | none | none | `default_tilt`: 25° |
 | Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
-| Poland | none (GUGiK NMPT in pypvroof as `pl`, not usable yet: see Notes) | — | none | none | `default_tilt`: 30° |
+| Poland | `pl`: NMPT of GUGiK (WCS, ASCII grid), 0.5 m | whole country | none | none | tilt imputed (median of the run) |
 | North Rhine-Westphalia | `de-nw`: DOM1 of Geobasis NRW (WCS), 1 m | whole Land | none | none | tilt imputed (median of the run) |
 
 Every surface model is split into roof planes.
@@ -136,11 +136,9 @@ OSM comes from the Geofabrik extract of the country (French regions,
   city was flown at 5-10 cm (Warsaw, Kraków 2025), the sheets are ~1.2 GB
   each, several hours of download for a city; an earlier year in `DEPTS`
   takes the 25 cm flight. A zone can mix flights of two or three years.
-  GUGiK's national DSM (NMPT, 0.5 m, WCS) is in pypvroof as `pl`, but the
-  WCS gives float heights only as `image/x-aaigrid`; the `image/tiff` the
-  preset asks for is a rendered 8-bit image (whole metres, 0-255 m), on
-  which most roofs come out flat. The profile uses no surface model until
-  the preset is fixed.
+  The NMPT (pypvroof `pl`, 0.4.1 or later) is read as an ESRI ASCII grid:
+  the `image/tiff` of this WCS is a rendered 8-bit picture. About 20 s per
+  request: the surface model step is the slow one in Poland.
 
 - **North Rhine-Westphalia**: only the current flight of each 1 km cell is
   published, flown by parts of the Land over several years, so the year of
