@@ -15,10 +15,10 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'pl'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
-    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD
+    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
             assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
@@ -333,6 +333,37 @@ def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
     assert sources_ee.pick(names, '63843', 2025) == ('63843_OF_RGB_GeoTIFF_2025_05_10-05_11.zip', 2025)
     assert sources_ee.pick(names, '63843', 2023) == ('63843_OF_RGB_GeoTIFF_2022_06_11.zip', 2022)
     assert sources_ee.pick(names, '63843', 2020) is None
+
+
+def _pl_member(fid, year, pixel, colour, n0, e0, size=2000):
+    ring = [(n0, e0), (n0, e0 + size), (n0 + size, e0 + size), (n0 + size, e0), (n0, e0)]
+    pos = ' '.join('{} {}'.format(n, e) for n, e in ring)     # URN axis order: northing first
+    return ('<wfs:member><gugik:S gml:id="S.{0}"><gml:boundedBy/><gugik:msGeometry><gml:Polygon>'
+            '<gml:exterior><gml:LinearRing><gml:posList srsDimension="2">{4}</gml:posList></gml:LinearRing>'
+            '</gml:exterior></gml:Polygon></gugik:msGeometry><gugik:akt_rok>{1}</gugik:akt_rok>'
+            '<gugik:piksel>{2}</gugik:piksel><gugik:kolor>{3}</gugik:kolor>'
+            '<gugik:url_do_pobrania>https://x/{0}.tif</gugik:url_do_pobrania></gugik:S></wfs:member>'
+            ).format(fid, year, pixel, colour, pos)
+
+
+def test_pl_sheets_parsed_and_newest_rgb_kept_per_place():
+    import sources_pl
+    gml = ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" '
+           'xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:gugik="http://www.gugik.gov.pl">'
+           + _pl_member('a24', 2024, 0.25, 'RGB', 485000, 636000)
+           + _pl_member('a24cir', 2024, 0.25, 'CIR', 485000, 636000)
+           + _pl_member('a25', 2025, 0.05, 'RGB', 485000, 636000)
+           + _pl_member('a22', 2022, 0.25, 'RGB', 485000, 636000)
+           + _pl_member('b22', 2022, 0.25, 'RGB', 485000, 638000)
+           + '</wfs:FeatureCollection>').encode()
+    sheets = sources_pl.parse_sheets(gml)
+    assert len(sheets) == 5 and sheets[0][0]['akt_rok'] == '2024'
+    assert sheets[0][1].bounds == (636000, 485000, 638000, 487000)   # x = easting
+    zone = box(636500, 485500, 639500, 486500)
+    ids = lambda kept: [a['url_do_pobrania'][10:-4] for a, _ in kept]
+    assert ids(sources_pl.select(sheets, zone)) == ['a25', 'b22']
+    assert ids(sources_pl.select(sheets, zone, min_pixel=0.25)) == ['a24', 'b22']
+    assert ids(sources_pl.select(sheets, box(0, 0, 10, 10))) == []
 
 
 def test_ee_profile_imputes_the_tilt():
