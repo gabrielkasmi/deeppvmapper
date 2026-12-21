@@ -266,6 +266,41 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
                 </tbody>
             </table>
             </div>
+            <h3 class="sub">Confidence</h3>
+            <p>
+                Whatever its sources, every row carries a <code>confidence</code> score: the probability that it is real PV.
+                It is 1 for validated rows, 0 for removed ones, and a calibrated model score otherwise, built from the sources
+                that saw the row, FRPV probability, capacity, tilt, orientation, building match and dating, and trained on a
+                blind annotation of 1,600 installations. Raising the minimum confidence trades coverage for precision: the curve
+                shows how much capacity you keep, and the precision you can expect, at each threshold. Move along it to read a
+                value.
+            </p>
+            <div class="chart-card" id="conf-chart">
+                <div class="chart-controls" role="group" aria-label="Chart options">
+                    <div class="seg">
+                        <button type="button" data-metric="mw" aria-pressed="true">Capacity</button>
+                        <button type="button" data-metric="n" aria-pressed="false">Installations</button>
+                    </div>
+                </div>
+                <div class="chart-title" data-role="title"></div>
+                <div class="trust-legend">
+                    <span><i style="background:#257de0"></i><span data-role="lg-kept"></span></span>
+                    <span><i style="background:#2b8a3e"></i><span data-role="lg-prec"></span></span>
+                </div>
+                <div class="chart-plot" data-role="plot"></div>
+                <div class="conf-readout" data-role="readout" aria-live="polite"></div>
+                <label class="conf-slider">Minimum confidence <input type="range" min="0" max="100" value="90" aria-label="Minimum confidence"></label>
+                <div class="conf-presets">
+                    <button type="button" data-preset="0">No filter</button>
+                    <button type="button" data-preset="0.5">&ge; 0.5</button>
+                    <button type="button" data-preset="0.9">&ge; 0.9</button>
+                </div>
+                <div class="chart-note">Default view (1,333,544 installations, 13.7&nbsp;GWp). Expected precision is the mean confidence
+                    of the rows kept, weighted by capacity in the capacity view; the blind check, counted by installations, gives 77% overall
+                    (87% weighted by capacity), 87% at &ge; 0.5 and 95% at &ge; 0.9. Filter with the <code>confidence</code> column
+                    (<a href="data-documentation.html#values">definition</a>).</div>
+            </div>
+
             <div class="share-box">
                 <h4>Want to share your data on PV installations?</h4>
                 <p>Installers, network operators, local authorities, energy agencies, citizen collectives: locations,
@@ -536,6 +571,13 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
             dating: { mw: "Capacity first seen each year (MWp)", n: "Installations first seen each year",
                       mwc: "Cumulative capacity seen (MWp)", nc: "Cumulative installations seen",
                       pc: ["< 36 kWp", "36–100 kWp", "100–250 kWp", "> 250 kWp"], total: "Total" },
+            conf: {
+                title: { mw: "Capacity kept and expected precision, by minimum confidence", n: "Installations kept and expected precision, by minimum confidence" },
+                kept: { mw: "Share of capacity kept", n: "Share of installations kept" }, prec: "Expected precision of the rows kept",
+                xlabel: "Minimum confidence", aria: "Curve of the share kept and of the expected precision by minimum confidence",
+                read: "Confidence &ge; {th}: keeps {kept} of the {what} ({abs}), expected precision {prec}.",
+                whatMw: "capacity", whatN: "installations", gwp: function (g) { return g.toFixed(1) + " GWp"; }
+            },
             trust: { mw: "Share of capacity, by power class", n: "Share of installations, by power class" },
             tiers: ["Validated", "Corroborated", "Single source"],
             unitMW: "MWp", inst: "installations", all: "All",

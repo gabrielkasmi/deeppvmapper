@@ -273,6 +273,41 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
                 </tbody>
             </table>
             </div>
+            <h3 class="sub">Confiance</h3>
+            <p>
+                Quelles que soient ses sources, chaque ligne porte un score <code>confidence</code> : la probabilité que ce soit
+                du vrai PV. Il vaut 1 pour une ligne validée, 0 pour une ligne retirée, et sinon un score de modèle calibré, construit
+                à partir des sources qui ont vu la ligne, de la probabilité FRPV, de la puissance, de l'inclinaison, de l'orientation,
+                du rattachement au bâtiment et de la datation, et entraîné sur une annotation à l'aveugle de 1&nbsp;600 installations.
+                Relever la confiance minimale échange de la couverture contre de la précision : la courbe montre la puissance
+                conservée et la précision attendue à chaque seuil. Déplacez-vous le long de la courbe pour lire une valeur.
+            </p>
+            <div class="chart-card" id="conf-chart">
+                <div class="chart-controls" role="group" aria-label="Options du graphique">
+                    <div class="seg">
+                        <button type="button" data-metric="mw" aria-pressed="true">Puissance</button>
+                        <button type="button" data-metric="n" aria-pressed="false">Installations</button>
+                    </div>
+                </div>
+                <div class="chart-title" data-role="title"></div>
+                <div class="trust-legend">
+                    <span><i style="background:#257de0"></i><span data-role="lg-kept"></span></span>
+                    <span><i style="background:#2b8a3e"></i><span data-role="lg-prec"></span></span>
+                </div>
+                <div class="chart-plot" data-role="plot"></div>
+                <div class="conf-readout" data-role="readout" aria-live="polite"></div>
+                <label class="conf-slider">Confiance minimale <input type="range" min="0" max="100" value="90" aria-label="Confiance minimale"></label>
+                <div class="conf-presets">
+                    <button type="button" data-preset="0">Sans filtre</button>
+                    <button type="button" data-preset="0.5">&ge; 0,5</button>
+                    <button type="button" data-preset="0.9">&ge; 0,9</button>
+                </div>
+                <div class="chart-note">Vue par défaut (1&nbsp;333&nbsp;544 installations, 13,7&nbsp;GWc). La précision attendue est la confiance
+                    moyenne des lignes conservées, pondérée par la puissance dans la vue en puissance ; le contrôle à l'aveugle, compté par installations,
+                    donne 77&nbsp;% au total (87&nbsp;% pondéré par la puissance), 87&nbsp;% à &ge;&nbsp;0,5 et 95&nbsp;% à &ge;&nbsp;0,9. Filtrez avec la colonne
+                    <code>confidence</code> (<a href="data-documentation.html#values">définition</a>).</div>
+            </div>
+
             <div class="share-box">
                 <h4>Vous voulez partager vos données sur des installations PV ?</h4>
                 <p>Installateurs, gestionnaires de réseau, collectivités, agences de l'énergie, collectifs citoyens :
@@ -555,6 +590,13 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
             dating: { mw: "Puissance vue pour la première fois chaque année (MWc)", n: "Installations vues pour la première fois chaque année",
                       mwc: "Puissance cumulée vue (MWc)", nc: "Installations cumulées vues",
                       pc: ["< 36 kWc", "36–100 kWc", "100–250 kWc", "> 250 kWc"], total: "Total" },
+            conf: {
+                title: { mw: "Puissance conservée et précision attendue, selon la confiance minimale", n: "Installations conservées et précision attendue, selon la confiance minimale" },
+                kept: { mw: "Part de la puissance conservée", n: "Part des installations conservées" }, prec: "Précision attendue des lignes conservées",
+                xlabel: "Confiance minimale", aria: "Courbe de la part conservée et de la précision attendue selon la confiance minimale",
+                read: "Confiance &ge; {th} : conserve {kept} de la {what} ({abs}), précision attendue {prec}.",
+                whatMw: "puissance", whatN: "installations", gwp: function (g) { return g.toFixed(1).replace(".", ",") + " GWc"; }
+            },
             trust: { mw: "Part de la puissance, par classe de puissance", n: "Part des installations, par classe de puissance" },
             tiers: ["Validée", "Corroborée", "Source unique"],
             unitMW: "MWc", inst: "installations", all: "Tout",

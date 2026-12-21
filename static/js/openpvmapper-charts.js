@@ -1,4 +1,4 @@
-/* OpenPVMapper page charts: dating by first_seen year, and validation tiers by power class.
+/* OpenPVMapper page charts: dating by first_seen year, validation tiers by power class, and the confidence curve.
    Data: 2027.01 default view (validated != False), computed from release/current/full_internal.parquet.
    Labels come from window.OPVM_CHARTS.t, so the same file serves the EN and FR pages. */
 (function () {
@@ -221,10 +221,100 @@
         draw();
     }
 
+    /* ---------- confidence curve ---------- */
+    // Index i = minimum confidence i / 100 (rows with confidence >= i/100, default view).
+    // Each entry: [% of installations kept, % of capacity kept, expected precision of installations kept (%),
+    //              expected precision weighted by capacity (%)]. Expected precision = mean confidence of the kept rows
+    // (the score is calibrated). Index 100 = validated rows only. Totals: 1,333,544 installations, 13,688 MWp.
+    var CONF_TOT = { n: 1333544, mw: 13688 };
+    var CONF = [[100,100,76,86.7],[100,100,76,86.7],[100,100,76,86.8],[100,100,76,86.8],[100,100,76,86.8],[100,100,76,86.8],[100,100,76,86.8],[100,100,76,86.8],[100,100,76,86.8],[100,100,76,86.8],[96.2,97.7,78.7,88.5],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[90.4,94.9,83.1,90.9],[89.3,94.4,83.8,91.3],[89.3,94.4,83.9,91.3],[89.3,94.4,83.9,91.3],[89.2,94.4,83.9,91.3],[89.2,94.3,83.9,91.3],[89.2,94.3,83.9,91.3],[89.2,94.3,83.9,91.3],[89.2,94.3,83.9,91.3],[89.2,94.3,83.9,91.3],[89.1,94.3,84,91.3],[86,92.9,85.9,92.3],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[85.7,92.7,86.1,92.4],[84.1,92,86.9,92.8],[84.1,92,86.9,92.8],[84.1,92,86.9,92.8],[84.1,92,87,92.8],[84.1,92,87,92.8],[84,92,87,92.8],[84,91.9,87,92.8],[84,91.9,87,92.8],[82.5,91.2,87.7,93.1],[82.4,91.2,87.7,93.1],[82.4,91.2,87.7,93.1],[82.4,91.2,87.7,93.2],[82.3,91.2,87.7,93.2],[82.2,91.1,87.8,93.2],[82.2,91.1,87.8,93.2],[82.2,91.1,87.8,93.2],[82.2,91.1,87.8,93.2],[75.7,88,90.2,94.3],[69.8,85,92.6,95.5],[69.8,85,92.6,95.5],[69.8,85,92.6,95.5],[69.8,85,92.6,95.5],[69.7,85,92.6,95.5],[69.7,85,92.6,95.5],[69.7,85,92.6,95.5],[69.7,85,92.6,95.5],[69.7,85,92.6,95.5],[69.7,85,92.6,95.5],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[65.5,82.7,94,96.2],[64.3,82,94.3,96.3],[64.1,81.9,94.3,96.3],[61.8,80.6,94.7,96.5],[61.8,80.5,94.7,96.6],[61.8,80.5,94.7,96.6],[61.7,80.5,94.7,96.6],[55.4,76.7,95.4,97],[55.4,76.6,95.5,97],[48.4,71.8,96.2,97.5],[48.4,71.7,96.2,97.5],[48.4,71.7,96.2,97.5],[31.5,56.7,98,98.7],[26.8,51.8,98.7,99.1],[26.8,51.8,98.7,99.1],[26.8,51.8,98.7,99.1],[25.3,50.1,98.8,99.2],[13.9,36.6,99.4,99.6],[5.4,21.9,100,100]];
+    var CONF_KEPT = "#257de0", CONF_PREC = "#2b8a3e";
+
+    function confidence() {
+        var card = document.getElementById("conf-chart");
+        if (!card) return;
+        var C = T.conf;
+        var plot = card.querySelector("[data-role=plot]"), title = card.querySelector("[data-role=title]");
+        var read = card.querySelector("[data-role=readout]"), slider = card.querySelector("input[type=range]");
+        var lgKept = card.querySelector("[data-role=lg-kept]"), lgPrec = card.querySelector("[data-role=lg-prec]");
+        var st = { metric: "mw", i: 90 };
+        var H = 250, M = { l: 40, r: 14, t: 12, b: 32 };
+        var parts = {};
+
+        function pct(v) { return v.toFixed(0).replace(".", T.locale === "fr-FR" ? "," : "."); }
+        function num(v) { return fmt.format(v); }
+
+        function update() {
+            var mw = st.metric === "mw", row = CONF[st.i];
+            var kept = mw ? row[1] : row[0], prec = mw ? row[3] : row[2];
+            var abs = mw ? C.gwp(CONF_TOT.mw * kept / 100000) : num(CONF_TOT.n * kept / 100) + " " + T.inst;
+            var th = (st.i / 100).toFixed(2).replace(".", T.locale === "fr-FR" ? "," : ".");
+            read.innerHTML = C.read.replace("{th}", "<b>" + th + "</b>").replace("{kept}", "<b>" + pct(kept) + "%</b>")
+                .replace("{abs}", abs).replace("{prec}", "<b>" + pct(prec) + "%</b>").replace("{what}", mw ? C.whatMw : C.whatN);
+            slider.value = st.i;
+            if (parts.guide) {
+                var x = parts.x(st.i);
+                parts.guide.setAttribute("x1", x); parts.guide.setAttribute("x2", x);
+                parts.d1.setAttribute("cx", x); parts.d1.setAttribute("cy", parts.y(kept));
+                parts.d2.setAttribute("cx", x); parts.d2.setAttribute("cy", parts.y(prec));
+            }
+        }
+
+        function draw() {
+            var mw = st.metric === "mw", ki = mw ? 1 : 0, pi = mw ? 3 : 2;
+            title.textContent = C.title[st.metric];
+            lgKept.textContent = C.kept[st.metric]; lgPrec.textContent = C.prec;
+            plot.innerHTML = "";
+            var w = plot.clientWidth || 640, iw = w - M.l - M.r, ih = H - M.t - M.b;
+            var svg = el("svg", { width: w, height: H, viewBox: "0 0 " + w + " " + H, role: "img", "aria-label": C.aria }, plot);
+            var x = function (i) { return M.l + iw * i / 100; };
+            var y = function (p) { return M.t + ih * (1 - p / 100); };
+            parts.x = x; parts.y = y;
+            [0, 25, 50, 75, 100].forEach(function (g) {
+                el("line", { x1: M.l, x2: M.l + iw, y1: y(g), y2: y(g), stroke: "#e9ecef" }, svg);
+                var t = el("text", { x: M.l - 6, y: y(g) + 4, "text-anchor": "end", "class": "ax" }, svg); t.textContent = g + "%";
+            });
+            [0, 20, 40, 60, 80, 100].forEach(function (g) {
+                var t = el("text", { x: x(g), y: H - 12, "text-anchor": "middle", "class": "ax" }, svg);
+                t.textContent = (g / 100).toFixed(1).replace(".", T.locale === "fr-FR" ? "," : ".");
+            });
+            var tx = el("text", { x: M.l + iw / 2, y: H - 0.5, "text-anchor": "middle", "class": "ax" }, svg); tx.textContent = C.xlabel;
+            function line(idx, color, dash) {
+                var d = "";
+                for (var i = 0; i < CONF.length; i++) d += (i ? "L" : "M") + x(i).toFixed(1) + "," + y(CONF[i][idx]).toFixed(1);
+                el("path", { d: d, fill: "none", stroke: color, "stroke-width": 2.4, "stroke-dasharray": dash || "" }, svg);
+            }
+            line(ki, CONF_KEPT); line(pi, CONF_PREC, "6 4");
+            parts.guide = el("line", { y1: M.t, y2: M.t + ih, stroke: "#495057", "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+            parts.d1 = el("circle", { r: 5, fill: CONF_KEPT, stroke: "#fff", "stroke-width": 2 }, svg);
+            parts.d2 = el("circle", { r: 5, fill: CONF_PREC, stroke: "#fff", "stroke-width": 2 }, svg);
+            var hit = el("rect", { x: M.l, y: M.t, width: iw, height: ih, fill: "transparent", style: "cursor:crosshair" }, svg);
+            function move(ev) {
+                var r = svg.getBoundingClientRect();
+                st.i = Math.max(0, Math.min(100, Math.round((ev.clientX - r.left - M.l) / iw * 100)));
+                update();
+            }
+            hit.addEventListener("mousemove", move);
+            hit.addEventListener("click", move);
+            hit.addEventListener("touchstart", function (ev) { move(ev.touches[0]); }, { passive: true });
+            hit.addEventListener("touchmove", function (ev) { move(ev.touches[0]); }, { passive: true });
+            update();
+        }
+        slider.addEventListener("input", function () { st.i = parseInt(slider.value, 10); update(); });
+        card.querySelectorAll("button[data-preset]").forEach(function (b) {
+            b.addEventListener("click", function () { st.i = Math.round(parseFloat(b.getAttribute("data-preset")) * 100); update(); });
+        });
+        wireSeg(card, "metric", st, "metric", draw);
+        var last = 0;
+        window.addEventListener("resize", function () { if (plot.clientWidth !== last) { last = plot.clientWidth; draw(); } });
+        last = plot.clientWidth;
+        draw();
+    }
+
     document.addEventListener("touchstart", function (ev) {
         if (!ev.target.closest || !ev.target.closest(".chart-card")) hideTip();
     }, { passive: true });
 
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { dating(); trust(); });
-    else { dating(); trust(); }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { dating(); trust(); confidence(); });
+    else { dating(); trust(); confidence(); }
 })();
