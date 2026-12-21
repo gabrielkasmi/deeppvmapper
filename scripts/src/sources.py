@@ -141,6 +141,16 @@ def _download_stream(url, path, timeout=300, retries=3):
         time.sleep(2 * 2 ** attempt)
 
 
+def _tile_name(url):
+    """File name of a tile URL: the last part of its path, or else the last query
+    value naming a file (a download script, e.g. .../dop20_download?file=x.tif)."""
+    u = urllib.parse.urlparse(url)
+    name = os.path.basename(u.path)
+    if '.' not in name:
+        name = next((v for _, v in reversed(urllib.parse.parse_qsl(u.query)) if '.' in v), name)
+    return name
+
+
 def download_grid(spec, crs, year, geom, output_dir):
     """
     Tiles of a regular grid (profile CRS), one file per cell, at a URL built from
@@ -159,7 +169,7 @@ def download_grid(spec, crs, year, geom, output_dir):
     got = missing = 0
     for i, (x, y) in enumerate(cells, 1):
         url = template.format(year=year, x=x, y=y, x_km=x // 1000, y_km=y // 1000)
-        name = os.path.basename(urllib.parse.urlparse(url).path)
+        name = _tile_name(url)
         if _download_stream(url, os.path.join(output_dir, name)):
             got += 1
             print('  [{}/{}] {}'.format(i, len(cells), name), flush=True)

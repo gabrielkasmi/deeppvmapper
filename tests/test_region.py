@@ -318,6 +318,13 @@ def test_grid_download_skips_missing_tiles(tmp_path, monkeypatch):
         sources.download_grid(spec, 28992, 2019, geom, str(tmp_path))
 
 
+def test_grid_tile_name_from_path_or_query():
+    import sources
+    assert sources._tile_name('https://h/a/2026_1_2_RGB.tif') == '2026_1_2_RGB.tif'
+    assert sources._tile_name('https://h/dienste/dop20_download?index=0&dataset=f9-4d&file=dop_33_310_6000.tif') \
+        == 'dop_33_310_6000.tif'
+
+
 def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
     import sources_ee
     names = ['63843_OF_RGB_ECW_2025_05_10-05_11.zip', '63843_OF_RGB_GeoTIFF_2022_06_11.zip',
