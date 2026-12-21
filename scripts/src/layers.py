@@ -31,6 +31,8 @@ Kinds (one entry of a role in the region profile):
         file (e.g. swissTLM3D): url (file or .zip), member (file inside the
         zip, default the first .gpkg), layer, id, date, where. Downloaded
         once into downloads_dir, then read by bbox (spatial index)
+  Every kind: fields, other attributes returned with id and date (e.g. the
+  download link of a tile index, see sources/files.py)
   catastro-atom  Spanish Cadastre buildings, per municipality from its ATOM
         service (layers_catastro.py)
 """
@@ -44,7 +46,7 @@ import requests
 import shapely
 from shapely.geometry import shape
 
-USER_AGENT = 'deeppvmapper'
+from net import USER_AGENT
 
 
 class LayerServiceError(RuntimeError):
@@ -78,6 +80,7 @@ class VectorLayer:
         self.id_field = spec.get('id')
         self.date_field = spec.get('date')
         self.where = spec.get('where') or {}
+        self.fields = list(spec.get('fields') or [])
         self.polygons_only = bool(spec.get('polygons_only', False))
         self.label = '{} ({})'.format(role, spec.get('typename') or spec.get('layer') or self.kind)
         # cache folder name of flag_overlap (one per source)
@@ -88,8 +91,9 @@ class VectorLayer:
         return bool(self.date_field)
 
     def _attrs(self, props):
-        return {'id': props.get(self.id_field) if self.id_field else None,
-                'date': _date(props.get(self.date_field)) if self.date_field else None}
+        return dict({f: props.get(f) for f in self.fields},
+                    id=props.get(self.id_field) if self.id_field else None,
+                    date=_date(props.get(self.date_field)) if self.date_field else None)
 
     def _post(self, feats):
         """[(geometry, raw properties)] -> filtered [(geometry, attrs)]."""
@@ -148,7 +152,8 @@ class WFSLayer(VectorLayer):
             from pyproj import Transformer
             self._to_srs = Transformer.from_crs(self.crs, self.srs, always_xy=True)
             self._from_srs = Transformer.from_crs(self.srs, self.crs, always_xy=True)
-        props = [self.geometry_field] + [f for f in (self.id_field, self.date_field) if f] + list(self.where)
+        props = [self.geometry_field] + [f for f in (self.id_field, self.date_field) if f] + list(self.where) \
+            + self.fields
         self.properties = ','.join(dict.fromkeys(props))
 
     def _get_json(self, session, params):
@@ -221,12 +226,13 @@ class ArcGISLayer(WFSLayer):
         spec = dict(spec, typename=spec.get('typename') or spec['url'].rstrip('/').split('/services/')[-1])
         super().__init__(dict(spec, page_size=spec.get('page_size', 1000)), crs, role, index, **kw)
         self.url = spec['url'].rstrip('/') + '/query'
-        self.fields = ','.join(dict.fromkeys(f for f in [self.id_field, self.date_field] + list(self.where) if f))
+        self.out_fields = ','.join(dict.fromkeys(
+            f for f in [self.id_field, self.date_field] + list(self.where) + self.fields if f))
 
     def fetch(self, bbox, session=None):
         session = session or requests.Session()
         session.headers.setdefault('User-Agent', USER_AGENT)
-        params = {'f': 'geojson', 'where': '1=1', 'outFields': self.fields or 'OBJECTID',
+        params = {'f': 'geojson', 'where': '1=1', 'outFields': self.out_fields or 'OBJECTID',
                   'geometry': '{},{},{},{}'.format(*bbox), 'geometryType': 'esriGeometryEnvelope',
                   'inSR': self.crs, 'outSR': self.crs, 'spatialRel': 'esriSpatialRelIntersects',
                   'orderByFields': 'OBJECTID', 'resultRecordCount': self.page_size}
@@ -278,10 +284,10 @@ class OSMLayer(_IndexedLayer):
     kind = 'osm'
 
     def __init__(self, spec, crs, role='layer', index=0, extract=None, zone=None,
-                 cache_dir=None, filters=None):
+                 cache_dir=None, filters=None, downloads_dir=None):
         super().__init__(spec, crs, role, index)
         import osm
-        self.extract, self.zone, self.cache_dir = extract, zone, cache_dir
+        self.extract, self.zone, self.cache_dir, self.downloads_dir = extract, zone, cache_dir, downloads_dir
         self.key = osm.filter_key(spec)
         self.filters = dict(filters or {}, **{self.key: spec})
         self.label = '{} (OSM {})'.format(role, spec.get('tags'))
@@ -291,67 +297,42 @@ class OSMLayer(_IndexedLayer):
         if not self.cache_dir:
             raise LayerServiceError('no cache folder for the OSM extract')
         geoms = osm.layer_geometries(self.extract, self.zone, self.cache_dir, self.filters,
-                                     self.key, self.crs)
+                                     self.key, self.crs, self.downloads_dir)
         return [(g, {}) for g in geoms]
 
 
 class DownloadLayer(VectorLayer):
     """A national dataset downloaded once (file or zip), queried by bbox like a WFS."""
     kind = 'download'
-    _locks = {}
-    _locks_guard = threading.Lock()
-
     def __init__(self, spec, crs, role='layer', index=0, downloads_dir=None):
         super().__init__(spec, crs, role, index)
         self.url = spec['url']
         self.layer = spec.get('layer')
         self.member = spec.get('member')
         self.downloads_dir = downloads_dir
-        self.columns = list(dict.fromkeys(f for f in [self.id_field, self.date_field] + list(self.where) if f))
+        self.columns = list(dict.fromkeys(
+            f for f in [self.id_field, self.date_field] + list(self.where) + self.fields if f))
         self._path = None
         self._to_file = None
         self._rename = None     # file column -> spec name (case-insensitive match)
 
     def _local_path(self):
-        """Path of the dataset on disk, downloaded (and unzipped) by the first caller."""
-        import hashlib
+        """Path of the dataset on disk: the file, or its member in the zip (default: a .gpkg, else a .shp)."""
         import os
-        import zipfile
+        import net
         if self._path:
             return self._path
-        if not self.downloads_dir:
-            raise LayerServiceError('no downloads_dir for {}'.format(self.url))
-        folder = os.path.join(self.downloads_dir, hashlib.sha1(self.url.encode()).hexdigest()[:12])
-        done = os.path.join(folder, '.done')
-        with self._locks_guard:
-            lock = self._locks.setdefault(folder, threading.Lock())
-        with lock:
-            if not os.path.isfile(done):
-                os.makedirs(folder, exist_ok=True)
-                name = os.path.join(folder, os.path.basename(self.url.split('?')[0]))
-                print('[{}] downloading {} (once)...'.format(self.role, self.url), flush=True)
-                with requests.get(self.url, stream=True, timeout=120,
-                                  headers={'User-Agent': USER_AGENT}) as r:
-                    r.raise_for_status()
-                    with open(name + '.part', 'wb') as f:
-                        for chunk in r.iter_content(1 << 22):
-                            f.write(chunk)
-                os.replace(name + '.part', name)
-                if name.lower().endswith('.zip'):
-                    with zipfile.ZipFile(name) as z:
-                        z.extractall(folder)
-                    os.remove(name)
-                with open(done, 'w') as f:
-                    f.write(self.url + '\n')
-            files = [os.path.join(d, f) for d, _, fs in os.walk(folder) for f in fs]
-            if self.member:
-                hits = [f for f in files if f.endswith(self.member)]
-            else:
-                hits = [f for f in files if f.lower().endswith('.gpkg')] or \
-                       [f for f in files if not f.endswith('.done')]
-            if not hits:
-                raise LayerServiceError('{} not found in {}'.format(self.member or 'a .gpkg', folder))
-            self._path = sorted(hits)[0]
+        try:
+            folder = net.cached(self.url, self.downloads_dir, folder=True)
+        except Exception as e:
+            raise LayerServiceError(repr(e))
+        files = sorted(os.path.join(d, f) for d, _, fs in os.walk(folder) for f in fs if f != '.done')
+        hits = ([f for f in files if f.endswith(self.member)] if self.member else
+                [f for f in files if f.lower().endswith('.gpkg')] or [f for f in files if f.lower().endswith('.shp')]
+                or files)
+        if not hits:
+            raise LayerServiceError('{} not found in {}'.format(self.member or 'a .gpkg', folder))
+        self._path = hits[0]
         return self._path
 
     def fetch(self, bbox, session=None):
@@ -401,7 +382,7 @@ def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', 
         import os
         return OSMLayer(spec, crs, role, index, extract=osm_extract, zone=zone,
                         cache_dir=os.path.join(cache_dir, 'osm') if cache_dir else None,
-                        filters=osm_filters)
+                        filters=osm_filters, downloads_dir=downloads_dir)
     if kind == 'download':
         return DownloadLayer(spec, crs, role, index, downloads_dir=downloads_dir)
     if kind == 'catastro-atom':

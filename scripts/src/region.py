@@ -18,7 +18,6 @@ See docs/country-agnostic.md for the contract of each section.
 
 import hashlib
 import os
-import urllib.request
 
 import yaml
 
@@ -118,11 +117,8 @@ class Region:
         ext = '.zip' if url.split('?')[0].lower().endswith('.zip') else '.geojson'   # zip: zipped shapefile
         path = os.path.join(cache_dir, hashlib.sha1(url.encode()).hexdigest()[:12] + ext)
         if not os.path.isfile(path):
-            os.makedirs(cache_dir, exist_ok=True)
-            req = urllib.request.Request(url, headers={'User-Agent': 'deeppvmapper'})
-            with urllib.request.urlopen(req, timeout=600) as r, open(path + '.part', 'wb') as f:
-                f.write(r.read())
-            os.replace(path + '.part', path)
+            import net
+            net.save(url, path, timeout=600)
         gdf = gpd.read_file(('zip://' + path) if ext == '.zip' else path).to_crs(4326)
         ids = gdf[field].astype(str).str.upper()
         sel = gdf[ids == self.normalize_zone(zone).upper()]

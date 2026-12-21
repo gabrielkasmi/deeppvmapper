@@ -4,11 +4,11 @@
 OpenStreetMap layers (car parks, and for the regions without a national
 database buildings and PV plants), read from a Geofabrik extract.
 
-The extract (.osm.pbf) is downloaded once into temp_dir, every OSM layer of
-the region profile is extracted from it in ONE pass (tag filters, see
-layers.OSMLayer), each kept as a small GeoParquet cache in the working CRS,
-then the .osm.pbf is deleted like the other temporary files. A resumed run
-reads the caches again without downloading.
+The extract (.osm.pbf) is downloaded once into downloads_dir and kept there
+for the next zones and runs (delete it to get a newer one); every OSM layer
+of the region profile is extracted from it in ONE pass (tag filters, see
+layers.OSMLayer), each kept as a small cache in the working CRS in the
+zone's temp folder. A resumed run reads the caches again.
 
 Extract: a Geofabrik path ('europe/switzerland'), a full .osm.pbf URL,
 'fr-departments' (the Geofabrik region of a French department: Geofabrik
@@ -20,21 +20,19 @@ post-processing, downloaded to avoid querying an online service per tile.
 OSM data (c) OpenStreetMap contributors, ODbL.
 
     python osm.py 13 --cache temp/D013_2026/osm               # prefetch (run.sh), France
-    python osm.py any --cache temp/x/osm --region regions/ch.yml
+    python osm.py any --cache temp/x/osm --region regions/ch.yml --downloads-dir downloads
 """
 
 import hashlib
 import json
 import os
 import time
-import urllib.request
 
 import numpy as np
 import shapely
 from pyproj import Transformer
 
-GEOFABRIK  = 'https://download.geofabrik.de/{}-latest.osm.pbf'
-USER_AGENT = 'deeppvmapper'
+GEOFABRIK = 'https://download.geofabrik.de/{}-latest.osm.pbf'
 
 # Geofabrik regions of France (former regions) -> departments
 REGIONS = {
@@ -91,26 +89,6 @@ def extract_url(extract, zone=None):
     if extract.startswith(('http://', 'https://')):
         return extract
     return GEOFABRIK.format(extract.strip('/'))
-
-
-def download(url, path, retries=3):
-    """Download url to path (atomic: .part then rename)."""
-    tmp = '{}.part{}'.format(path, os.getpid())   # unique: prefetch and run may overlap
-    for attempt in range(retries + 1):
-        try:
-            req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, 'wb') as f:
-                while True:
-                    chunk = r.read(1 << 20)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-            os.replace(tmp, path)
-            return path
-        except Exception as e:                      # network errors, HTTP 5xx
-            if attempt == retries:
-                raise RuntimeError('OSM extract {} unavailable: {!r}'.format(url, e))
-            time.sleep(5 * 2 ** attempt)
 
 
 # ---------------------------------------------------------------------------
@@ -206,28 +184,23 @@ def _read(path):
     return list(shapely.from_wkb(np.load(path, allow_pickle=True)))
 
 
-def layer_geometries(extract, zone, cache_dir, filters, key, crs, keep_pbf=False):
+def layer_geometries(extract, zone, cache_dir, filters, key, crs, downloads_dir):
     """
     Geometries of the filter `key` (one of `filters`, {key: spec}), from its
     cache in cache_dir, else extracted with every other uncached filter in one
-    pass over the downloaded extract.
+    pass over the extract (downloaded once into downloads_dir).
     """
+    import net
     os.makedirs(cache_dir, exist_ok=True)
     path = _cache_path(cache_dir, key)
     if os.path.isfile(path):
         return _read(path)
     todo = {k: s for k, s in filters.items() if not os.path.isfile(_cache_path(cache_dir, k))}
-    url = extract_url(extract, zone)
-    pbf = os.path.join(cache_dir, os.path.basename(url))
     t0 = time.time()
-    if not os.path.isfile(pbf):
-        print('[osm] downloading {} ...'.format(url), flush=True)
-        download(url, pbf)
+    pbf = net.cached(extract_url(extract, zone), os.path.join(downloads_dir, 'osm'))
     got = extract_areas(pbf, todo, crs)
     for k, geoms in got.items():
         _write(_cache_path(cache_dir, k), geoms, crs)
-    if not keep_pbf and os.path.isfile(pbf):
-        os.remove(pbf)
     print('[osm] {} ({:.0f} s).'.format(
         ', '.join('{} {}'.format(len(g), k) for k, g in got.items()), time.time() - t0), flush=True)
     return got[key]
@@ -239,7 +212,8 @@ def prefetch(zone, cache_dir, region):
     if not filters:
         print('[osm] no OSM layer in region {}.'.format(region.name))
         return
-    layer_geometries(region.osm_extract, zone, cache_dir, filters, next(iter(filters)), region.crs)
+    layer_geometries(region.osm_extract, zone, cache_dir, filters, next(iter(filters)), region.crs,
+                     region.downloads_dir)
 
 
 if __name__ == '__main__':
@@ -251,6 +225,7 @@ if __name__ == '__main__':
     p.add_argument('zone')
     p.add_argument('--cache', required=True, help='cache directory (temp_dir/osm)')
     p.add_argument('--region', default='fr', help='region profile (name or path)')
+    p.add_argument('--downloads-dir', default=None, help='extracts kept across zones (default <repo>/downloads)')
     a = p.parse_args()
-    reg = load_region({'region': a.region})
+    reg = load_region({'region': a.region, 'downloads_dir': a.downloads_dir})
     prefetch(reg.normalize_zone(a.zone), a.cache, reg)

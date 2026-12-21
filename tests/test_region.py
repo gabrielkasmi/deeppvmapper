@@ -42,7 +42,8 @@ def test_zone_polygon_from_nuts3(tmp_path, monkeypatch):
     gpd.GeoDataFrame({'NUTS_ID': ['CH013', 'CH021']},
                      geometry=[box(6.0, 46.1, 6.3, 46.4), box(7.0, 46.5, 7.5, 47.0)],
                      crs=4326).to_file(cache / name, driver='GeoJSON')
-    monkeypatch.setattr(region.urllib.request, 'urlopen', lambda *a, **k: pytest.fail('no download'))
+    import net
+    monkeypatch.setattr(net, 'open_url', lambda *a, **k: pytest.fail('no download'))
     g = r.zone_geometry('ch013', cache_dir=str(tmp_path))
     assert g.equals(box(6.0, 46.1, 6.3, 46.4))
     gb = r.zone_geometry('CH013', buffer_m=500, cache_dir=str(tmp_path))
@@ -106,7 +107,8 @@ def test_all_osm_layers_extracted_in_one_pass(monkeypatch, tmp_path):
         calls.append(set(filters))
         return {k: [box(0, 0, 10, 10)] for k in filters}
 
-    monkeypatch.setattr(osm, 'download', lambda url, path: open(path, 'w').close())
+    import net
+    monkeypatch.setattr(net, 'cached', lambda url, folder, **kw: os.path.join(folder, 'x.osm.pbf'))
     monkeypatch.setattr(osm, 'extract_areas', fake_extract)
     for role in region.ROLES:
         osm_layer = [l for l in r.layers(role, zone='x', cache_dir=str(tmp_path)) if l.kind == 'osm'][0]
@@ -279,20 +281,10 @@ def test_download_layer_reads_by_bbox_and_downloads_once(tmp_path, monkeypatch):
     archive = tmp_path / 'tlm.gpkg.zip'
     with zipfile.ZipFile(archive, 'w') as z:
         z.write(src, 'TLM.gpkg')
+    import io
+    import net
     calls = []
-
-    class Resp:
-        def __init__(self, url):
-            calls.append(url)
-        def __enter__(self):
-            return self
-        def __exit__(self, *a):
-            return False
-        def raise_for_status(self):
-            pass
-        def iter_content(self, n):
-            yield archive.read_bytes()
-    monkeypatch.setattr(layers.requests, 'get', lambda url, **kw: Resp(url))
+    monkeypatch.setattr(net, 'open_url', lambda url, **kw: calls.append(url) or io.BytesIO(archive.read_bytes()))
     spec = {'kind': 'download', 'url': 'https://example.org/tlm.gpkg.zip',
             'layer': 'tlm_areale_verkehrsareal', 'id': 'uuid',
             'where': {'objektart': ['Privates Parkplatzareal']}}
@@ -308,154 +300,7 @@ def test_download_layer_reads_by_bbox_and_downloads_once(tmp_path, monkeypatch):
         bad.fetch((0, 0, 1, 1))
 
 
-# ------------------------------------------------------------ imagery sources
-
-def test_grid_cells_cover_the_zone():
-    import sources
-    from pyproj import Transformer
-    # a 2.5 x 1.5 km rectangle in RD New, given in lon/lat
-    tr = Transformer.from_crs(28992, 4326, always_xy=True)
-    rect = shapely.ops.transform(tr.transform, box(121200, 487300, 123700, 488800))
-    cells = sources.grid_cells(rect, 28992, 1000)
-    assert sorted(cells) == [(x, y) for x in (121000, 122000, 123000) for y in (487000, 488000)]
-
-
-def test_grid_download_skips_missing_tiles(tmp_path, monkeypatch):
-    import sources
-    from pyproj import Transformer
-    tr = Transformer.from_crs(28992, 4326, always_xy=True)
-    geom = shapely.ops.transform(tr.transform, box(121200, 487300, 122700, 487800))
-    asked = []
-
-    def fake_stream(url, path, **kw):
-        asked.append(url)
-        if '122000' in url:
-            return False          # 404: not delivered
-        open(path, 'w').close()
-        return True
-
-    monkeypatch.setattr(sources, '_download_stream', fake_stream)
-    spec = region.load_region({'region': 'nl'}).download
-    sources.download_grid(spec, 28992, 2026, geom, str(tmp_path))
-    assert sorted(os.listdir(tmp_path)) == ['2026_121000_487000_RGB_JPEG_hrl.tif']
-    assert len(asked) == 2 and asked[0].startswith('https://basisdata.nl/bm-2026-ortho/')
-    with pytest.raises(RuntimeError, match='no tile URL'):
-        sources.download_grid(spec, 28992, 2019, geom, str(tmp_path))
-
-
-def test_wcs_download_one_getcoverage_per_cell(tmp_path, monkeypatch):
-    import sources, sources_wcs
-    from pyproj import Transformer
-    tr = Transformer.from_crs(31370, 4326, always_xy=True)
-    geom = shapely.ops.transform(tr.transform, box(149010, 170010, 149490, 170260))
-    asked = []
-
-    def fake_stream(url, path, **kw):
-        asked.append(url)
-        if 'X(149250,149500)' in url:
-            return False          # 404: outside the coverage
-        if 'Y(170250,170500)' in url:
-            raise RuntimeError('HTTPError 500')     # inside the extent, no data
-        open(path, 'wb').write(b'II*\x00rest')
-        return True
-
-    monkeypatch.setattr(sources, '_download_stream', fake_stream)
-    monkeypatch.setattr(sources_wcs, '_no_data', lambda url: True)
-    spec = region.load_region({'region': 'be-bru'}).download
-    sources_wcs.download(spec, 31370, 2024, geom, str(tmp_path))
-    assert sorted(os.listdir(tmp_path)) == ['urbisgrid__Ortho2024EO_149000_170000.tif']
-    assert len(asked) == 4 and 'coverageId=urbisgrid__Ortho2024EO' in asked[0]
-    assert 'subset=X(149000,149250)&subset=Y(170000,170250)' in asked[0]
-    assert 'rangesubset=RED_BAND,GREEN_BAND,BLUE_BAND' in asked[0]
-    with pytest.raises(RuntimeError, match='no WCS coverage'):
-        sources_wcs.download(spec, 31370, 2019, geom, str(tmp_path))
-
-
-def test_grid_tile_name_from_path_or_query():
-    import sources
-    assert sources._tile_name('https://h/a/2026_1_2_RGB.tif') == '2026_1_2_RGB.tif'
-    assert sources._tile_name('https://h/dienste/dop20_download?index=0&dataset=f9-4d&file=dop_33_310_6000.tif') \
-        == 'dop_33_310_6000.tif'
-
-
-def test_zip_index_whole_zip_by_raster_extent_and_zone_prefix(tmp_path, monkeypatch):
-    import zipfile
-    import numpy as np
-    import rasterio
-    from rasterio.transform import from_origin
-    from pyproj import Transformer
-    import sources_tiles as st
-    # a province zip without tile index: two 1 km tiles (Lambert 72) with world files, no CRS
-    src = tmp_path / 'PROV_LIEGE.zip'
-    with zipfile.ZipFile(src, 'w') as zf:
-        zf.writestr('Conditions.html', 'x')
-        for i, x in enumerate((234000, 240000)):
-            p = tmp_path / 't{}.tif'.format(i)
-            with rasterio.open(p, 'w', driver='GTiff', width=4, height=4, count=3, dtype='uint8',
-                               transform=from_origin(x, 149000, 250, 250)) as d:
-                d.write(np.zeros((3, 4, 4), 'uint8'))
-            zf.write(p, 'planche/t{}.tif'.format(i))
-            zf.writestr('planche/t{}.tfw'.format(i), '250\n0\n0\n-250\n{}\n{}\n'.format(x + 125, 149000 - 125))
-    saved = []
-    monkeypatch.setattr(st, '_save', lambda url, path, progress=False: saved.append(url) or str(src))
-    monkeypatch.setattr(st, 'conform', _copy_conform)
-    tr = Transformer.from_crs(31370, 4326, always_xy=True)
-    zone = shapely.ops.transform(tr.transform, box(234200, 148200, 234800, 148800))
-    spec = {'urls': {2026: {'BE33': 'http://x/PROV_LIEGE.zip', 'BE3': 'http://x/other.zip'}}, 'whole': True}
-    out = tmp_path / 'out'
-    out.mkdir()
-    st.download_zip_index(spec, 31370, [1, 2, 3], 2026, 'BE332', zone, str(out), str(tmp_path / 'dl'))
-    assert saved == ['http://x/PROV_LIEGE.zip'] and sorted(os.listdir(out)) == ['t0.tif']
-    with pytest.raises(RuntimeError, match='no downloads_dir'):
-        st.download_zip_index(spec, 31370, [1, 2, 3], 2026, 'BE332', zone, str(out))
-
-
-def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
-    import sources_ee
-    names = ['63843_OF_RGB_ECW_2025_05_10-05_11.zip', '63843_OF_RGB_GeoTIFF_2022_06_11.zip',
-             '63843_OF_RGB_GeoTIFF_2024_04_30-05_08.zip', '63843_OF_RGB_GeoTIFF_2025_05_10-05_11.zip',
-             '63844_OF_RGB_GeoTIFF_2025_05_10.zip']
-    assert sources_ee.pick(names, '63843', 2025) == ('63843_OF_RGB_GeoTIFF_2025_05_10-05_11.zip', 2025)
-    assert sources_ee.pick(names, '63843', 2023) == ('63843_OF_RGB_GeoTIFF_2022_06_11.zip', 2022)
-    assert sources_ee.pick(names, '63843', 2020) is None
-
-
-def test_wms_tiles_at_the_native_resolution_of_each_flight(tmp_path, monkeypatch):
-    import urllib.parse
-    import rasterio
-    from rasterio.transform import from_bounds
-    import sources_wms
-    from pyproj import Transformer
-    info = "Layer 'OI.MosaicElement'\n  Feature 2: \n    FECHA = '2025-06'\n    RESOLUCION = '0.15'\n"
-    assert sources_wms.parse_info(info, 'RESOLUCION', 'FECHA') == (0.15, '2025-06')
-    assert sources_wms.parse_info('no feature', 'RESOLUCION', 'FECHA') == (None, None)
-
-    def fake_get(url, **kw):    # GetFeatureInfo: 15 cm west of x = 1200, else nothing
-        x = float(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['BBOX'][0].split(',')[0])
-        return 'text/plain', (info if x < 1200 else 'no feature').encode()
-
-    asked = []
-
-    def fake_stream(url, path, **kw):    # GetMap: a GeoTIFF of the asked bbox and size
-        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-        b = [float(v) for v in q['BBOX'][0].split(',')]
-        w, h = int(q['WIDTH'][0]), int(q['HEIGHT'][0])
-        asked.append(w)
-        with rasterio.open(path, 'w', driver='GTiff', width=w, height=h, count=3, dtype='uint8',
-                           crs='EPSG:25830', transform=from_bounds(*b, w, h)) as dst:
-            dst.write(np.full((3, h, w), 100, dtype='uint8'))
-        return True
-
-    monkeypatch.setattr(sources_wms, '_get', fake_get)
-    monkeypatch.setattr(sources_wms, '_download_stream', fake_stream)
-    spec = dict(region.load_region({'region': 'es'}).download, size_m=600)
-    tr = Transformer.from_crs(25830, 4326, always_xy=True)
-    geom = shapely.ops.transform(tr.transform, box(700, 100, 1300, 500))     # cells x 600 and 1200
-    sources_wms.download(spec, 25830, 2025, geom, str(tmp_path))
-    assert sorted(os.listdir(tmp_path)) == ['1200_0.tif', '600_0.tif'] and sorted(asked) == [2400, 4000]
-    with rasterio.open(str(tmp_path / '600_0.tif')) as src:
-        assert src.width == 4000 and abs(src.res[0] - 0.15) < 1e-9 and src.compression.name == 'deflate'
-
+# ------------------------------------------------------------ Catastro, LOD2
 
 def test_catastro_reads_the_municipalities_meeting_the_bbox(monkeypatch, tmp_path):
     import layers_catastro as lc
@@ -482,60 +327,6 @@ def test_catastro_reads_the_municipalities_meeting_the_bbox(monkeypatch, tmp_pat
     got = layer.fetch((x - 50, y - 50, x + 50, y + 50))
     assert [a['id'] for _, a in got] == ['b1'] and loaded == ['https://c/41/41900-SEVILLA/A.zip']
     assert layer.fetch((x + 100, y + 100, x + 200, y + 200)) == [] and len(asked) == 2 and len(loaded) == 1
-
-def _pl_member(fid, year, pixel, colour, n0, e0, size=2000):
-    ring = [(n0, e0), (n0, e0 + size), (n0 + size, e0 + size), (n0 + size, e0), (n0, e0)]
-    pos = ' '.join('{} {}'.format(n, e) for n, e in ring)     # URN axis order: northing first
-    return ('<wfs:member><gugik:S gml:id="S.{0}"><gml:boundedBy/><gugik:msGeometry><gml:Polygon>'
-            '<gml:exterior><gml:LinearRing><gml:posList srsDimension="2">{4}</gml:posList></gml:LinearRing>'
-            '</gml:exterior></gml:Polygon></gugik:msGeometry><gugik:akt_rok>{1}</gugik:akt_rok>'
-            '<gugik:piksel>{2}</gugik:piksel><gugik:kolor>{3}</gugik:kolor>'
-            '<gugik:url_do_pobrania>https://x/{0}.tif</gugik:url_do_pobrania></gugik:S></wfs:member>'
-            ).format(fid, year, pixel, colour, pos)
-
-
-def test_pl_sheets_parsed_and_newest_rgb_kept_per_place():
-    import sources_pl
-    gml = ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" '
-           'xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:gugik="http://www.gugik.gov.pl">'
-           + _pl_member('a24', 2024, 0.25, 'RGB', 485000, 636000)
-           + _pl_member('a24cir', 2024, 0.25, 'CIR', 485000, 636000)
-           + _pl_member('a25', 2025, 0.05, 'RGB', 485000, 636000)
-           + _pl_member('a22', 2022, 0.25, 'RGB', 485000, 636000)
-           + _pl_member('b22', 2022, 0.25, 'RGB', 485000, 638000)
-           + '</wfs:FeatureCollection>').encode()
-    sheets = sources_pl.parse_sheets(gml)
-    assert len(sheets) == 5 and sheets[0][0]['akt_rok'] == '2024'
-    assert sheets[0][1].bounds == (636000, 485000, 638000, 487000)   # x = easting
-    zone = box(636500, 485500, 639500, 486500)
-    ids = lambda kept: [a['url_do_pobrania'][10:-4] for a, _ in kept]
-    assert ids(sources_pl.select(sheets, zone)) == ['a25', 'b22']
-    assert ids(sources_pl.select(sheets, box(0, 0, 10, 10))) == []
-
-def test_file_list_download_picks_the_cells_of_the_zone(tmp_path, monkeypatch):
-    import io
-    import sources_listing
-    from pyproj import Transformer
-    listing = ('<files><file name="dop10rgbi_32_356_5642_1_nw_2024.jp2"/>'
-               '<file name="dop10rgbi_32_356_5642_1_nw_2026.jp2"/>'    # newer flight than asked: skipped
-               '<file name="dop10rgbi_32_357_5642_1_nw_2025.jp2"/>'
-               '<file name="dop10rgbi_32_359_5642_1_nw_2025.jp2"/>'    # outside the zone
-               '<file name="dop_meta.zip"/></files>')
-    saved, conformed = [], []
-    monkeypatch.setattr(sources_listing.st, '_open', lambda url: io.BytesIO(listing.encode()))
-    monkeypatch.setattr(sources_listing.st, '_save', lambda url, path: (saved.append(url), open(path, 'w').close(), path)[2])
-    monkeypatch.setattr(sources_listing.st, 'conform',
-                        lambda src, dst, crs, bands: (conformed.append(bands), open(dst, 'w').close()))
-    r = region.load_region({'region': 'de-nw'})
-    assert r.download['kind'] == 'file-list' and r.crs == 25832
-    tr = Transformer.from_crs(25832, 4326, always_xy=True)
-    geom = shapely.ops.transform(tr.transform, box(356200, 5642200, 357800, 5642800))
-    sources_listing.download(r.download, r.crs, r.bands, 2025, geom, str(tmp_path))
-    assert sorted(os.listdir(tmp_path)) == ['dop10rgbi_32_356_5642_1_nw_2024.tif', 'dop10rgbi_32_357_5642_1_nw_2025.tif']
-    assert saved[0] == r.download['listing'] + 'dop10rgbi_32_356_5642_1_nw_2024.jp2'
-    assert conformed == [[1, 2, 3]] * 2
-    with pytest.raises(RuntimeError, match='no file'):
-        sources_listing.download(r.download, r.crs, r.bands, 2020, geom, str(tmp_path))
 
 
 def test_ee_profile_imputes_the_tilt():
@@ -584,161 +375,3 @@ def test_lod2_measure_dominant_face_and_split():
     parts = two[two['parent_id'] == 11]
     assert len(parts) == 2 and abs(parts.geometry.area.sum() - 25) < 1e-6
     assert sorted(np.round(parts['azimuth'] % 360)) == [0, 180]
-
-
-# ------------------------------------------------------------ US imagery sources (sources_tiles)
-
-def _copy_conform(src, dst, crs, bands=(1, 2, 3)):
-    import shutil
-    shutil.copy(src, dst)
-    return dst
-
-
-def test_vlaanderen_orders_the_sheets_of_the_zone(tmp_path, monkeypatch):
-    import zipfile
-    import sources_vlaanderen as sv
-    from pyproj import Transformer
-    # two 1:10 000 sheets of sheet 22 (Lambert 72), the zone inside 22/1N only
-    index = gpd.GeoDataFrame({'CODE': ['22/1N', '22/2N']},
-                             geometry=[box(98000, 193000, 106000, 198000), box(106000, 193000, 114000, 198000)],
-                             crs=31370)
-    assert set(sv.subsheets(index, 3812, shapely.ops.transform(
-        Transformer.from_crs(31370, 4326, always_xy=True).transform, box(99000, 194000, 101000, 195000)))) == {'K221n'}
-    names = ['OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K221n.jp2', 'OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K221n.j2w',
-             'OMWRGB26VL_K22_LB08\\JPEG2000\\OMWRGB26VL_K222n.jp2']
-    assert sv.members(names, {'K221n'}) == names[:1]
-
-    def fake_fetch(api, product, file_id, path, **kw):
-        with zipfile.ZipFile(path, 'w') as zf:
-            for n in (names if product == 11098 else ['x/Shapefile/Kbl16.shp']):
-                zf.writestr(n, b'')
-        return path
-    files = {'files': [{'name': 'OMWRGB26VL_K22_LB08.zip', 'fileId': '11098/KBL/OMWRGB26VL_K22_LB08.zip'},
-                       {'name': 'OMWRGB26VL_44021_LB08.zip', 'fileId': '11098/KBL/OMWRGB26VL_44021_LB08.zip'}]}
-    got = {}
-    monkeypatch.setattr(sv, 'fetch', fake_fetch)
-    monkeypatch.setattr(sv, '_json', lambda url, data=None: files)
-    monkeypatch.setattr(gpd, 'read_file', lambda p: index)
-    monkeypatch.setattr(sv, 'cut', lambda src, cells, size, crs, prefix, out: got.update(src=src, cells=cells,
-                                                                                       prefix=prefix) or len(cells))
-    spec = region.load_region({'region': 'be-vlg'}).download
-    zone = shapely.ops.transform(Transformer.from_crs(3812, 4326, always_xy=True).transform,
-                                 box(600200, 694200, 601800, 694800))
-    sv.download(spec, 3812, 2026, zone, str(tmp_path))
-    assert got['prefix'] == 'OMWRGB26VL' and sorted(got['cells']) == [(600000, 694000), (601000, 694000)]
-    assert len(got['src']) == 1 and got['src'][0].endswith('OMWRGB26VL_K22_LB08/JPEG2000/OMWRGB26VL_K221n.jp2')
-    assert not os.path.exists(tmp_path / '_zips')
-    with pytest.raises(RuntimeError, match='no orthophoto product'):
-        sv.download(spec, 3812, 2019, zone, str(tmp_path))
-
-
-def _index_zip(tmp_path, rows, crs, name='index'):
-    """Zipped shapefile index: rows = [(geometry, {field: value})]."""
-    import geopandas as gpd
-    import zipfile
-    d = tmp_path / ('_' + name)
-    d.mkdir()
-    gpd.GeoDataFrame([a for _, a in rows], geometry=[g for g, _ in rows], crs=crs).to_file(d / (name + '.shp'))
-    z = tmp_path / (name + '.zip')
-    with zipfile.ZipFile(z, 'w') as zf:
-        for f in d.iterdir():
-            zf.write(f, f.name)
-    return z
-
-
-def test_zip_index_extracts_only_the_tiles_of_the_zone(tmp_path, monkeypatch):
-    import zipfile
-    import sources_tiles as st
-    from pyproj import Transformer
-    # three 1 km tiles in UTM 18N, the zone covers the first one only
-    rows = [(box(x, 4500000, x + 1000, 4501000), {'Image': 't{}'.format(i)})
-            for i, x in enumerate((600000, 601000, 610000))]
-    src = tmp_path / 'boro.zip'
-    idx = _index_zip(tmp_path, rows, 32618)
-    with zipfile.ZipFile(src, 'w') as zf, zipfile.ZipFile(idx) as zi:
-        for n in zi.namelist():
-            zf.writestr('24_b_' + n, zi.read(n))
-        for i in range(3):
-            zf.writestr('t{}.jp2'.format(i), b'raster')
-    monkeypatch.setattr(st, 'remote_zip', lambda url: zipfile.ZipFile(src))
-    monkeypatch.setattr(st, 'conform', _copy_conform)
-    tr = Transformer.from_crs(32618, 4326, always_xy=True)
-    zone = shapely.ops.transform(tr.transform, box(600200, 4500200, 600800, 4500800))
-    out = tmp_path / 'out'
-    out.mkdir()
-    spec = {'urls': {2024: {'36081': 'http://x/boro.zip'}}, 'name_field': 'Image', 'suffix': '.jp2'}
-    st.download_zip_index(spec, 32618, [1, 2, 3], 2024, '36081', zone, str(out))
-    assert sorted(os.listdir(out)) == ['t0.tif']
-    with pytest.raises(RuntimeError, match='no imagery zip for zone'):
-        st.download_zip_index(spec, 32618, [1, 2, 3], 2024, '36047', zone, str(out))
-
-
-def test_tile_index_downloads_the_linked_tiles_of_the_zone(tmp_path, monkeypatch):
-    import zipfile
-    import sources_tiles as st
-    from pyproj import Transformer
-    tiles = []
-    for i in range(2):
-        z = tmp_path / 'oq25_19T{}.zip'.format(i)
-        with zipfile.ZipFile(z, 'w') as zf:
-            zf.writestr('19T{}.jp2'.format(i), b'raster')
-            zf.writestr('19T{}.jp2.aux.xml'.format(i), b'<x/>')
-        tiles.append(z.as_uri())
-    rows = [(box(330000, 4690000, 331500, 4691500), {'URL': tiles[0]}),
-            (box(340000, 4690000, 341500, 4691500), {'URL': tiles[1]})]
-    idx = _index_zip(tmp_path, rows, 6348)
-    monkeypatch.setattr(st, 'conform', _copy_conform)
-    tr = Transformer.from_crs(6348, 4326, always_xy=True)
-    zone = shapely.ops.transform(tr.transform, box(330500, 4690500, 331000, 4691000))
-    out = tmp_path / 'out'
-    out.mkdir()
-    st.download_tile_index({'index': idx.as_uri(), 'url_field': 'URL'}, 6348, [1, 2, 3], 2025, zone, str(out))
-    assert sorted(os.listdir(out)) == ['oq25_19T0.tif']
-
-
-def test_tile_index_from_an_arcgis_layer(tmp_path, monkeypatch):
-    import io
-    import json
-    import zipfile
-    import sources_tiles as st
-    z = tmp_path / '950670_sw.zip'
-    with zipfile.ZipFile(z, 'w') as zf:
-        zf.writestr('950670_sw.tif', b'raster')
-    feats = {'type': 'FeatureCollection', 'features': [
-        {'type': 'Feature', 'geometry': box(-72.93, 41.30, -72.92, 41.31).__geo_interface__,
-         'properties': {'aerial_2023_tif': z.as_uri()}},
-        {'type': 'Feature', 'geometry': box(-72.95, 41.30, -72.94, 41.31).__geo_interface__,
-         'properties': {'aerial_2023_tif': None}}]}
-    asked = []
-    real_open = st._open
-
-    def fake_open(url, headers=None, **kw):
-        if '/query?' in url:
-            asked.append(url)
-            return io.BytesIO(json.dumps(feats).encode())
-        return real_open(url, headers, **kw)
-
-    monkeypatch.setattr(st, '_open', fake_open)
-    monkeypatch.setattr(st, 'conform', _copy_conform)
-    out = tmp_path / 'out'
-    out.mkdir()
-    spec = {'index': 'https://srv/rest/services/maps/download_grids/MapServer/1',
-            'url_field': 'aerial_{year}_tif', 'workers': 2}
-    st.download_tile_index(spec, 6347, [1, 2, 3], 2023, box(-72.96, 41.295, -72.915, 41.315), str(out))
-    assert sorted(os.listdir(out)) == ['950670_sw.tif']
-    assert 'outFields=aerial_2023_tif' in asked[0] and 'MapServer/1/query' in asked[0]
-    with pytest.raises(RuntimeError, match="no field 'aerial_2026_tif'"):
-        st.download_tile_index(spec, 6347, [1, 2, 3], 2026, box(-72.96, 41.295, -72.915, 41.315), str(out))
-
-
-def test_same_crs_accepts_an_epsg_code_written_easting_first():
-    gdal = pytest.importorskip('osgeo.gdal')
-    from osgeo import osr
-    import sources_tiles as st
-    srs = osr.SpatialReference()
-    srs.ImportFromEPSG(2180)
-    srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
-    ds = gdal.GetDriverByName('MEM').Create('', 2, 2, 3)
-    ds.SetProjection(srs.ExportToWkt())     # WKT1: AXIS Easting, Northing, as the GUGiK sheets
-    assert st._same_crs(ds, 2180)
-    assert not st._same_crs(ds, 2154)

@@ -21,10 +21,10 @@ import threading
 import urllib.parse
 
 import numpy as np
-import requests
 import shapely
 
-from layers import USER_AGENT, LayerServiceError, VectorLayer
+import net
+from layers import LayerServiceError, VectorLayer
 
 _NUM = re.compile(r'-?\d+(?:\.\d+)?')
 
@@ -62,16 +62,12 @@ class CatastroLayer(VectorLayer):
     def _get(self, url, path=None):
         url = urllib.parse.quote(url, safe=':/?&=%')      # municipality names have spaces
         try:
-            r = requests.get(url, timeout=300, headers={'User-Agent': USER_AGENT}, stream=bool(path))
-            r.raise_for_status()
             if not path:
-                return r.content.decode('latin-1')
-            with open(path + '.part', 'wb') as f:
-                for chunk in r.iter_content(1 << 22):
-                    f.write(chunk)
-            os.replace(path + '.part', path)
-        except requests.RequestException as e:
-            raise LayerServiceError('{}: {!r}'.format(url, e))
+                return net.get(url).decode('latin-1')
+            if net.save(url, path) is None:
+                raise LayerServiceError('{}: HTTP 404'.format(url))
+        except RuntimeError as e:
+            raise LayerServiceError(str(e))
 
     def _load(self, url):
         import pyogrio

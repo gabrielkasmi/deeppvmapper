@@ -22,8 +22,6 @@ unchanged.
 import hashlib
 import os
 import re
-import threading
-import zipfile
 
 import numpy as np
 import shapely
@@ -32,29 +30,13 @@ FLAT_DEG = 5.0          # below: 'flat', no azimuth (as pypvroof)
 WALL_NZ = 0.1           # |normal z| below: a wall
 GROUND_M = 0.5          # faces whose top is this close to z_min: ground
 SPLIT_MIN_SHARE = 0.2   # share of the polygon a face must cover to make a part
-USER_AGENT = 'deeppvmapper'
-_lock = threading.Lock()
 
 
 def local_path(url, downloads_dir):
     """The dataset on disk (.gdb folder or .gpkg), downloaded and unzipped once."""
-    import requests
-    folder = os.path.join(downloads_dir, 'lod2-' + hashlib.sha1(url.encode()).hexdigest()[:12])
-    done = os.path.join(folder, '.done')
-    with _lock:
-        if not os.path.isfile(done):
-            os.makedirs(folder, exist_ok=True)
-            name = os.path.join(folder, 'lod2.zip')
-            print('[lod2] downloading {} (once)...'.format(url), flush=True)
-            with requests.get(url, stream=True, timeout=120, headers={'User-Agent': USER_AGENT}) as r:
-                r.raise_for_status()
-                with open(name + '.part', 'wb') as f:
-                    for chunk in r.iter_content(1 << 22):
-                        f.write(chunk)
-            with zipfile.ZipFile(name + '.part') as z:
-                z.extractall(folder)
-            os.remove(name + '.part')
-            open(done, 'w').close()
+    import net
+    folder = net.cached(url, downloads_dir, name='lod2-' + hashlib.sha1(url.encode()).hexdigest()[:12],
+                        folder=True)
     for d, dirs, files in os.walk(folder):
         for x in dirs + files:
             if x.lower().endswith(('.gdb', '.gpkg')):
