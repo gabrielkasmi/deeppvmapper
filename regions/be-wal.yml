@@ -10,7 +10,7 @@
 # the whole region). Checked on 2026-12-21.
 #
 # No open DSM in pypvroof for Wallonia (the SPW LiDAR MNS 2021-2022, 50 cm,
-# is downloadable but not served per area): tilt imputed.
+# is only downloadable as one 17-67 GB zip per province): tilt imputed.
 
 name        : be-wal
 description : Wallonia (Belgium), SPW orthophotos 25 cm (MapServer export), PICC buildings (ArcGIS REST), OSM, no surface model
