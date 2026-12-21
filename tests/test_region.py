@@ -15,10 +15,10 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'es'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
-    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD
+    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
             assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
@@ -333,6 +333,43 @@ def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
     assert sources_ee.pick(names, '63843', 2025) == ('63843_OF_RGB_GeoTIFF_2025_05_10-05_11.zip', 2025)
     assert sources_ee.pick(names, '63843', 2023) == ('63843_OF_RGB_GeoTIFF_2022_06_11.zip', 2022)
     assert sources_ee.pick(names, '63843', 2020) is None
+
+
+def test_wms_tiles_at_the_native_resolution_of_each_flight(tmp_path, monkeypatch):
+    import urllib.parse
+    import rasterio
+    from rasterio.transform import from_bounds
+    import sources_wms
+    from pyproj import Transformer
+    info = "Layer 'OI.MosaicElement'\n  Feature 2: \n    FECHA = '2025-06'\n    RESOLUCION = '0.15'\n"
+    assert sources_wms.parse_info(info, 'RESOLUCION', 'FECHA') == (0.15, '2025-06')
+    assert sources_wms.parse_info('no feature', 'RESOLUCION', 'FECHA') == (None, None)
+
+    def fake_get(url, **kw):    # GetFeatureInfo: 15 cm west of x = 1200, else nothing
+        x = float(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['BBOX'][0].split(',')[0])
+        return 'text/plain', (info if x < 1200 else 'no feature').encode()
+
+    asked = []
+
+    def fake_stream(url, path, **kw):    # GetMap: a GeoTIFF of the asked bbox and size
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        b = [float(v) for v in q['BBOX'][0].split(',')]
+        w, h = int(q['WIDTH'][0]), int(q['HEIGHT'][0])
+        asked.append(w)
+        with rasterio.open(path, 'w', driver='GTiff', width=w, height=h, count=3, dtype='uint8',
+                           crs='EPSG:25830', transform=from_bounds(*b, w, h)) as dst:
+            dst.write(np.full((3, h, w), 100, dtype='uint8'))
+        return True
+
+    monkeypatch.setattr(sources_wms, '_get', fake_get)
+    monkeypatch.setattr(sources_wms, '_download_stream', fake_stream)
+    spec = dict(region.load_region({'region': 'es'}).download, size_m=600)
+    tr = Transformer.from_crs(25830, 4326, always_xy=True)
+    geom = shapely.ops.transform(tr.transform, box(700, 100, 1300, 500))     # cells x 600 and 1200
+    sources_wms.download(spec, 25830, 2025, geom, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ['1200_0.tif', '600_0.tif'] and sorted(asked) == [2400, 4000]
+    with rasterio.open(str(tmp_path / '600_0.tif')) as src:
+        assert src.width == 4000 and abs(src.res[0] - 0.15) < 1e-9 and src.compression.name == 'deflate'
 
 
 def test_ee_profile_imputes_the_tilt():

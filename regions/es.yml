@@ -1,0 +1,69 @@
+# Region profile: Spain, peninsula and Balearic Islands (IGN / CNIG).
+#
+# Imagery: the PNOA máxima actualidad mosaic of the IGN (Plan Nacional de
+# Ortofotografía Aérea), open data (CC BY 4.0, "PNOA cedido por © Instituto
+# Geográfico Nacional"), the newest flight of each area: 25 cm, 15 cm in the
+# areas flown since 2024-2025 (e.g. Sevilla). The CNIG distributes the sheets
+# as ECW only (no GDAL driver in the image), so the tiles are cut from the IGN
+# WMS (GeoTIFF GetMap, 4096 px at most), 600 m cells, each at the native
+# resolution of the flight under it (OI.MosaicElement footprints). The WMS
+# reprojects on the fly: one working CRS, UTM 30N (most of the peninsula);
+# zones in UTM 29 (Galicia, west) or 31 (Catalonia, Balearics) get tiles
+# resampled to it. Canary Islands (UTM 28, REGCAN95) not covered. Checked on
+# 2026-12-21.
+#
+# No open DSM at 1 m or finer served by a web service (PNOA-LiDAR point
+# clouds and the 5 m MDS05 only): tilt imputed.
+
+name        : es
+description : Spain, PNOA máxima actualidad (25 / 15 cm, IGN WMS), OSM, no surface model
+
+crs : 25830                       # ETRS89 / UTM zone 30N
+
+# A zone is a province (NUTS-3 code, e.g. ES300 Madrid, ES618 Sevilla, ES523
+# Valencia), or a bbox.
+zone :
+  label     : province (NUTS-3)
+  normalize : upper
+  polygons  : {source: nuts3, prefix: ES}
+
+imagery :
+  gsd        : 0.25               # native GSD (m), declared: the common one (15 cm in part), read as is
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind   : wms
+    url    : https://www.ign.es/wms-inspire/pnoa-ma
+    layer  : OI.OrthoimageCoverage
+    size_m : 600                  # 4000 px at 15 cm (WMS MaxWidth 4096)
+    gsd    : 0.25                 # cells without a footprint
+    native : {layer: OI.MosaicElement, field: RESOLUCION, date: FECHA}
+
+dsm :
+  primary      : none
+  fallback     : none
+  date_column  : null
+  default_tilt : 20               # deg, rough: low-pitched tiled roofs and frames on flat roofs
+
+osm :
+  extract : europe/spain
+
+# Reference layers: OSM only. Most of the Catastro buildings were imported
+# into OSM; the Catastro INSPIRE WFS (bu:Building) answers GML only, without
+# paging, refuses boxes over 4 km², fails (HTTP 500) at 1 km² in towns and
+# takes ~45 s for 0.25 km².
+layers :
+  buildings :
+    - kind : osm
+      tags : {building: '*'}
+      not_tags : {building: ['no']}
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out)
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}
