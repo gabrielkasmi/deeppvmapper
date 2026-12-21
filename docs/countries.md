@@ -22,6 +22,7 @@ The inputs of each supported country, one row per country profile
 | United States, New York City (`us-nyc`) | NYS ITS GIS | EPSG:6347, UTM 18N | pipeline tested (Queens) |
 | United States, Massachusetts (`us-ma`) | MassGIS | EPSG:6348, UTM 19N | pipeline tested (Boston) |
 | United States, Connecticut (`us-ct`) | CT ECO (UConn, CT DEEP) | EPSG:6347, UTM 18N | pipeline tested (New Haven) |
+| Poland (`pl`) | GUGiK (geoportal.gov.pl) | EPSG:2180, ETRF2000-PL / CS92 (PL-1992) | validated on five zones |
 
 ## Imagery
 
@@ -36,6 +37,7 @@ All are read at their native GSD, without resampling.
 | New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
+| Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage; city flights at 5-10 cm skipped: `min_pixel`) | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `gugik-orto`: sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
 
 ## Zone
 
@@ -48,6 +50,7 @@ All are read at their native GSD, without resampling.
 | New York City | borough | county FIPS (`36005`, `36047`, `36061`, `36081`, `36085`) | US Census cartographic boundaries 2023 | `DEPTS="36081:2024" REGION=us-nyc` |
 | Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `DEPTS="25025:2025" REGION=us-ma` |
 | Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `DEPTS="09170:2023" REGION=us-ct` |
+| Poland | subregion (podregion) | NUTS-3 (`PL213` … `PL926`, 73 subregions) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="PL911:2024" REGION=pl` |
 
 Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 
@@ -62,6 +65,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | New York City | none | — | none | none | `default_tilt`: 10° (flat roofs dominate) |
 | Massachusetts | none | — | none | none | `default_tilt`: 25° |
 | Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
+| Poland | `pl`: GUGiK NMPT (WCS), 0.5 m (slow server) | whole country | none | none | tilt imputed (median of the run) |
 
 Every surface model is split into roof planes.
 
@@ -86,10 +90,12 @@ country gets it. The sources of a role are combined with OR.
 | New York City | OSM `building=*` | OSM | OSM | OSM | none |
 | Massachusetts | OSM `building=*` | OSM | OSM | OSM | none |
 | Connecticut | OSM `building=*` | OSM | OSM | OSM | none |
+| Poland | OSM `building=*` | OSM | OSM | OSM | none used (BDOT10k and the cadastre are served per county, no national WFS) |
 
 OSM comes from the Geofabrik extract of the country (French regions,
 `europe/switzerland`, `europe/netherlands`, `europe/estonia`,
-`north-america/us/new-york`, `.../massachusetts`, `.../connecticut`).
+`north-america/us/new-york`, `.../massachusetts`, `.../connecticut`,
+`europe/poland`).
 
 ## Notes
 
@@ -119,3 +125,10 @@ OSM comes from the Geofabrik extract of the country (French regions,
   region. CT ECO also publishes
   the 2023 state building footprints (2D) and 3D buildings, not used yet
   (buildings come from OSM).
+- **Poland**: the GUGiK download server gives ~0.7 MB/s per connection
+  (~2 MB/s in all) and did not answer from every network (it did from a
+  European data centre). The 5-10 cm city sheets (~1 GB each, a day of
+  download for a city) are skipped with `min_pixel: 0.25`: every zone runs
+  on the newest 25 cm flight of each place, the closest to the 20 cm the
+  models were trained at. Remove `min_pixel` to take the newest sheet
+  whatever its pixel. A zone can mix flights of two or three years.

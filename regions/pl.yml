@@ -34,7 +34,7 @@ imagery :
     min_pixel : 0.25              # skip the 5-10 cm city flights (size, download time)
     workers   : 4
 
-# Surface model: GUGiK NMPT (digital surface model, 1 m grid, WCS), in
+# Surface model: GUGiK NMPT (digital surface model, 0.5 m, WCS), in
 # pypvroof as 'pl' (a slow server: ~7 s per polygon).
 dsm :
   primary      : pl
@@ -46,8 +46,8 @@ osm :
   extract : europe/poland
 
 # Reference layers: OSM only. GUGiK publishes the buildings of BDOT10k and of
-# the cadastre (EGiB) as county files or a cascading WFS, not as a national
-# WFS or file; Polish OSM buildings were largely imported from them.
+# the cadastre (EGiB) as county files or a cascading per-county WFS, not as a
+# national WFS or file.
 layers :
   buildings :
     - kind : osm
