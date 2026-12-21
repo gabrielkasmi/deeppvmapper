@@ -273,7 +273,15 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
                 </tbody>
             </table>
             </div>
-            <h3 class="sub">Confiance</h3>
+                        <div class="share-box">
+                <h4>Vous voulez partager vos données sur des installations PV ?</h4>
+                <p>Installateurs, gestionnaires de réseau, collectivités, agences de l'énergie, collectifs citoyens :
+                localisations, contours, puissances ou dates de mise en service, même partielles, améliorent la base
+                pour tout le monde. <a href="mailto:gabriel.kasmi@deeppvmapper.fr">Écrivez-nous</a> et nous verrons
+                ensemble comment les intégrer.</p>
+            </div>
+
+<h3 class="sub">Confiance</h3>
             <p>
                 Quelles que soient ses sources, chaque ligne porte un score <code>confidence</code> : la probabilité que ce soit
                 du vrai PV. Il vaut 1 pour une ligne validée, 0 pour une ligne retirée, et sinon un score de modèle calibré, construit
@@ -306,14 +314,6 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
                     moyenne des lignes conservées, pondérée par la puissance dans la vue en puissance ; le contrôle à l'aveugle, compté par installations,
                     donne 77&nbsp;% au total (87&nbsp;% pondéré par la puissance), 87&nbsp;% à &ge;&nbsp;0,5 et 95&nbsp;% à &ge;&nbsp;0,9. Filtrez avec la colonne
                     <code>confidence</code> (<a href="data-documentation.html#values">définition</a>).</div>
-            </div>
-
-            <div class="share-box">
-                <h4>Vous voulez partager vos données sur des installations PV ?</h4>
-                <p>Installateurs, gestionnaires de réseau, collectivités, agences de l'énergie, collectifs citoyens :
-                localisations, contours, puissances ou dates de mise en service, même partielles, améliorent la base
-                pour tout le monde. <a href="mailto:gabriel.kasmi@deeppvmapper.fr">Écrivez-nous</a> et nous verrons
-                ensemble comment les intégrer.</p>
             </div>
         </div>
     </section>
@@ -609,5 +609,5 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
         }
     };
     </script>
-    <script src="../../static/js/openpvmapper-charts.js" defer></script>
+    <script src="../../static/js/openpvmapper-charts.js?v=20261221" defer></script>
     <script src="../../static/js/openpvmapper-orient.js" defer></script>

@@ -266,7 +266,15 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
                 </tbody>
             </table>
             </div>
-            <h3 class="sub">Confidence</h3>
+                        <div class="share-box">
+                <h4>Want to share your data on PV installations?</h4>
+                <p>Installers, network operators, local authorities, energy agencies, citizen collectives: locations,
+                outlines, capacities or installation dates, even partial, make the database better for everyone.
+                <a href="mailto:gabriel.kasmi@deeppvmapper.fr">Get in touch</a> and we will see together how to
+                integrate them.</p>
+            </div>
+
+<h3 class="sub">Confidence</h3>
             <p>
                 Whatever its sources, every row carries a <code>confidence</code> score: the probability that it is real PV.
                 It is 1 for validated rows, 0 for removed ones, and a calibrated model score otherwise, built from the sources
@@ -299,14 +307,6 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
                     of the rows kept, weighted by capacity in the capacity view; the blind check, counted by installations, gives 77% overall
                     (87% weighted by capacity), 87% at &ge; 0.5 and 95% at &ge; 0.9. Filter with the <code>confidence</code> column
                     (<a href="data-documentation.html#values">definition</a>).</div>
-            </div>
-
-            <div class="share-box">
-                <h4>Want to share your data on PV installations?</h4>
-                <p>Installers, network operators, local authorities, energy agencies, citizen collectives: locations,
-                outlines, capacities or installation dates, even partial, make the database better for everyone.
-                <a href="mailto:gabriel.kasmi@deeppvmapper.fr">Get in touch</a> and we will see together how to
-                integrate them.</p>
             </div>
         </div>
     </section>
@@ -590,5 +590,5 @@ section p.src-mix-note{font-size:.88rem;line-height:1.5;color:#6c757d;text-align
         }
     };
     </script>
-    <script src="../static/js/openpvmapper-charts.js" defer></script>
+    <script src="../static/js/openpvmapper-charts.js?v=20261221" defer></script>
     <script src="../static/js/openpvmapper-orient.js" defer></script>
