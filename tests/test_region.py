@@ -204,6 +204,30 @@ def test_wfs_service_error_is_a_layer_error():
         l.fetch((0, 0, 1, 1), session=Down([]))
 
 
+GML_PAGE = b'''<?xml version="1.0" encoding="utf-8"?>
+<wfs:FeatureCollection numberReturned="1" xmlns="http://example.org/b" xmlns:gml="http://www.opengis.net/gml/3.2"
+ xmlns:wfs="http://www.opengis.net/wfs/2.0"><wfs:member><Building gml:id="b1"><oid>B1</oid><geom>
+<gml:Polygon gml:id="g1" srsName="urn:ogc:def:crs:EPSG::25832" srsDimension="2"><gml:exterior><gml:LinearRing>
+<gml:posList>356000 5642000 356010 5642000 356010 5642010 356000 5642000</gml:posList>
+</gml:LinearRing></gml:exterior></gml:Polygon></geom></Building></wfs:member></wfs:FeatureCollection>'''
+
+
+def test_wfs_layer_reads_gml():
+    class GML(FakeSession):
+        def get(self, url, params=None, timeout=None):
+            self.params.append(params)
+            r = FakeResponse(None)
+            r.content = GML_PAGE
+            return r
+    l = layers.build({'kind': 'wfs', 'url': 'http://wfs', 'typename': 't', 'id': 'oid',
+                      'output_format': 'application/gml+xml; version=3.2'}, crs=25832)
+    s = GML([])
+    got = l.fetch((355000, 5641000, 357000, 5643000), session=s)
+    assert s.params[0]['OUTPUTFORMAT'] == 'application/gml+xml; version=3.2' and len(s.params) == 1
+    assert len(got) == 1 and got[0][1]['id'] == 'B1' and got[0][0].area == pytest.approx(50)
+    assert layers._gml_page(b'<wfs:FeatureCollection numberReturned="0"/>') == {'features': []}
+
+
 # ------------------------------------------------------------ imagery contract
 
 def test_header_checks():
