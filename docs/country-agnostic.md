@@ -2,9 +2,11 @@
 
 !!! warning "Work in progress"
     Branch `country-agnostic`. France runs as before (profile `fr`, the
-    default). Switzerland (profile `ch`) is the first country being added;
-    its run has not been validated yet. The models were trained on the
+    default). The models were trained on the
     BD ORTHO only: outside France they run zero-shot.
+
+    The branch will be merged into `main` once the models will have been 
+    trained elsewhere than France.
 
 ## Principle
 
