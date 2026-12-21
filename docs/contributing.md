@@ -32,6 +32,13 @@ comment there before starting, so that the scope is agreed.
 | Temporal coverage | run past BD ORTHO vintages where a département has a single coverage | [#14](https://github.com/gabrielkasmi/deeppvmapper/issues/14) |
 | LiDAR HD coverage | recharacterize the `no_coverage` rows (`STEPS=3`) as IGN publishes the missing LiDAR tiles | |
 
+## Add a country, fix a service
+
+The pipeline runs outside France through country profiles. A national
+service that moved or broke, a newer source, or a new country: open an issue
+or a pull request. The steps, and what to plug where:
+[Adding a country](adding-a-country.md).
+
 ## Contribute code
 
 1. Pick an [issue](https://github.com/gabrielkasmi/deeppvmapper/issues)

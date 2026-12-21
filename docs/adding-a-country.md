@@ -1,0 +1,99 @@
+# Adding a country
+
+A country is a **profile**, `regions/{name}.yml`: where its imagery comes
+from, what a zone is, where its reference layers come from, and which surface
+model gives the roof tilt. The pipeline itself knows no country. Most
+countries need nothing but the profile; a new imagery protocol needs a small
+download module.
+
+!!! tip "Pull requests welcome"
+    A service moved or broke, a country publishes a newer or better source, or
+    you want to add a country: open an
+    [issue](https://github.com/gabrielkasmi/deeppvmapper/issues) or a pull
+    request. Fixing a moved service is usually a one-line change of a URL in
+    the profile.
+
+## 1. Check the sources
+
+| Input | Needed | Notes |
+|---|---|---|
+| Orthoimagery | yes | open licence; about 20 cm or finer (the models were trained at 20 cm; finer imagery is read as is); RGB; tiles downloadable, or a service that returns them |
+| Zones | yes | NUTS-3 (Europe, built in), or any polygon file with an id field, or a bbox |
+| Reference layers | recommended | buildings (to drop detections off roofs), car parks, PV plants; a national database (WFS or file) and/or OSM |
+| Surface model | optional | a DSM (LiDAR) at 1 m or finer for the tilt and azimuth; without one, the tilt is imputed |
+
+Start from the closest existing profile (see [Country equivalences](countries.md)):
+`nl.yml` (WFS + grid of tiles), `ch.yml` (STAC + national file),
+`us-ma.yml` (tile index, OSM only).
+
+## 2. Write the profile
+
+`regions/{name}.yml`, section by section:
+
+| Section | What | Where it is used |
+|---|---|---|
+| `name`, `description` | profile name (`REGION=name`) | `scripts/src/region.py` |
+| `crs` | working CRS, projected, in metres (EPSG code); every tile ends up in it | everywhere |
+| `zone` | `label`, `normalize`, `polygons`: `{source: nuts3, prefix: XX}` or `{url, id, prefix}` (zipped shapefile, GeoPackage…) | `region.zone_geometry` |
+| `imagery` | `gsd` (native, declared), `tile_index` (`raster-folder`), `bands`, `download` (below) | `download_images.py`, `scripts/src/sources.py` |
+| `dsm` | `primary`, `fallback` (pypvroof services, `lod2` or `none`), `date_column`, `default_tilt` | `scripts/pipeline_components/aggregation.py` |
+| `osm` | `extract`: the Geofabrik path (`europe/spain`, `north-america/us/connecticut`) | car parks, PV plants, buildings |
+| `layers` | per role (`buildings`, `parkings`, `solar_farms`, `rooftop_plants`), a list of sources, combined with OR: `wfs`, `download`, `osm` | `scripts/src/layers.py` |
+
+### Imagery: pick a download kind
+
+| The country publishes | `imagery.download.kind` | Example |
+|---|---|---|
+| a STAC API with the tiles as assets | `stac` | `ch` |
+| tiles on a regular grid at a templated URL | `grid` | `nl` |
+| a tile index (shapefile or ArcGIS layer) with a link per tile | `tile-index` | `us-ma`, `us-ct` |
+| big zips holding the tiles and their index | `zip-index` | `us-nyc` |
+| something else | new module | `ee-maaamet` (`sources_ee.py`) |
+
+Tiles in another CRS are reprojected to `crs`; 4-band tiles keep `bands`.
+For **another protocol**, write `scripts/src/sources_{name}.py` with a
+`download(spec, crs, year, geom, output_dir)` that writes one GeoTIFF per tile
+into `output_dir`, add its branch in `sources.download()`, and a test. Keep it
+to what the country needs.
+
+### Reference layers
+
+- **WFS** (`kind: wfs`, `url`, `typename`, `geometry`, `id`): check the
+  service's page cap (`page_size`; PDOK caps at 1000) and that the bbox comes
+  back with features (some services expect the axis order of the CRS).
+- **National file** (`kind: download`): downloaded once into
+  `downloads_dir` (`DOWNLOADS_DIR`), read by bbox.
+- **OSM** (`kind: osm`, `tags`, `not_tags`): from the extract of `osm.extract`.
+
+A role without a source is skipped (no building check, for instance).
+
+### Surface model
+
+- A DSM already in [pypvroof](https://github.com/gabrielkasmi/pypvroof#covered-countries):
+  set `dsm.primary` to its name.
+- A DSM not in pypvroof (WCS, STAC + COG, ArcGIS ImageServer): add it to
+  pypvroof first (usually one catalogue entry, see its CONTRIBUTING), then use
+  its name here.
+- Another source of roof planes (Estonia: LOD2 building models): handled in
+  DeepPVMapper (`scripts/src/lod2.py`), as `dsm.primary: lod2`.
+- Nothing: `primary: none` and a `default_tilt` (or `null`: median of the run).
+
+## 3. Test
+
+```bash
+python -m pytest tests                              # add the profile to the list of test_region.py
+REGION=xx DEPTS="XX123:2025" BBOX=... MAX_TILES=10 ./run.sh   # a few tiles
+```
+
+Check in the log: the tiles downloaded and indexed, the number of buildings
+per tile, the share of detections off buildings (a high share often means a
+reference layer is incomplete or the WFS paging is cut), the tilt sources.
+Then run a few full zones.
+
+## 4. Document and open the pull request
+
+- Add a row to each table of [Country equivalences](countries.md), and a line
+  under its Notes if the country has a particularity.
+- Add the country to the Quickstart of [Outside France](country-agnostic.md)
+  (supported countries, one `docker run` example).
+- Open the pull request with the zones tested and what the log showed.

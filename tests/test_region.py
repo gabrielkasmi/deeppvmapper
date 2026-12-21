@@ -424,25 +424,36 @@ def test_tile_index_downloads_the_linked_tiles_of_the_zone(tmp_path, monkeypatch
     assert sorted(os.listdir(out)) == ['oq25_19T0.tif']
 
 
-def test_arcgis_image_asks_each_cell_in_the_working_crs(tmp_path, monkeypatch):
+def test_tile_index_from_an_arcgis_layer(tmp_path, monkeypatch):
+    import io
+    import json
+    import zipfile
     import sources_tiles as st
-    from pyproj import Transformer
+    z = tmp_path / '950670_sw.zip'
+    with zipfile.ZipFile(z, 'w') as zf:
+        zf.writestr('950670_sw.tif', b'raster')
+    feats = {'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'geometry': box(-72.93, 41.30, -72.92, 41.31).__geo_interface__,
+         'properties': {'aerial_2023_tif': z.as_uri()}},
+        {'type': 'Feature', 'geometry': box(-72.95, 41.30, -72.94, 41.31).__geo_interface__,
+         'properties': {'aerial_2023_tif': None}}]}
     asked = []
+    real_open = st._open
 
-    def fake_save(url, path, params=None):
-        asked.append((url, params))
-        with open(path, 'wb') as f:
-            f.write(b'II*\x00' + b'0' * 10)
-        return path
+    def fake_open(url, headers=None, **kw):
+        if '/query?' in url:
+            asked.append(url)
+            return io.BytesIO(json.dumps(feats).encode())
+        return real_open(url, headers, **kw)
 
-    monkeypatch.setattr(st, '_save', fake_save)
+    monkeypatch.setattr(st, '_open', fake_open)
     monkeypatch.setattr(st, 'conform', _copy_conform)
-    tr = Transformer.from_crs(6347, 4326, always_xy=True)
-    zone = shapely.ops.transform(tr.transform, box(673010, 4575010, 673290, 4575140))
-    spec = {'urls': {2023: 'https://srv/ImageServer'}, 'size_m': 150, 'workers': 2}
-    st.download_arcgis_image(spec, 6347, 0.075, 2023, zone, str(tmp_path))
-    assert sorted(os.listdir(tmp_path)) == ['img_672900_4575000.tif', 'img_673050_4575000.tif',
-                                            'img_673200_4575000.tif']
-    url, p = asked[0]
-    assert url == 'https://srv/ImageServer/exportImage' and p['size'] == '2000,2000'
-    assert p['bboxSR'] == p['imageSR'] == 6347 and p['bandIds'] == '0,1,2'
+    out = tmp_path / 'out'
+    out.mkdir()
+    spec = {'index': 'https://srv/rest/services/maps/download_grids/MapServer/1',
+            'url_field': 'aerial_{year}_tif', 'workers': 2}
+    st.download_tile_index(spec, 6347, [1, 2, 3], 2023, box(-72.96, 41.295, -72.915, 41.315), str(out))
+    assert sorted(os.listdir(out)) == ['950670_sw.tif']
+    assert 'outFields=aerial_2023_tif' in asked[0] and 'MapServer/1/query' in asked[0]
+    with pytest.raises(RuntimeError, match="no field 'aerial_2026_tif'"):
+        st.download_tile_index(spec, 6347, [1, 2, 3], 2026, box(-72.96, 41.295, -72.915, 41.315), str(out))

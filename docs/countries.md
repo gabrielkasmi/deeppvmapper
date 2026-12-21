@@ -4,9 +4,12 @@ The inputs of each supported country, one row per country profile
 (`regions/{name}.yml`). How the profiles work:
 [Outside France](country-agnostic.md).
 
-!!! note "One row per country"
-    Add a row to each table with each new profile, and a line under
-    [Notes](#notes) if the country has a particularity.
+!!! tip "A service broke, moved or was updated? A country to add?"
+    Open an [issue](https://github.com/gabrielkasmi/deeppvmapper/issues) or a
+    pull request: a moved service is usually one URL to change in the
+    profile. How to add a country, and what to plug where:
+    [Adding a country](adding-a-country.md). Each new profile adds a row to
+    each table below, and a line under [Notes](#notes) if needed.
 
 ## Overview
 
@@ -24,15 +27,15 @@ The inputs of each supported country, one row per country profile
 
 All are read at their native GSD, without resampling.
 
-| Country | Product | Native GSD (`imagery.gsd`) | Tiles | Access (`imagery.download.kind`) | Vintage | Licence |
-|---|---|---|---|---|---|---|
-| France | BD ORTHO | 0.20 m | 5 km JP2 (25 000 px), GPU decoding (nvJPEG2000) | `ign-bdortho`: one 7z archive per département; index `ign-dalles` | one per département, every ~3 years | Etalab Open Licence 2.0 |
-| Switzerland | SWISSIMAGE 10 | 0.10 m | 1 km Cloud Optimized GeoTIFF (10 000 px) | `stac`: items of `ch.swisstopo.swissimage-dop10` intersecting the canton | every ~3 years (Geneva: 2020, 2023) | swisstopo OGD (attribution) |
-| Netherlands | Beeldmateriaal HR orthophoto (winter, leafless) | 0.08 m (5 cm in part of the country) | 1 km GeoTIFF, YCbCr JPEG (~90 MB) | `grid`: 1 km cells intersecting the zone, templated URL (2026) | whole country every year | CC BY 4.0 |
-| Estonia | Maa- ja Ruumiamet orthophoto (spring, leafless) | 0.20 m (16 cm in towns, 25-40 cm in some rural sheets) | 5 km map sheets, zipped GeoTIFF (~200 MB) | `ee-maaamet`: per sheet, the file read from its listing page | per sheet, every 2-4 years: newest flight of the year or before | Maa- ja Ruumiamet open data (attribution, data date) |
-| New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens 2024: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | 2024, 2022 | public (NYS) |
-| Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | 2025 | free, attribution to MassGIS |
-| Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | ArcGIS ImageServer, cells of 150 m (2000 px, ~30 s each) | `arcgis-image`: `exportImage` in the working CRS (the server reprojects) | 2023 | public |
+| Country | Product | Native GSD (`imagery.gsd`) | Tiles | Access (`imagery.download.kind`) | Licence |
+|---|---|---|---|---|---|
+| France | BD ORTHO | 0.20 m | 5 km JP2 (25 000 px), GPU decoding (nvJPEG2000) | `ign-bdortho`: one 7z archive per département; index `ign-dalles` | Etalab Open Licence 2.0 |
+| Switzerland | SWISSIMAGE 10 | 0.10 m | 1 km Cloud Optimized GeoTIFF (10 000 px) | `stac`: items of `ch.swisstopo.swissimage-dop10` intersecting the canton | swisstopo OGD (attribution) |
+| Netherlands | Beeldmateriaal HR orthophoto (winter, leafless) | 0.08 m (5 cm in part of the country) | 1 km GeoTIFF, YCbCr JPEG (~90 MB) | `grid`: 1 km cells intersecting the zone, templated URL | CC BY 4.0 |
+| Estonia | Maa- ja Ruumiamet orthophoto (spring, leafless) | 0.20 m (16 cm in towns, 25-40 cm in some rural sheets) | 5 km map sheets, zipped GeoTIFF (~200 MB) | `ee-maaamet`: per sheet, the file read from its listing page | Maa- ja Ruumiamet open data (attribution, data date) |
+| New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
+| Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
+| Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
 
 ## Zone
 
@@ -110,3 +113,9 @@ OSM comes from the Geofabrik extract of the country (French regions,
   imagery was found on the West Coast (Los Angeles LARIAC: licensed to the
   consortium; San Francisco: coastal NOAA mosaics only; Washington, Oregon:
   licensed or commercial).
+- **Connecticut**: the tiles are heavy (~300 MB each, 4 bands uncompressed,
+  ~520 MB per km²) and the CT ECO server gives ~1 MB/s per connection from
+  Europe, hence 8 downloads at a time; prefer a bbox to a whole planning
+  region. CT ECO also publishes
+  the 2023 state building footprints (2D) and 3D buildings, not used yet
+  (buildings come from OSM).

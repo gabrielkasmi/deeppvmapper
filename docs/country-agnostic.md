@@ -16,13 +16,15 @@ support countries outside France.
 |---|---|---|---|---|---|
 | France | `fr` (default) | département (`013`) | BD ORTHO, 20 cm | LiDAR HD, then MNS Correl | production |
 | Switzerland | `ch` | canton, NUTS-3 (`CH013` Geneva) | SWISSIMAGE, 10 cm | swissSURFACE3D | validated on five zones |
-| Netherlands | `nl` | COROP region, NUTS-3 (`NL329` Groot-Amsterdam) | Beeldmateriaal HR, 5-8 cm (2026) | AHN | validated on five zones |
+| Netherlands | `nl` | COROP region, NUTS-3 (`NL329` Groot-Amsterdam) | Beeldmateriaal HR, 5-8 cm | AHN | validated on five zones |
 | Estonia | `ee` | NUTS-3 region (`EE001` Põhja-Eesti) | Maa- ja Ruumiamet, 20 cm | LOD2 building models | validated on five zones |
-| United States, New York City | `us-nyc` | borough, county FIPS (`36081` Queens) | NYS orthoimagery, 15 cm (2024, 2022) | none (tilt imputed) | pipeline tested |
-| United States, Massachusetts | `us-ma` | county FIPS (`25025` Suffolk, Boston) | MassGIS, 15 cm (2025) | none (tilt imputed) | pipeline tested |
-| United States, Connecticut | `us-ct` | planning region FIPS (`09170` South Central) | CT ECO, 7.5 cm (2023) | CT ECO 2023 LiDAR | pipeline tested |
+| United States, New York City | `us-nyc` | borough, county FIPS (`36081` Queens) | NYS orthoimagery, 15 cm | none (tilt imputed) | pipeline tested |
+| United States, Massachusetts | `us-ma` | county FIPS (`25025` Suffolk, Boston) | MassGIS, 15 cm | none (tilt imputed) | pipeline tested |
+| United States, Connecticut | `us-ct` | planning region FIPS (`09170` South Central) | CT ECO, 7.5 cm | CT ECO 2023 LiDAR | pipeline tested |
 
 Sources, layers and licences country by country: [Country equivalences](countries.md).
+A country missing, or a service that broke or moved: see
+[Adding a country](adding-a-country.md), pull requests welcome.
 
 ### Running the full pipeline
 
@@ -54,10 +56,10 @@ docker run --gpus all -v $WS:/workspace -e REGION=us-nyc -e DEPTS="36081:2024" $
 # United States, Massachusetts: Suffolk County (Boston)
 docker run --gpus all -v $WS:/workspace -e REGION=us-ma -e DEPTS="25025:2025" $IMAGE
 
-# United States, Connecticut: New Haven (the city; the imagery server
-# answers ~30 s per 150 m cell, a whole planning region takes hours)
+# United States, Connecticut: downtown New Haven (tiles of ~300 MB each,
+# ~520 MB per km²: a bbox keeps the download small)
 docker run --gpus all -v $WS:/workspace -e REGION=us-ct -e DEPTS="09170:2023" \
-    -e BBOX=-72.96,41.28,-72.89,41.34 $IMAGE
+    -e BBOX=-72.94,41.295,-72.91,41.32 $IMAGE
 ```
 
 Options, as environment variables (`-e`):
@@ -116,8 +118,7 @@ its own polygon file (`{url, id}`).
 | `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
 | `zip-index` | tiles inside a large remote zip, selected with the tile index inside it, read with HTTP range requests (not the whole archive); reprojected to the working CRS | `us-nyc` (NYS orthoimagery, one zip per borough) |
-| `tile-index` | a tile index (zipped shapefile) with one download link per tile; reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles) |
-| `arcgis-image` | ArcGIS ImageServer `exportImage` on a grid of cells in the working CRS (the server reprojects), a few at a time | `us-ct` (CT ECO 2023) |
+| `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
 | `none` | the tiles are already in `source_images_dir` | any |
 
 ```
@@ -173,11 +174,11 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 |---|---|---|---|---|
 | `fr` | BD ORTHO 20 cm, `ign-bdortho` | département | LiDAR HD, then MNS Correl | BD TOPO (WFS) + OSM |
 | `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
-| `nl` | Beeldmateriaal HR 5-8 cm, `grid` (2026) | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
+| `nl` | Beeldmateriaal HR 5-8 cm, `grid` | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
 | `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | LOD2 building models (`lod2`, not pypvroof) | ETAK (WFS, buildings); car parks and PV plants from OSM |
-| `us-nyc` | NYS orthoimagery 15 cm (2024, 2022), `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
-| `us-ma` | MassGIS 15 cm (2025), `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
-| `us-ct` | CT ECO 7.5 cm (2023), `arcgis-image` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
+| `us-nyc` | NYS orthoimagery 15 cm, `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
+| `us-ma` | MassGIS 15 cm, `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
+| `us-ct` | CT ECO 7.5 cm, `tile-index` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
 
 ### Outputs
 

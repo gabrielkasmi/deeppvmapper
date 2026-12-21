@@ -10,12 +10,13 @@ as plain files (first used for the United States):
                 not the whole archive.
                 spec: urls {year: {zone: url}}, name_field (index field
                 holding the tile name), suffix ('.jp2')
-  tile-index    a tile index (zipped shapefile) with one download link per
-                tile, e.g. MassGIS 2025 (one zip with one JP2 per tile).
-                spec: index (url), url_field
-  arcgis-image  an ArcGIS ImageServer: exportImage on a grid of cells in the
-                working CRS (the server reprojects), e.g. Connecticut 2023.
-                spec: urls {year: ImageServer url}, size_m, band_ids
+  tile-index    a tile index with one download link per tile (a zip holding
+                one raster, or the raster itself): a zipped shapefile, e.g.
+                MassGIS 2025, or an ArcGIS layer queried by the zone extent,
+                e.g. the CT ECO download grid (Connecticut, one 300 MB GeoTIFF
+                zip per tile). Tiles are fetched `workers` at a time.
+                spec: index (url of the file or of the .../MapServer/{layer}),
+                url_field (may hold {year}: aerial_{year}_tif), workers
 
 Every tile ends up as a GeoTIFF in the working CRS, RGB (bands 1-3 of the
 source), JPEG-compressed: conform() reprojects (bilinear, at the native
@@ -89,11 +90,9 @@ def _open(url, headers=None, timeout=300, retries=3):
             time.sleep(2 * 2 ** attempt)
 
 
-def _save(url, path, params=None):
+def _save(url, path):
     if os.path.isfile(path):
         return path
-    if params:
-        url = url + ('&' if '?' in url else '?') + urllib.parse.urlencode(params)
     with _open(url) as r, open(path + '.part', 'wb') as f:
         shutil.copyfileobj(r, f, 1 << 22)
     os.replace(path + '.part', path)
@@ -210,76 +209,77 @@ def download_zip_index(spec, crs, bands, year, zone, geom, output_dir):
         raise RuntimeError('no tile of {} intersects the zone'.format(url))
 
 
+def _arcgis_index(url, geom, url_field):
+    """Features of an ArcGIS layer intersecting the extent of geom (lon/lat), paged."""
+    import json
+    import geopandas as gpd
+    minx, miny, maxx, maxy = geom.bounds
+    feats, offset = [], 0
+    while True:
+        params = {'f': 'geojson', 'where': '1=1', 'outFields': url_field, 'returnGeometry': 'true',
+                  'geometry': '{},{},{},{}'.format(minx, miny, maxx, maxy), 'geometryType': 'esriGeometryEnvelope',
+                  'inSR': 4326, 'outSR': 4326, 'spatialRel': 'esriSpatialRelIntersects',
+                  'resultOffset': offset, 'resultRecordCount': 1000}
+        with _open(url.rstrip('/') + '/query?' + urllib.parse.urlencode(params)) as r:
+            page = json.loads(r.read())
+        if 'error' in page:
+            raise RuntimeError('{}: {}'.format(url, page['error']))
+        got = page.get('features') or []
+        feats += got
+        if len(got) < 1000 and not page.get('exceededTransferLimit'):
+            break
+        offset += len(got)
+    if not feats:
+        return gpd.GeoDataFrame({url_field: []}, geometry=[], crs=4326)
+    return gpd.GeoDataFrame.from_features(feats, crs=4326)
+
+
+def _is_arcgis_layer(url):
+    return re.search(r'/(MapServer|FeatureServer)/\d+/?$', url) is not None
+
+
 def download_tile_index(spec, crs, bands, year, geom, output_dir):
     import geopandas as gpd
-    idx_path = _save(spec['index'], os.path.join(output_dir, '_index_' + os.path.basename(spec['index'])))
-    index = gpd.read_file('zip://' + idx_path if idx_path.lower().endswith('.zip') else idx_path)
-    hits = _intersecting(index, geom)
-    urls = list(hits[spec.get('url_field', 'URL')])
-    print('{} tiles in the index, {} intersecting the zone.'.format(len(index), len(urls)), flush=True)
-    paths = []
-    for u in urls:
+    from concurrent.futures import ThreadPoolExecutor
+    field = spec.get('url_field', 'URL').format(year=year)
+    if _is_arcgis_layer(spec['index']):
+        index, idx_path = _arcgis_index(spec['index'], geom, field), None
+    else:
+        idx_path = _save(spec['index'], os.path.join(output_dir, '_index_' + os.path.basename(spec['index'])))
+        index = gpd.read_file('zip://' + idx_path if idx_path.lower().endswith('.zip') else idx_path)
+    if field not in index.columns:
+        raise RuntimeError('{}: no field {!r} (no imagery for {}?)'.format(spec['index'], field, year))
+    hits = _intersecting(index, geom) if len(index) else index
+    urls = [u for u in hits[field] if isinstance(u, str) and u.strip()]
+    print('{} tiles in the index{}, {} intersecting the zone with a {} link.'.format(
+        len(index), ' (zone extent)' if idx_path is None else '', len(urls), field), flush=True)
+    if not urls:
+        raise RuntimeError('no tile of the index intersects the zone')
+
+    def one(u):
         name = os.path.basename(urllib.parse.urlparse(u).path)
         stem = os.path.splitext(name)[0]
-        if os.path.isfile(os.path.join(output_dir, stem + '.tif')):
-            continue
-        local = _save(u, os.path.join(output_dir, name))
+        final = os.path.join(output_dir, stem + '.tif')
+        if os.path.isfile(final):
+            return final
+        local = _save(u, os.path.join(output_dir, '_' + name))
         if name.lower().endswith('.zip'):
             with zipfile.ZipFile(local) as zf:
                 ras = next((n for n in zf.namelist() if n.lower().endswith(('.jp2', '.tif', '.tiff'))), None)
                 if ras is None:
                     raise RuntimeError('{}: no raster in the archive'.format(name))
-                out = _extract(zf, ras, os.path.join(output_dir, '_' + os.path.basename(ras)))
+                raw = _extract(zf, ras, os.path.join(output_dir, '_' + stem + '_' + os.path.basename(ras)))
             os.remove(local)
-            final = os.path.join(output_dir, stem + os.path.splitext(ras)[1])
-            os.replace(out, final)
-            local = final
-        paths.append(local)
-    os.remove(idx_path)
-    _conform_all(paths, crs, bands, output_dir)
-    if not urls:
-        raise RuntimeError('no tile of the index intersects the zone')
-
-
-def download_arcgis_image(spec, crs, gsd, year, geom, output_dir):
-    """
-    exportImage on a grid of size_m cells in the working CRS (the server
-    reprojects), workers requests at a time; each cell JPEG-compressed as it
-    arrives. Slow servers: Connecticut 2023 takes ~30 s for a 150 m cell at
-    7.5 cm (2000 px; 4000 px requests fail).
-    """
-    from concurrent.futures import ThreadPoolExecutor
-    from sources import grid_cells
-    url = _for_year(spec, year).rstrip('/')
-    size = float(spec.get('size_m', 150))
-    px = int(round(size / gsd))
-    cells = grid_cells(geom, crs, int(size))
-    print('{} cells of {:g} m ({} px at {:g} m) from {}.'.format(len(cells), size, px, gsd, url), flush=True)
-
-    def one(cell):
-        x, y = cell
-        final = os.path.join(output_dir, 'img_{}_{}.tif'.format(int(x), int(y)))
-        if os.path.isfile(final):
-            return
-        params = {'bbox': '{},{},{},{}'.format(x, y, x + size, y + size), 'bboxSR': int(crs), 'imageSR': int(crs),
-                  'size': '{},{}'.format(px, px), 'format': 'tiff', 'pixelType': 'U8',
-                  'bandIds': ','.join(str(b) for b in spec.get('band_ids', [0, 1, 2])), 'f': 'image'}
-        for attempt in range(4):        # ArcGIS answers errors as HTML pages with HTTP 200
-            raw = _save(url + '/exportImage', final + '.raw.tif', params)
-            with open(raw, 'rb') as f:
-                ok = f.read(4) in (b'II*\x00', b'MM\x00*', b'II+\x00', b'MM\x00+')
-            if ok:
-                break
-            os.remove(raw)
-            if attempt == 3:
-                raise RuntimeError('{}: no image for cell {} {}'.format(url, x, y))
-            time.sleep(5 * 2 ** attempt)
-        conform(raw, final, crs, (1, 2, 3))
+        else:
+            raw = local
+        conform(raw, final, crs, bands)
         os.remove(raw)
+        return final
 
     done = 0
-    with ThreadPoolExecutor(int(spec.get('workers', 4))) as ex:
-        for _ in ex.map(one, cells):
+    with ThreadPoolExecutor(int(spec.get('workers', 1))) as ex:
+        for final in ex.map(one, urls):
             done += 1
-            if done % 20 == 0 or done == len(cells):
-                print('  [{}/{}]'.format(done, len(cells)), flush=True)
+            print('  [{}/{}] {}'.format(done, len(urls), os.path.basename(final)), flush=True)
+    if idx_path:
+        os.remove(idx_path)
