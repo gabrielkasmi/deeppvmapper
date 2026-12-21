@@ -2,7 +2,7 @@
 layout: default
 fr_available: true
 title: "Data Documentation &middot; DeepPVMapper"
-description: "Technical reference for the OpenPVMapper rooftop PV database: schema, attributes, values, file formats and interoperability with GeoParquet and OpenStreetMap."
+description: "Technical reference for the OpenPVMapper rooftop PV database: schema, attributes, values, known limitations and measured precision, file formats and interoperability with GeoParquet and OpenStreetMap."
 keywords: "GeoJSON solar dataset, OpenStreetMap solar interoperability, open data schema photovoltaic, solar panel dataset documentation, cadastre solaire format données, QGIS photovoltaic data, open source geospatial solar France"
 og_description: "Schema, attributes, values, file formats and interoperability conventions for the OpenPVMapper rooftop PV database."
 og_image: ""
@@ -10,6 +10,7 @@ og_type: "article"
 body_class: "has-back-to-top"
 nav_active: ""
 head_include: "pages/data-documentation/head.html"
+scripts_include: "pages/known-issues/scripts.html"
 header_html: |2-
   <div class="container">
       <h1 class="title">Data Documentation</h1>
@@ -17,6 +18,7 @@ header_html: |2-
           <a href="data.html" class="quick-link">&larr; Back to Data</a>
           <a href="#schema" class="quick-link">Schema</a>
           <a href="#values" class="quick-link">Values</a>
+          <a href="#limitations" class="quick-link">Known limitations</a>
           <a href="#interop" class="quick-link">Interoperability</a>
       </div>
   </div>
@@ -182,11 +184,148 @@ header_html: |2-
         </div>
     </section>
 
+    <section id="limitations">
+        <div class="container doc-content">
+            <h2><span class="section-number">4.</span>Known limitations</h2>
+            <p>
+                No database built from remote sensing and heuristics is perfectly accurate, and OpenPVMapper is no
+                exception. This section is a plain account of where version 2027.01 falls short, why, and what to do
+                if you spot a problem on the <a href="data.html#map-section">interactive map</a>. Each limitation is
+                tracked on the <a href="https://github.com/gabrielkasmi/openpvmapper-issues" target="_blank">GitHub tracker</a>.
+            </p>
+            <p>
+                Two ways to report a problem: for a false positive, a missing installation or a polygon that doesn't
+                match the rooftop, use the pencil tools directly on the map &mdash; they apply to your view
+                immediately and are reviewed for merge. For anything else, use the <strong>Report an issue</strong>
+                button at the bottom of the map, or open an issue on the tracker.
+            </p>
+
+            <h3 class="subsection" id="lim-precision"><span class="section-number">4.1</span>False positives and how far to trust a row</h3>
+            <p>
+                The detection works from aerial imagery and a learned model, not a ground survey, so some rows are
+                not PV at all: solar thermal collectors, skylights and glass roofs, roof patterns that look like
+                panels from above. Measured on 1,600 rows annotated blind, <strong>77&nbsp;% of the default view is
+                real PV</strong> (74&ndash;80&nbsp;%), and 87&nbsp;% of the capacity. Only 5.4&nbsp;% of the rows have been
+                validated by a person or by an energy performance certificate; the others rely on the model.
+            </p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead><tr><th>Rows</th><th>Measured precision</th></tr></thead>
+                    <tbody>
+                        <tr><td>Validated (person, PV Check, expert, certificate)</td><td>97&nbsp;%</td></tr>
+                        <tr><td>Seen by two sources or more</td><td>95&nbsp;%</td></tr>
+                        <tr><td>Seen by one source only</td><td>64&nbsp;% (DeepPVMapper only 62&nbsp;%, FRPV only 76&nbsp;%)</td></tr>
+                        <tr><td>Whole default view</td><td>77&nbsp;%</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>
+                The <code>confidence</code> column (<a href="#values">section 3.3</a>) lets you trade rows for
+                precision: at <code>confidence &gt;= 0.9</code> you keep 55&nbsp;% of the rows and 77&nbsp;% of the capacity,
+                at 95&nbsp;% precision.
+            </p>
+            <p class="issue-fix">Fix: use <strong>False positive</strong> directly on the map.</p>
+
+            <h3 class="subsection" id="lim-recall"><span class="section-number">4.2</span>Missed installations and older imagery</h3>
+            <p>
+                The database is not an exhaustive inventory: some installations are missing, especially small ones,
+                shadowed ones and unusual layouts. A missing row is not evidence of absence. IGN renews its aerial
+                imagery d&eacute;partement by d&eacute;partement, about every three years, and the latest image used in
+                2027.01 dates from 2023 to 2026 depending on the d&eacute;partement. Installations built since are
+                missing unless another source (OpenStreetMap, an energy performance certificate, a contributor) has
+                them, and installations removed since are still listed.
+            </p>
+            <p class="issue-fix">Fix: use <strong>Add missing installation</strong> on the map.</p>
+
+            <h3 class="subsection" id="lim-scope"><span class="section-number">4.3</span>Scope: ground-mounted plants, greenhouses, canopies</h3>
+            <p>
+                The database covers PV on buildings and car-park canopies in mainland France (96 d&eacute;partements);
+                overseas territories are not covered. Ground-mounted plants and agrivoltaics are out of scope: they
+                are kept in the file but marked as removed (<code>validated = False</code>), and a few, such as small
+                ground arrays drawn panel by panel, may still slip through. PV greenhouses are the largest gap: many
+                are missed, which makes the 100&ndash;250&nbsp;kWp class the least complete. Canopies are grouped as one
+                row per car park or cluster, so counting rows understates the number of canopies; use the capacity.
+            </p>
+            <p class="issue-fix">Fix: use <strong>Report an issue</strong> &rarr; "Looks like a utility-scale plant".</p>
+
+            <h3 class="subsection" id="lim-geometry"><span class="section-number">4.4</span>Geometry precision and split arrays</h3>
+            <p>
+                Outlines drawn by the segmentation model can be offset from the true roof edge, especially on
+                complex, multi-plane or tightly packed roofs. An array spanning several roof planes may be one row
+                or several, and adjacent arrays are sometimes merged. Outlines from OpenStreetMap or from manual
+                labels are used first when they exist.
+            </p>
+            <p class="issue-fix">Fix: use <strong>Redraw</strong> on the installation's popup to trace the corrected outline.</p>
+
+            <h3 class="subsection" id="lim-attributes"><span class="section-number">4.5</span>Estimated capacity, tilt and azimuth</h3>
+            <p>
+                Capacity is estimated from the panel surface, not declared by the owner, and tends to be low: about
+                0.83 of the registered capacity in median on matched installations. Tilt and azimuth are measured on
+                the IGN LiDAR HD point cloud for 91&nbsp;% of the installations; elsewhere they come from a
+                photogrammetric surface model or from the median of similar installations
+                (<code>tilt_method</code>, <code>azimuth_method</code>). Treat them as estimates.
+            </p>
+            <p class="issue-fix">Fix: use <strong>Report an issue</strong> &rarr; "Missing or incorrect attributes".</p>
+
+            <h3 class="subsection" id="lim-dating"><span class="section-number">4.6</span>Dating is a first sighting, not a commissioning date</h3>
+            <p>
+                <code>first_seen</code> is the first year an installation is visible on imagery (or mentioned in an
+                energy performance certificate). It was built that year at the latest, somewhere in the interval
+                since the previous image, about three years. Installations already visible on the oldest image are
+                counted in its year, and 11.9&nbsp;% of the rows (about one in eight) have no date because their image
+                series is too short or too noisy. Some of the rows &ldquo;already present&rdquo; on the oldest image may be solar
+                thermal collectors rather than PV, mostly in the south: the models do not yet tell the two apart.
+            </p>
+            <p class="issue-fix">Fix: use <strong>Report an issue</strong> &rarr; "Missing or incorrect attributes".</p>
+
+            <h3 class="subsection" id="lim-ids"><span class="section-number">4.7</span>Identifiers, versions and counts</h3>
+            <p>
+                <code>array_id</code> is persistent. Between 2026.07 and 2027.01 some installations were split or
+                merged: <code>id_table.parquet</code> gives the correspondence (<a href="#schema">section 2</a>). The
+                published file holds every row, removed ones included (1,367,161); the default view
+                (<code>validated != False</code>) has 1,333,544 installations, and every figure on this site uses it.
+            </p>
+
+            <h3 class="subsection" id="lim-use"><span class="section-number">4.8</span>Fitness for use</h3>
+            <p>The database is well suited to:</p>
+            <ul>
+                <li>research, statistics and trends at commune, d&eacute;partement or national scale;</li>
+                <li>screening and prioritisation where some missing or false records are tolerable;</li>
+                <li>building-level look-ups, with the confidence score as a guide.</li>
+            </ul>
+            <p>Use it with caution for:</p>
+            <ul>
+                <li>site-specific commercial, regulatory, financial or operational decisions without independent checks;</li>
+                <li>claims of an exhaustive inventory;</li>
+                <li>the precise capacity of a single installation.</li>
+            </ul>
+
+            <h3 class="subsection" id="tracked"><span class="section-number">4.9</span>Tracked limitations and open reports</h3>
+            <p class="open-reports-note">
+                Pulled live from <a href="https://github.com/gabrielkasmi/openpvmapper-issues" target="_blank">gabrielkasmi/openpvmapper-issues</a>
+                &mdash; open a data-quality issue there directly if you're comfortable with GitHub.
+            </p>
+            <h4 class="report-list-title">Known limitations</h4>
+            <div class="report-list" id="limitations-list">
+                <p class="report-empty">Loading&hellip;</p>
+            </div>
+            <h4 class="report-list-title">Reports from users</h4>
+            <div class="report-list" id="report-list">
+                <p class="report-empty">Loading&hellip;</p>
+            </div>
+            <p id="contact-section">
+                Something else &mdash; a question, or a problem that doesn't fit any of the above? If it's general
+                (someone else might wonder the same thing), <a href="https://github.com/gabrielkasmi/deeppvmapper/discussions" target="_blank">start a discussion on GitHub</a>.
+                Otherwise, <a href="mailto:gabriel.kasmi@deeppvmapper.fr">contact Gabriel</a> directly.
+            </p>
+        </div>
+    </section>
+
     <section id="interop">
         <div class="container doc-content">
-            <h2><span class="section-number">4.</span>Interoperability &amp; Standards</h2>
+            <h2><span class="section-number">5.</span>Interoperability &amp; Standards</h2>
 
-            <h3 class="subsection"><span class="section-number">4.1</span>OpenStreetMap tagging conventions</h3>
+            <h3 class="subsection"><span class="section-number">5.1</span>OpenStreetMap tagging conventions</h3>
             <p>
                 The OSM-sourced rows (<code>osm</code> in <code>sources_list</code>) come from OpenStreetMap
                 contributions tagged along conventional lines. For readers comparing our schema against the OSM
@@ -198,7 +337,7 @@ header_html: |2-
                 <li><a href="https://wiki.openstreetmap.org/wiki/Key:roof:direction" target="_blank">Key:roof:direction</a> &mdash; the closest OSM analogue to our own <code>azimuth</code> field, though roof direction and panel azimuth aren't always the same thing (panels aren't always roof-aligned).</li>
             </ul>
 
-            <h3 class="subsection"><span class="section-number">4.2</span>Licensing &amp; citation</h3>
+            <h3 class="subsection"><span class="section-number">5.2</span>Licensing &amp; citation</h3>
             <p>
                 From 2027.01, OpenPVMapper is released under the
                 <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank">Open Database License (ODbL 1.0)</a>,

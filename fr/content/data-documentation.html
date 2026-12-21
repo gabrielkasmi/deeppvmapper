@@ -2,7 +2,7 @@
 layout: default
 lang: fr
 title: "Documentation des données &middot; DeepPVMapper"
-description: "Référence technique de la base OpenPVMapper du PV en toiture : schéma, attributs, valeurs, formats de fichiers et interopérabilité avec GeoParquet et OpenStreetMap."
+description: "Référence technique de la base OpenPVMapper du PV en toiture : schéma, attributs, valeurs, limites connues et précision mesurée, formats de fichiers et interopérabilité avec GeoParquet et OpenStreetMap."
 keywords: "GeoJSON solar dataset, OpenStreetMap solar interoperability, open data schema photovoltaic, solar panel dataset documentation, cadastre solaire format données, QGIS photovoltaic data, open source geospatial solar France"
 og_description: "Schéma, attributs, valeurs, formats de fichiers et conventions d'interopérabilité de la base OpenPVMapper du PV en toiture."
 og_image: ""
@@ -10,6 +10,7 @@ og_type: "article"
 body_class: "has-back-to-top"
 nav_active: ""
 head_include: "pages/data-documentation/head.html"
+scripts_include: "pages/known-issues/scripts.html"
 header_html: |2-
   <div class="container">
       <h1 class="title">Documentation des données</h1>
@@ -17,6 +18,7 @@ header_html: |2-
           <a href="data.html" class="quick-link">&larr; Retour aux données</a>
           <a href="#schema" class="quick-link">Schéma</a>
           <a href="#values" class="quick-link">Valeurs</a>
+          <a href="#limitations" class="quick-link">Limites connues</a>
           <a href="#interop" class="quick-link">Interopérabilité</a>
       </div>
   </div>
@@ -183,11 +185,153 @@ header_html: |2-
         </div>
     </section>
 
+    <section id="limitations">
+        <div class="container doc-content">
+            <h2><span class="section-number">4.</span>Limites connues</h2>
+            <p>
+                Aucune base construite par télédétection et heuristiques n'est parfaitement exacte, et OpenPVMapper
+                n'y échappe pas. Cette section dit simplement où la version 2027.01 est en défaut, pourquoi, et que
+                faire si vous repérez un problème sur la <a href="data.html#map-section">carte interactive</a>.
+                Chaque limite est suivie sur le <a href="https://github.com/gabrielkasmi/openpvmapper-issues" target="_blank">suivi GitHub</a>.
+            </p>
+            <p>
+                Deux façons de signaler un problème : pour un faux positif, une installation manquante ou un polygone
+                qui ne correspond pas au toit, utilisez les outils crayon directement sur la carte &mdash; ils
+                s'appliquent tout de suite à votre vue et sont relus avant intégration. Pour tout le reste, utilisez
+                le bouton <strong>Signaler un problème</strong> en bas de la carte, ou ouvrez un ticket sur le suivi.
+            </p>
+
+            <h3 class="subsection" id="lim-precision"><span class="section-number">4.1</span>Faux positifs et confiance à accorder à une ligne</h3>
+            <p>
+                La détection repose sur des images aériennes et un modèle appris, pas sur un relevé de terrain : certaines
+                lignes ne sont donc pas du PV : capteurs solaires thermiques, fenêtres de toit et verrières, motifs de
+                toiture qui ressemblent à des panneaux vus du ciel. Mesuré sur 1&nbsp;600 lignes annotées à l'aveugle,
+                <strong>77&nbsp;% de la vue par défaut est du vrai PV</strong> (74&ndash;80&nbsp;%), et 87&nbsp;% de la puissance.
+                Seules 5,4&nbsp;% des lignes ont été validées par une personne ou par un diagnostic de performance
+                énergétique ; les autres reposent sur le modèle.
+            </p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead><tr><th>Lignes</th><th>Précision mesurée</th></tr></thead>
+                    <tbody>
+                        <tr><td>Validées (personne, PV Check, expert, diagnostic)</td><td>97&nbsp;%</td></tr>
+                        <tr><td>Vues par deux sources ou plus</td><td>95&nbsp;%</td></tr>
+                        <tr><td>Vues par une seule source</td><td>64&nbsp;% (DeepPVMapper seul 62&nbsp;%, FRPV seul 76&nbsp;%)</td></tr>
+                        <tr><td>Ensemble de la vue par défaut</td><td>77&nbsp;%</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>
+                La colonne <code>confidence</code> (<a href="#values">section 3.3</a>) permet d'arbitrer entre nombre de
+                lignes et précision : avec <code>confidence &gt;= 0.9</code>, on garde 55&nbsp;% des lignes et 77&nbsp;% de la
+                puissance, à 95&nbsp;% de précision.
+            </p>
+            <p class="issue-fix">Correction : utilisez <strong>Faux positif</strong> directement sur la carte.</p>
+
+            <h3 class="subsection" id="lim-recall"><span class="section-number">4.2</span>Installations manquantes et imagerie plus ancienne</h3>
+            <p>
+                La base n'est pas un inventaire exhaustif : des installations manquent, surtout les petites, celles à
+                l'ombre et les configurations inhabituelles. Une ligne absente ne prouve pas l'absence. L'IGN renouvelle
+                son imagerie aérienne département par département, environ tous les trois ans, et la dernière image
+                utilisée dans 2027.01 date de 2023 à 2026 selon le département. Les installations construites depuis
+                manquent, sauf si une autre source (OpenStreetMap, un diagnostic de performance énergétique, un
+                contributeur) les a, et celles retirées depuis figurent toujours.
+            </p>
+            <p class="issue-fix">Correction : utilisez <strong>Ajouter une installation manquante</strong> sur la carte.</p>
+
+            <h3 class="subsection" id="lim-scope"><span class="section-number">4.3</span>Périmètre : centrales au sol, serres, ombrières</h3>
+            <p>
+                La base couvre le PV sur bâtiments et sur ombrières de parking en France métropolitaine (96
+                départements) ; l'outre-mer n'est pas couvert. Les centrales au sol et l'agrivoltaïsme sont hors
+                périmètre : ils sont conservés dans le fichier mais marqués comme retirés (<code>validated = False</code>),
+                et quelques-uns, comme de petits champs au sol dessinés panneau par panneau, peuvent encore passer. Les
+                serres photovoltaïques sont le plus grand manque : beaucoup sont ratées, ce qui fait de la classe
+                100&ndash;250&nbsp;kWc la moins complète. Les ombrières sont regroupées en une ligne par parking ou par
+                ensemble, donc compter les lignes sous-estime le nombre d'ombrières ; utilisez la puissance.
+            </p>
+            <p class="issue-fix">Correction : utilisez <strong>Signaler un problème</strong> &rarr; « Ressemble à une centrale au sol ».</p>
+
+            <h3 class="subsection" id="lim-geometry"><span class="section-number">4.4</span>Précision des contours et champs scindés</h3>
+            <p>
+                Les contours tracés par le modèle de segmentation peuvent être décalés par rapport au bord réel du toit,
+                surtout sur les toits complexes, à plusieurs pans ou très serrés. Un champ qui couvre plusieurs pans
+                peut être une ligne ou plusieurs, et des champs voisins sont parfois fusionnés. Les contours issus
+                d'OpenStreetMap ou d'annotations manuelles sont utilisés en priorité quand ils existent.
+            </p>
+            <p class="issue-fix">Correction : utilisez <strong>Redessiner</strong> dans la fenêtre de l'installation pour tracer le contour corrigé.</p>
+
+            <h3 class="subsection" id="lim-attributes"><span class="section-number">4.5</span>Puissance, inclinaison et azimut estimés</h3>
+            <p>
+                La puissance est estimée à partir de la surface des panneaux, pas déclarée par le propriétaire, et elle
+                tend à être basse : environ 0,83 de la puissance enregistrée en médiane sur les installations
+                appariées. L'inclinaison et l'azimut sont mesurés sur le nuage de points LiDAR HD de l'IGN pour
+                91&nbsp;% des installations ; ailleurs ils viennent d'un modèle de surface photogrammétrique ou de la
+                médiane d'installations semblables (<code>tilt_method</code>, <code>azimuth_method</code>). Ce sont des
+                estimations.
+            </p>
+            <p class="issue-fix">Correction : utilisez <strong>Signaler un problème</strong> &rarr; « Attributs manquants ou incorrects ».</p>
+
+            <h3 class="subsection" id="lim-dating"><span class="section-number">4.6</span>La datation est une première observation, pas une date de mise en service</h3>
+            <p>
+                <code>first_seen</code> est la première année où l'installation est visible sur l'imagerie (ou citée dans
+                un diagnostic de performance énergétique). Elle a été construite cette année-là au plus tard, quelque
+                part dans l'intervalle depuis l'image précédente, environ trois ans. Les installations déjà visibles sur
+                la plus ancienne image sont comptées dans son année, et 11,9&nbsp;% des lignes (environ une sur huit)
+                n'ont pas de date, car leur série d'images est trop courte ou trop bruitée. Parmi les lignes «&nbsp;déjà
+                présentes&nbsp;» sur la plus ancienne image, certaines peuvent être des capteurs solaires thermiques et
+                non du PV, surtout dans le Sud : les modèles ne distinguent pas encore les deux.
+            </p>
+            <p class="issue-fix">Correction : utilisez <strong>Signaler un problème</strong> &rarr; « Attributs manquants ou incorrects ».</p>
+
+            <h3 class="subsection" id="lim-ids"><span class="section-number">4.7</span>Identifiants, versions et décomptes</h3>
+            <p>
+                <code>array_id</code> est persistant. Entre 2026.07 et 2027.01, des installations ont été scindées ou
+                fusionnées : <code>id_table.parquet</code> donne la correspondance (<a href="#schema">section 2</a>). Le
+                fichier publié contient toutes les lignes, retirées comprises (1&nbsp;367&nbsp;161) ; la vue par défaut
+                (<code>validated != False</code>) compte 1&nbsp;333&nbsp;544 installations, et tous les chiffres de ce site
+                l'utilisent.
+            </p>
+
+            <h3 class="subsection" id="lim-use"><span class="section-number">4.8</span>Adéquation à l'usage</h3>
+            <p>La base convient bien pour :</p>
+            <ul>
+                <li>la recherche, les statistiques et les tendances à l'échelle de la commune, du département ou du pays ;</li>
+                <li>le repérage et la priorisation, quand quelques lignes manquantes ou fausses sont tolérables ;</li>
+                <li>la consultation à l'échelle du bâtiment, avec le score de confiance comme guide.</li>
+            </ul>
+            <p>Utilisez-la avec prudence pour :</p>
+            <ul>
+                <li>des décisions commerciales, réglementaires, financières ou opérationnelles sur un site précis, sans vérification indépendante ;</li>
+                <li>des affirmations d'inventaire exhaustif ;</li>
+                <li>la puissance exacte d'une installation prise isolément.</li>
+            </ul>
+
+            <h3 class="subsection" id="tracked"><span class="section-number">4.9</span>Limites suivies et signalements ouverts</h3>
+            <p class="open-reports-note">
+                Lus en direct depuis <a href="https://github.com/gabrielkasmi/openpvmapper-issues" target="_blank">gabrielkasmi/openpvmapper-issues</a>
+                &mdash; ouvrez-y directement un ticket de qualité des données si GitHub ne vous gêne pas.
+            </p>
+            <h4 class="report-list-title">Limites connues</h4>
+            <div class="report-list" id="limitations-list">
+                <p class="report-empty">Chargement&hellip;</p>
+            </div>
+            <h4 class="report-list-title">Signalements des utilisateurs</h4>
+            <div class="report-list" id="report-list">
+                <p class="report-empty">Chargement&hellip;</p>
+            </div>
+            <p id="contact-section">
+                Autre chose &mdash; une question, ou un problème qui n'entre dans aucune case ci-dessus ? Si c'est
+                général (d'autres pourraient se poser la même question), <a href="https://github.com/gabrielkasmi/deeppvmapper/discussions" target="_blank">ouvrez une discussion sur GitHub</a>.
+                Sinon, <a href="mailto:gabriel.kasmi@deeppvmapper.fr">écrivez directement à Gabriel</a>.
+            </p>
+        </div>
+    </section>
+
     <section id="interop">
         <div class="container doc-content">
-            <h2><span class="section-number">4.</span>Interopérabilité et standards</h2>
+            <h2><span class="section-number">5.</span>Interopérabilité et standards</h2>
 
-            <h3 class="subsection"><span class="section-number">4.1</span>Conventions d'étiquetage OpenStreetMap</h3>
+            <h3 class="subsection"><span class="section-number">5.1</span>Conventions d'étiquetage OpenStreetMap</h3>
             <p>
                 Les lignes issues d'OSM (<code>osm</code> dans <code>sources_list</code>) proviennent de
                 contributions OpenStreetMap étiquetées selon les conventions usuelles. Pour celles et ceux qui
@@ -199,7 +343,7 @@ header_html: |2-
                 <li><a href="https://wiki.openstreetmap.org/wiki/Key:roof:direction" target="_blank">Key:roof:direction</a> — l'équivalent OSM le plus proche de notre champ <code>azimuth</code>, même si la direction du toit et l'azimut des panneaux ne sont pas toujours la même chose (les panneaux ne sont pas toujours alignés sur le toit).</li>
             </ul>
 
-            <h3 class="subsection"><span class="section-number">4.2</span>Licence et citation</h3>
+            <h3 class="subsection"><span class="section-number">5.2</span>Licence et citation</h3>
             <p>
                 Depuis 2027.01, OpenPVMapper est publié sous
                 <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank">licence ODbL 1.0 (Open Database License)</a>,
