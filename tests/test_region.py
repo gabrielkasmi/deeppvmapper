@@ -519,3 +519,16 @@ def test_tile_index_from_an_arcgis_layer(tmp_path, monkeypatch):
     assert 'outFields=aerial_2023_tif' in asked[0] and 'MapServer/1/query' in asked[0]
     with pytest.raises(RuntimeError, match="no field 'aerial_2026_tif'"):
         st.download_tile_index(spec, 6347, [1, 2, 3], 2026, box(-72.96, 41.295, -72.915, 41.315), str(out))
+
+
+def test_same_crs_accepts_an_epsg_code_written_easting_first():
+    gdal = pytest.importorskip('osgeo.gdal')
+    from osgeo import osr
+    import sources_tiles as st
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(2180)
+    srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    ds = gdal.GetDriverByName('MEM').Create('', 2, 2, 3)
+    ds.SetProjection(srs.ExportToWkt())     # WKT1: AXIS Easting, Northing, as the GUGiK sheets
+    assert st._same_crs(ds, 2180)
+    assert not st._same_crs(ds, 2154)
