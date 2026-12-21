@@ -77,6 +77,7 @@ RUN chmod +x run.sh docker-entrypoint.sh
 ENV CODE_DIR=/opt/deeppvmapper \
     WORKSPACE=/workspace \
     OUTPUT_DIR=/workspace/output \
+    DOWNLOADS_DIR=/workspace/downloads \
     TEMP_DIR=/root/dpvm-temp \
     LOG_FILE=/workspace/output/pipeline_log.txt
 

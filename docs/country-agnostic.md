@@ -8,11 +8,68 @@ The models were trained on the BD ORTHO only: outside France they run zero-shot.
 The branch will be merged once the detection models will also
 support countries outside France.
 
-## Quickstart 
+## Quickstart
 
 ### Supported countries
 
+| Country / region | Profile (`REGION`) | Zone (`DEPTS=zone:year`) | Imagery | Surface model | Status |
+|---|---|---|---|---|---|
+| France | `fr` (default) | département (`013`) | BD ORTHO, 20 cm | LiDAR HD, then MNS Correl | production |
+| Switzerland | `ch` | canton, NUTS-3 (`CH013` Geneva) | SWISSIMAGE, 10 cm | swissSURFACE3D | validated on five zones |
+| Netherlands | `nl` | COROP region, NUTS-3 (`NL329` Groot-Amsterdam) | Beeldmateriaal HR, 5-8 cm (2026) | AHN | validated on five zones |
+| Estonia | `ee` | NUTS-3 region (`EE001` Põhja-Eesti) | Maa- ja Ruumiamet, 20 cm | LOD2 building models | validated on five zones |
+| United States, New York City | `us-nyc` | borough, county FIPS (`36081` Queens) | NYS orthoimagery, 15 cm (2024, 2022) | none (tilt imputed) | pipeline tested |
+| United States, Massachusetts | `us-ma` | county FIPS (`25025` Suffolk, Boston) | MassGIS, 15 cm (2025) | none (tilt imputed) | pipeline tested |
+| United States, Connecticut | `us-ct` | planning region FIPS (`09170` South Central) | CT ECO, 7.5 cm (2023) | CT ECO 2023 LiDAR | pipeline tested |
+
+Sources, layers and licences country by country: [Country equivalences](countries.md).
+
 ### Running the full pipeline
+
+The image of the branch holds every profile; the country is chosen at launch
+with `REGION`. Outputs go to `/workspace/output`, the national datasets
+downloaded once (swissTLM3D, Estonian LOD2) to `/workspace/downloads`, kept
+across runs.
+
+```bash
+IMAGE=ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
+WS=/path/to/workspace
+
+# France: Bouches-du-Rhône
+docker run --gpus all -v $WS:/workspace -e DEPTS="013:2024" $IMAGE
+
+# Switzerland: Geneva
+docker run --gpus all -v $WS:/workspace -e REGION=ch -e DEPTS="CH013:2023" $IMAGE
+
+# Netherlands: Groot-Amsterdam
+docker run --gpus all -v $WS:/workspace -e REGION=nl -e DEPTS="NL329:2026" $IMAGE
+
+# Estonia: Tallinn (the city, within Põhja-Eesti)
+docker run --gpus all -v $WS:/workspace -e REGION=ee -e DEPTS="EE001:2025" \
+    -e BBOX=24.60,59.37,24.95,59.47 $IMAGE
+
+# United States, New York City: Queens
+docker run --gpus all -v $WS:/workspace -e REGION=us-nyc -e DEPTS="36081:2024" $IMAGE
+
+# United States, Massachusetts: Suffolk County (Boston)
+docker run --gpus all -v $WS:/workspace -e REGION=us-ma -e DEPTS="25025:2025" $IMAGE
+
+# United States, Connecticut: New Haven (the city; the imagery server
+# answers ~30 s per 150 m cell, a whole planning region takes hours)
+docker run --gpus all -v $WS:/workspace -e REGION=us-ct -e DEPTS="09170:2023" \
+    -e BBOX=-72.96,41.28,-72.89,41.34 $IMAGE
+```
+
+Options, as environment variables (`-e`):
+
+- `BBOX=lon_min,lat_min,lon_max,lat_max`: a part of the zone only;
+- `MAX_TILES=10`: a quick test on the first 10 tiles;
+- `STEPS=3`: characterization and post-processing only, from the existing
+  `arrays_{zone}_{year}.geojson` (no download, CPU is enough);
+- several zones: `DEPTS="CH013:2023 CH011:2023"`, run one after the other.
+
+Without `DEPTS`, the container stays idle (on RunPod: connect over SSH and run
+`REGION=ch DEPTS="CH013:2023" /opt/deeppvmapper/run.sh` by hand, in `tmux`).
 
 ## Detailed principle
 

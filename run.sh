@@ -25,6 +25,8 @@ set -uo pipefail
 #   REGION=ch                   region profile (regions/{name}.yml or a path; default
 #                               the region of CONFIG_FILE, 'fr'); written into CONFIG_FILE
 #   BBOX=7.38,46.92,7.48,46.98  bbox (lon/lat) instead of the zone polygon (STAC imagery source)
+#   DOWNLOADS_DIR=/workspace/downloads  national datasets downloaded once (swissTLM3D,
+#                               LOD2...), kept across zones and runs; written into CONFIG_FILE
 #   TEMP_DIR=/root/dpvm-temp    one sub-folder per department and year (TEMP_DIR/D017_2024):
 #                               a failed department keeps its own state for
 #                               resuming without polluting the next one
@@ -69,6 +71,7 @@ STEPS="${STEPS:-all}"
 TEMP_DIR="${TEMP_DIR:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-}"
 REGION="${REGION:-}"
+DOWNLOADS_DIR="${DOWNLOADS_DIR:-}"
 BBOX="${BBOX:-}"
 # Legacy local weights: MODEL_DIR set -> local_model: True + model_dir
 # (default: weights loaded from Hugging Face).
@@ -162,6 +165,7 @@ update_config() {
     [ -n "$TEMP_DIR" ]     && set_config_key temp_dir           "${TEMP_DIR}/D${dept}_${year}"
     [ -n "$OUTPUT_DIR" ]   && set_config_key outputs_dir        "$OUTPUT_DIR"
     [ -n "$REGION" ]       && set_config_key region             "$REGION"
+    [ -n "$DOWNLOADS_DIR" ] && set_config_key downloads_dir     "$DOWNLOADS_DIR"
     local s12=True
     [ "$STEPS" = "3" ] && s12=False
     # unquoted booleans ('False' quoted would be a truthy string)
