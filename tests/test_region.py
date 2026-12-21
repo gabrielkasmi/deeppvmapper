@@ -206,7 +206,7 @@ def test_wfs_service_error_is_a_layer_error():
 
 GML_PAGE = b'''<?xml version="1.0" encoding="utf-8"?>
 <wfs:FeatureCollection numberReturned="1" xmlns="http://example.org/b" xmlns:gml="http://www.opengis.net/gml/3.2"
- xmlns:wfs="http://www.opengis.net/wfs/2.0"><wfs:member><Building gml:id="b1"><oid>B1</oid><geom>
+ xmlns:wfs="http://www.opengis.net/wfs/2.0"><wfs:member><Building gml:id="b1"><oid>B1</oid><beginnt>2014-11-28T12:00:00Z</beginnt><geom>
 <gml:Polygon gml:id="g1" srsName="urn:ogc:def:crs:EPSG::25832" srsDimension="2"><gml:exterior><gml:LinearRing>
 <gml:posList>356000 5642000 356010 5642000 356010 5642010 356000 5642000</gml:posList>
 </gml:LinearRing></gml:exterior></gml:Polygon></geom></Building></wfs:member></wfs:FeatureCollection>'''
