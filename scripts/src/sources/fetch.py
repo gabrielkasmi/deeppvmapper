@@ -3,10 +3,12 @@
 The download loop shared by every imagery source: a catalogue lists the tiles
 of the zone, fetch_all gets them, `workers` at a time.
 
-A tile is kept as the source delivers it (format, compression, bands): moved
-into the tile folder under its name, with its sidecar files (world file,
-.aux.xml). Only a tile in another CRS than the working one is rewritten:
-reprojected at its native resolution (bilinear) into a lossless JPEG 2000.
+A tile is kept as the source delivers it (format, compression, bands, pixels):
+moved into the tile folder under its name, with its sidecar files (world
+file, .aux.xml). Only two cases are rewritten, losslessly: a tile in another
+CRS than the working one, reprojected at its native resolution (bilinear)
+into a lossless JPEG 2000; an uncompressed GeoTIFF, compressed with Deflate
+(same pixels, a few times smaller).
 A downloaded zip holding one raster is unzipped. Tiles already in the folder
 are not fetched again (a stopped download resumes).
 """
@@ -98,16 +100,28 @@ def reproject(src_path, dst, crs):
     return dst
 
 
+def deflate(path):
+    """An uncompressed GeoTIFF rewritten with Deflate (lossless), in place."""
+    import rasterio.shutil
+    tmp = path + '.deflate.tif'
+    rasterio.shutil.copy(path, tmp, driver='GTiff', COMPRESS='DEFLATE', PREDICTOR=2, TILED='YES',
+                         BIGTIFF='IF_SAFER', NUM_THREADS='ALL_CPUS')
+    os.replace(tmp, path)
+    return path
+
+
 def finish(raw, out, name, crs):
-    """The raw tile into out as name.<its extension>, reprojected only when in another CRS."""
+    """The raw tile into out as name.<its extension>, rewritten only in another CRS or uncompressed."""
     import rasterio
     with rasterio.open(raw) as ds:
-        tile_crs = ds.crs
+        tile_crs, plain = ds.crs, ds.driver == 'GTiff' and ds.compression is None
     if tile_crs is not None and not same_crs(tile_crs, crs):
         dst = reproject(raw, os.path.join(out, name + '.jp2'), crs)
         for f in [raw] + _sidecars(raw):
             os.remove(f)
         return dst
+    if plain:
+        deflate(raw)
     raw_stem = os.path.splitext(raw)[0]
     for side in _sidecars(raw):         # no CRS: the world file and the working CRS
         os.replace(side, os.path.join(out, name + side[len(raw_stem):]))

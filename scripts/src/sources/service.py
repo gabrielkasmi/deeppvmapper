@@ -18,8 +18,7 @@ not published as files.
 
 spec: url, size_m (cell: small enough for the server, size_m / pixel under the
 WMS MaxWidth), workers. A cell outside the coverage (HTTP 404, or GeoServer's
-HTTP 500 "Unable to read a coverage") has no tile. An uncompressed answer is
-rewritten as a Deflate GeoTIFF (lossless).
+HTTP 500 "Unable to read a coverage") has no tile.
 """
 
 import os
@@ -102,7 +101,7 @@ def _wcs(spec, coverage, t, x, y, size, path):
 
 
 def _checked(path, crs):
-    """The answer is a GeoTIFF in the working CRS; an uncompressed one rewritten as Deflate."""
+    """The answer is a GeoTIFF in the working CRS."""
     import rasterio
     with open(path, 'rb') as f:
         if f.read(4) not in (b'II*\x00', b'MM\x00*'):       # a service exception answered with 200
@@ -110,12 +109,6 @@ def _checked(path, crs):
     with rasterio.open(path) as src:
         if src.crs is None or src.crs.to_epsg() != int(crs):
             raise RuntimeError('{}: not in EPSG:{} ({})'.format(path, crs, src.crs))
-        if src.compression is not None:
-            return path
-        prof = dict(src.profile, compress='deflate', predictor=2, tiled=True, blockxsize=512, blockysize=512)
-        with rasterio.open(path + '.deflate.tif', 'w', **prof) as dst:
-            dst.write(src.read())
-    os.replace(path + '.deflate.tif', path)
     return path
 
 
