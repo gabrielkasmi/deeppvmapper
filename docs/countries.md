@@ -88,15 +88,6 @@ OSM comes from the Geofabrik extract of the country (French regions,
 `europe/switzerland`, `europe/netherlands`, `europe/estonia`,
 `north-america/us/new-york`, `.../massachusetts`, `.../connecticut`).
 
-## Validation sources
-
-Not used by the pipeline: for checking a run.
-
-| Country | Installations (location, capacity) | Roof planes (tilt, azimuth) |
-|---|---|---|
-| France | BDAPPV (training and test set) | — |
-| Switzerland | register of the electricity production plants, Swiss Federal Office of Energy (`ch.bfe.elektrizitaetsproduktionsanlagen`): power (kW), commissioning date, building id (`egid`) | Sonnendach (`ch.bfe.solarenergie-eignung-daecher`) |
-
 ## Notes
 
 - **France**: the models were trained on the BD ORTHO (20 cm); every other
