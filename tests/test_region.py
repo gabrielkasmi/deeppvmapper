@@ -90,6 +90,11 @@ def test_osm_extract_url():
     assert osm.extract_url('https://x/y.osm.pbf') == 'https://x/y.osm.pbf'
     with pytest.raises(ValueError):
         osm.extract_url(None)
+    by_zone = {'ES': 'europe/spain', 'ES30': 'europe/spain/madrid'}
+    assert osm.extract_url(by_zone, 'ES300').endswith('europe/spain/madrid-latest.osm.pbf')
+    assert osm.extract_url(by_zone, 'es618').endswith('europe/spain-latest.osm.pbf')
+    with pytest.raises(ValueError, match='no OSM extract for zone'):
+        osm.extract_url(by_zone, 'FR101')
 
 
 def test_all_osm_layers_extracted_in_one_pass(monkeypatch, tmp_path):
