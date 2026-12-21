@@ -476,3 +476,9 @@ def test_region_without_surface_model(monkeypatch, tmp_path):
     kept = agg.postprocess(out)
     assert kept.loc[kept.installation_id == out.installation_id.iloc[0], 'on_building'].iloc[0] == True   # noqa: E712
     assert 'lidar_date' in kept and kept.lidar_date.isna().all()
+
+
+def test_zone_without_polygons_characterized_empty(services):
+    agg = aggregation.Aggregation(config(), '0')
+    out = agg.characterize(polygons().iloc[:0])
+    assert len(out) == 0 and services.calls == []           # no service query

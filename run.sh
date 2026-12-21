@@ -180,9 +180,11 @@ update_config() {
 
 # Images and temp state are only reused by a run over the same area: a folder
 # downloaded for another BBOX (e.g. a small MAX_TILES test), or holding no
-# raster (a failed or empty download), is removed and fetched again; the temp
-# state of a run with another BBOX or MAX_TILES is dropped too (its progress
-# would make main.py "resume" a different run).
+# raster (a failed or empty download), is removed and fetched again; a folder
+# without stamp is completed when a BBOX is given (the download keeps the
+# tiles already there), else kept as is (put there by hand); the temp state of
+# a run with another BBOX or MAX_TILES is dropped too (its progress would make
+# main.py "resume" a different run).
 has_rasters() {
     [ -n "$(find "$1" -maxdepth 2 -type f \( -iname '*.tif' -o -iname '*.tiff' -o -iname '*.jp2' -o -iname '*.vrt' -o -iname '*.img' \) -print -quit 2>/dev/null)" ]
 }
@@ -209,7 +211,7 @@ download_next() {
     [ "$STEPS" = "3" ] || reuse_or_reset "$dept" "$year"
     if [ "$STEPS" = "3" ]; then
         PREFETCH_IMG_PID=""
-    elif [ -d "${IMAGES_BASE}/D${dept}_${year}" ]; then
+    elif [ -f "${IMAGES_BASE}/D${dept}_${year}/.bbox" ] || { [ -d "${IMAGES_BASE}/D${dept}_${year}" ] && [ -z "$BBOX" ]; }; then
         echo "[PREFETCH] Images D${dept}_${year} already on disk, skipped."
         PREFETCH_IMG_PID=""
     else
@@ -225,7 +227,7 @@ download_next() {
     # temp folder is deleted when the current department succeeds.
     if [ -n "$TEMP_DIR" ]; then
         (python "${CODE_DIR}/scripts/src/osm.py" "$dept" --cache "${TEMP_DIR}/D${dept}_${year}/osm" \
-            ${REGION:+--region "$REGION"}) \
+            ${REGION:+--region "$REGION"} ${DOWNLOADS_DIR:+--downloads-dir "$DOWNLOADS_DIR"}) \
             > /tmp/prefetch_osm_${dept}.log 2>&1 &
     fi
 }

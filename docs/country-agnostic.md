@@ -147,22 +147,26 @@ its own polygon file (`{url, id}`).
 
 ### Imagery
 
-**Acquisition** (country-specific) puts the tiles of the zone on disk:
+**Acquisition** (country-specific) puts the tiles of the zone on disk
+(`scripts/src/sources/`). A source is a catalogue listing the tiles of the
+zone; one loop fetches them (`workers` at a time, resuming a stopped
+download) and keeps each tile **as the source delivers it** (format,
+compression, bands, native resolution). Only a tile in another CRS is
+rewritten: reprojected at its native resolution into a lossless JPEG 2000.
 
 | `imagery.download.kind` | How | Used by |
 |---|---|---|
 | `ign-bdortho` | BD ORTHO archive of the département (JP2 tiles) | `fr` |
-| `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
-| `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF), `de-mv` (LAiV DOP20, 2 km GeoTIFF; the file name taken from the query when the URL is a download script) |
-| `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
-| `wms` | GeoTIFF cells (`size_m`) of a grid in the profile CRS cut from a WMS (GetMap `image/tiff`), each at the native resolution of the flight under it when a footprint layer gives it (`native`: GetFeatureInfo), else `gsd`; 4 at a time | `es` (PNOA máxima actualidad, IGN WMS) |
-| `vlaanderen` | Digitaal Vlaanderen download application: per NGI 1:50 000 sheet of the zone, an order then the zip, the JP2 of the 1:10 000 sheets read inside it and cut into 1 km tiles (blank ones dropped) | `be-vlg` (winter mosaic, 15 cm) |
-| `gugik-orto` | Polish orthophotomap, 1:5000 map sheets listed with their link by the GUGiK sheet index WFS (one layer per year); per place the newest RGB sheet of the year or before (`lookback` years), at its own pixel size | `pl` (GUGiK, 25 cm GeoTIFF) |
-| `file-list` | one file per grid cell, named in a folder listing (HTML, XML, JSON) with the cell (`x`, `y`) and the year in the name (`pattern`, a regex); the newest file of the year or before per cell; conformed to RGB GeoTIFF | `de-nw` (Geobasis NRW DOP10, 1 km JP2) |
-| `zip-index` | tiles inside a large zip per zone or per group of zones (`urls` keyed by zone code or prefix), read with HTTP range requests, or with `whole: true` downloaded once into `downloads_dir` (servers without range requests); tiles picked with the zip's tile index, or by their extent; reprojected to the working CRS | `us-nyc` (one zip per borough), `be-wal` (one zip per province, `whole`) |
-| `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
-| `wcs` | an OGC WCS 2.0 coverage (GeoServer) cut into a grid of tiles in the profile CRS, one GetCoverage per cell at the native resolution (RGB, JPEG-compressed GeoTIFF); a cell outside the coverage (404) skipped | `be-bru` (UrbIS orthophoto 5 cm, 250 m tiles) |
+| `files` | one downloadable file per tile (or a zip holding one), found by a `catalog`: `grid` (a URL template per cell of a regular grid of the profile CRS: `{year}`, `{x}`, `{y}` lower-left corner, `{x_km}`, `{y_km}`; a cell without a file, HTTP 404, skipped), `listing` (a folder listing naming every file, the cell and the year in the name: `pattern`, a regex), `index` (a vector layer with one link per tile, read like a reference layer: `wfs`, `arcgis` or `download`, `'{year}'` allowed in it; `url_field`, `year_field`, `pixel_field`), `stac` (the items of a STAC collection intersecting the zone) | `nl`, `de-mv` (`grid`), `de-nw` (`listing`), `pl`, `us-ma`, `us-ct` (`index`), `ch` (`stac`) |
+| `service` | a grid of cells (`size_m`) cut from an OGC service, one request per cell: `protocol: wms` (GetMap `image/tiff`, each cell at the native resolution of the flight under it when a footprint layer gives it, `native`) or `protocol: wcs` (GetCoverage of the coverage of the year, `coverages`, compressed by the server, `compression`, default lossless Deflate); a cell outside the coverage skipped | `es` (`wms`), `be-bru` (`wcs`) |
+| `zip-index` | tiles inside a large zip per zone or per group of zones (`urls` keyed by zone code or prefix), read with HTTP range requests, or with `whole: true` downloaded once into `downloads_dir` (servers without range requests); tiles picked with the zip's tile index, or by their extent | `us-nyc` (one zip per borough), `be-wal` (one zip per province, `whole`) |
+| `ee-maaamet` | Estonian orthophoto, 5 km map sheets, the file name read from the sheet's listing page | `ee` |
+| `vlaanderen` | Digitaal Vlaanderen download application: per NGI 1:50 000 sheet of the zone, an order then the zip; the JP2 of the 1:10 000 sheets of the zone are the tiles | `be-vlg` |
 | `none` | the tiles are already in `source_images_dir` | any |
+
+With a flight year per tile (`listing`, `index` with `year_field`,
+`ee-maaamet`), a year means: per place, the newest tile flown that year or
+before (`lookback` years at most), at its own pixel size.
 
 ```
 python download_images.py 017 2024                 # France
@@ -219,19 +223,19 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | Profile | Imagery | Zone | Surface model | Layers |
 |---|---|---|---|---|
 | `fr` | BD ORTHO 20 cm, `ign-bdortho` | département | LiDAR HD, then MNS Correl | BD TOPO (WFS) + OSM |
-| `ch` | SWISSIMAGE 10 cm, `stac` | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
-| `nl` | Beeldmateriaal HR 5-8 cm, `grid` | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
+| `ch` | SWISSIMAGE 10 cm, `files` (`stac`) | canton (NUTS-3) | swissSURFACE3D | swissTLM3D (`download`: buildings, car parks) + OSM; PV plants from OSM |
+| `nl` | Beeldmateriaal HR 5-8 cm, `files` (`grid`) | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
 | `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | LOD2 building models (`lod2`, not pypvroof) | ETAK (WFS, buildings); car parks and PV plants from OSM |
 | `be-wal` | SPW orthophotos 25 cm, `zip-index` (province zips, `whole`) | arrondissement (NUTS-3) | none (tilt imputed) | PICC (`arcgis`, buildings); car parks and PV plants from OSM |
-| `es` | PNOA máxima actualidad 25 / 15 cm, `wms` | province (NUTS-3) | none (tilt imputed) | Catastro (`catastro-atom`, buildings) + OSM; car parks and PV plants from OSM |
+| `es` | PNOA máxima actualidad 25 / 15 cm, `service` (`wms`) | province (NUTS-3) | none (tilt imputed) | Catastro (`catastro-atom`, buildings) + OSM; car parks and PV plants from OSM |
 | `be-vlg` | Digitaal Vlaanderen 15 cm, `vlaanderen` | arrondissement (NUTS-3) | DHMV II (`be-flanders`) | GRB (WFS, buildings); car parks and PV plants from OSM |
 | `us-nyc` | NYS orthoimagery 15 cm, `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
-| `us-ma` | MassGIS 15 cm, `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
-| `us-ct` | CT ECO 7.5 cm, `tile-index` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
-| `de-mv` | LAiV DOP20 20 cm, `grid` | Kreis (NUTS-3) | `de-mv`: DOM1 | ALKIS (WFS, GML, buildings); car parks and PV plants from OSM |
-| `pl` | GUGiK orthophotomap 25 cm, `gugik-orto` | subregion (NUTS-3) | `pl`: NMPT (GUGiK) | OSM |
-| `de-nw` | Geobasis NRW DOP10 10 cm, `file-list` | Kreis (NUTS-3) | `de-nw`: DOM1 | ALKIS (WFS in GML, buildings); car parks and PV plants from OSM |
-| `be-bru` | UrbIS orthophoto 5 cm, `wcs` | commune (NIS code) | `be-flanders`: DHMV II DSM | UrbIS buildings (WFS); car parks and PV plants from OSM |
+| `us-ma` | MassGIS 15 cm, `files` (`index`) | county (FIPS) | none (tilt imputed) | OSM |
+| `us-ct` | CT ECO 7.5 cm, `files` (`index`) | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
+| `de-mv` | LAiV DOP20 20 cm, `files` (`grid`) | Kreis (NUTS-3) | `de-mv`: DOM1 | ALKIS (WFS, GML, buildings); car parks and PV plants from OSM |
+| `pl` | GUGiK orthophotomap 25 cm, `files` (`index`) | subregion (NUTS-3) | `pl`: NMPT (GUGiK) | OSM |
+| `de-nw` | Geobasis NRW DOP10 10 cm, `files` (`listing`) | Kreis (NUTS-3) | `de-nw`: DOM1 | ALKIS (WFS in GML, buildings); car parks and PV plants from OSM |
+| `be-bru` | UrbIS orthophoto 5 cm, `service` (`wcs`) | commune (NIS code) | `be-flanders`: DHMV II DSM | UrbIS buildings (WFS); car parks and PV plants from OSM |
 
 ### Outputs
 

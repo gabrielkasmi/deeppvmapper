@@ -13,7 +13,7 @@ run needs network access.
 | **LiDAR HD tile metadata** (acquisition date) | IGN Géoplateforme WFS | **queried**, once per 1 km tile (cached in memory) | characterization (`lidar_date`) |
 | **BD TOPO® buildings** (`BDTOPO_V3:batiment`) | IGN Géoplateforme WFS | **queried** per tile with detections (cached in `temp_dir`) | post-processing |
 | **BD TOPO® PV plants** (`zone_d_activite_ou_d_interet`) | IGN Géoplateforme WFS | **queried** per tile with detections (cached in `temp_dir`) | post-processing |
-| **OpenStreetMap car parks** | Geofabrik regional extract (`.osm.pbf`) | **downloaded** with the images (`run.sh`) or by the aggregation; car parks cached, extract deleted | post-processing |
+| **OpenStreetMap car parks** | Geofabrik regional extract (`.osm.pbf`) | **downloaded** once into `downloads_dir` (`run.sh` or the aggregation), kept for the next zones; car parks cached per zone | post-processing |
 | **BD TOPO® car parks** (`equipement_de_transport`) | IGN Géoplateforme WFS | **queried** per tile with detections (cached in `temp_dir`), together with the OSM ones | post-processing |
 | kWp coefficient | BDAPPV metadata, bundled in pypvroof | slope through the origin computed once, set in `config.yml` (`kwp_per_m2`) | characterization |
 
@@ -75,8 +75,9 @@ run needs network access.
 
 - Geofabrik extract of the département's region (France is cut by the former
   regions, 125–535 MB), `https://download.geofabrik.de/europe/france/{region}/{region}-latest.osm.pbf`.
-- `run.sh` downloads it in the background while the BD ORTHO downloads, into
-  `{TEMP_DIR}/D{dpt}_{year}/osm`; the car parks (`amenity=parking`, areas) are
-  extracted with pyosmium and cached, the extract is deleted.
+- `run.sh` downloads it in the background while the BD ORTHO downloads, once
+  into `{DOWNLOADS_DIR}/osm` (kept for the next départements of the region:
+  delete it to get a newer extract); the car parks (`amenity=parking`, areas)
+  are extracted with pyosmium and cached in `{TEMP_DIR}/D{dpt}_{year}/osm`.
 - Used only for the car parks. © OpenStreetMap contributors, ODbL: the
   output data is released under ODbL.

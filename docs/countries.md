@@ -32,24 +32,25 @@ The inputs of each supported country, one row per country profile
 
 ## Imagery
 
-All are read at their native GSD, without resampling.
+All are read at their native GSD, without resampling, and kept as the
+source delivers them (only the tiles in another CRS are reprojected).
 
 | Country | Product | Native GSD (`imagery.gsd`) | Tiles | Access (`imagery.download.kind`) | Licence |
 |---|---|---|---|---|---|
 | France | BD ORTHO | 0.20 m | 5 km JP2 (25 000 px), GPU decoding (nvJPEG2000) | `ign-bdortho`: one 7z archive per département; index `ign-dalles` | Etalab Open Licence 2.0 |
-| Switzerland | SWISSIMAGE 10 | 0.10 m | 1 km Cloud Optimized GeoTIFF (10 000 px) | `stac`: items of `ch.swisstopo.swissimage-dop10` intersecting the canton | swisstopo OGD (attribution) |
-| Netherlands | Beeldmateriaal HR orthophoto (winter, leafless) | 0.08 m (5 cm in part of the country) | 1 km GeoTIFF, YCbCr JPEG (~90 MB) | `grid`: 1 km cells intersecting the zone, templated URL | CC BY 4.0 |
+| Switzerland | SWISSIMAGE 10 | 0.10 m | 1 km Cloud Optimized GeoTIFF (10 000 px) | `files` (`stac`): items of `ch.swisstopo.swissimage-dop10` intersecting the canton | swisstopo OGD (attribution) |
+| Netherlands | Beeldmateriaal HR orthophoto (winter, leafless) | 0.08 m (5 cm in part of the country) | 1 km GeoTIFF, YCbCr JPEG (~90 MB) | `files` (`grid`): 1 km cells intersecting the zone, templated URL | CC BY 4.0 |
 | Estonia | Maa- ja Ruumiamet orthophoto (spring, leafless) | 0.20 m (16 cm in towns, 25-40 cm in some rural sheets) | 5 km map sheets, zipped GeoTIFF (~200 MB) | `ee-maaamet`: per sheet, the file read from its listing page | Maa- ja Ruumiamet open data (attribution, data date) |
-| Spain | PNOA máxima actualidad (IGN mosaic, newest flight of each area) | 0.25 m (0.15 m in the areas flown since 2024-2025) | 600 m GeoTIFF cells cut from the WMS (deflate, ~25 MB at 15 cm) | `wms`: GetMap per cell of the zone, at the native resolution of the flight under it, 4 at a time | CC BY 4.0 (IGN) |
-| Flanders | Orthofotomozaïek, middenschalig, winteropnamen (winter, leafless), Flanders and Brussels | 0.15 m (0.25 m before 2022) | one zip per NGI 1:50 000 sheet (up to ~4.3 GB) of JP2 per 1:10 000 sheet (8 x 5 km), cut into 1 km GeoTIFF | `vlaanderen`: one order per sheet in the download application, the sheets of the zone downloaded whole | Modellicentie Gratis Hergebruik (open data) |
+| Spain | PNOA máxima actualidad (IGN mosaic, newest flight of each area) | 0.25 m (0.15 m in the areas flown since 2024-2025) | 600 m GeoTIFF cells cut from the WMS (deflate, ~25 MB at 15 cm) | `service` (`wms`): GetMap per cell of the zone, at the native resolution of the flight under it, 4 at a time | CC BY 4.0 (IGN) |
+| Flanders | Orthofotomozaïek, middenschalig, winteropnamen (winter, leafless), Flanders and Brussels | 0.15 m (0.25 m before 2022) | one zip per NGI 1:50 000 sheet (up to ~4.3 GB) of JP2 per 1:10 000 sheet (8 x 5 km), the JP2 kept as tiles | `vlaanderen`: one order per sheet in the download application, the sheets of the zone downloaded whole | Modellicentie Gratis Hergebruik (open data) |
 | Wallonia | SPW orthophotos (yearly campaigns), 4 bands | 0.25 m | GeoTIFF tiles with world files, one zip per province (13 to 41 GB) | `zip-index` with `whole: true`: the province zip downloaded once (no range requests), then the tiles of each zone taken by their extent | CC BY 4.0 (SPW) |
-| New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
-| Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
-| Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
-| Mecklenburg-Vorpommern | LAiV DOP20 (RGBI, true orthophotos), 4 bands | 0.20 m | 2 km GeoTIFF, uncompressed (~420 MB) | `grid`: 2 km cells intersecting the zone, from the INSPIRE ATOM download (`dop20_download?file=...`) | CC BY 4.0 |
-| Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage); 5-10 cm in the cities flown so | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `gugik-orto`: sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
-| North Rhine-Westphalia | Geobasis NRW DOP10, 4 bands (RGBI) | 0.10 m | 1 km JP2 (10 000 px, ~30 MB), flight year in the file name, varying by area | `file-list`: the cells of the zone read from the folder listing, the newest flight of the year or before, 3 tiles at a time | dl-de/zero-2-0 |
-| Brussels | UrbIS orthophoto (true ortho, September) | 0.05 m | 250 m tiles cut from the coverage, JPEG GeoTIFF (~5 MB) | `wcs`: one GetCoverage per 250 m cell of the urbisgrid WCS (RGB, JPEG), 6 at a time | CC0 |
+| New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet, lossless JP2) | public (NYS) |
+| Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `files` (`index`): index with one link per tile; 18N tiles reprojected (lossless JP2) | free, attribution to MassGIS |
+| Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `files` (`index`): CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected (lossless JP2) | public |
+| Mecklenburg-Vorpommern | LAiV DOP20 (RGBI, true orthophotos), 4 bands | 0.20 m | 2 km GeoTIFF, uncompressed (~420 MB) | `files` (`grid`): 2 km cells intersecting the zone, from the INSPIRE ATOM download (`dop20_download?file=...`) | CC BY 4.0 |
+| Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage); 5-10 cm in the cities flown so | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `files` (`index`): sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
+| North Rhine-Westphalia | Geobasis NRW DOP10, 4 bands (RGBI) | 0.10 m | 1 km JP2 (10 000 px, ~30 MB), flight year in the file name, varying by area | `files` (`listing`): the cells of the zone read from the folder listing, the newest flight of the year or before, 3 tiles at a time | dl-de/zero-2-0 |
+| Brussels | UrbIS orthophoto (true ortho, September) | 0.05 m | 250 m tiles cut from the coverage, Deflate GeoTIFF (lossless, ~48 MB) | `service` (`wcs`): one GetCoverage per 250 m cell of the urbisgrid WCS (RGB), 6 at a time | CC0 |
 
 ## Zone
 

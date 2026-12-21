@@ -35,28 +35,37 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 | `name`, `description` | profile name (`REGION=name`) | `scripts/src/region.py` |
 | `crs` | working CRS, projected, in metres (EPSG code); every tile ends up in it | everywhere |
 | `zone` | `label`, `normalize`, `polygons`: `{source: nuts3, prefix: XX}` or `{url, id, prefix}` (zipped shapefile, GeoPackage…) | `region.zone_geometry` |
-| `imagery` | `gsd` (native, declared), `tile_index` (`raster-folder`), `bands`, `download` (below) | `download_images.py`, `scripts/src/sources.py` |
+| `imagery` | `gsd` (native, declared), `tile_index` (`raster-folder`), `bands`, `download` (below) | `download_images.py`, `scripts/src/sources/` |
 | `dsm` | `primary`, `fallback` (pypvroof services, `lod2` or `none`), `date_column`, `default_tilt` | `scripts/pipeline_components/aggregation.py` |
 | `osm` | `extract`: the Geofabrik path (`europe/netherlands`, `north-america/us/connecticut`), or a mapping zone code prefix → path (`es`: NUTS-2 → `europe/spain/madrid`…) | car parks, PV plants, buildings |
 | `layers` | per role (`buildings`, `parkings`, `solar_farms`, `rooftop_plants`), a list of sources, combined with OR: `wfs`, `arcgis`, `catastro-atom`, `download`, `osm` | `scripts/src/layers.py` |
 
 ### Imagery: pick a download kind
 
-| The country publishes | `imagery.download.kind` | Example |
+| The country publishes | `imagery.download` | Example |
 |---|---|---|
-| a STAC API with the tiles as assets | `stac` | `ch` |
-| tiles on a regular grid at a templated URL | `grid` | `nl` |
-| a tile index (shapefile or ArcGIS layer) with a link per tile | `tile-index` | `us-ma`, `us-ct` |
-| a WMS only (GeoTIFF GetMap) | `wms` | `es` |
-| a WCS coverage, no tiles | `wcs` | `be-bru` |
-| big zips holding the tiles (with an index, or georeferenced tiles) | `zip-index` (`whole: true` if the server has no range requests) | `us-nyc`, `be-wal` |
-| something else | new module | `ee-maaamet` (`sources_ee.py`) |
+| tiles on a regular grid at a templated URL | `kind: files`, `catalog: grid` | `nl`, `de-mv` |
+| a folder listing naming the tile files | `kind: files`, `catalog: listing` | `de-nw` |
+| a tile index (WFS, ArcGIS layer or file) with a link per tile | `kind: files`, `catalog: index` | `pl`, `us-ma`, `us-ct` |
+| a STAC API with the tiles as assets | `kind: files`, `catalog: stac` | `ch` |
+| a WMS or a WCS only | `kind: service`, `protocol: wms` or `wcs` | `es`, `be-bru` |
+| big zips holding the tiles (with an index, or georeferenced tiles) | `kind: zip-index` (`whole: true` if the server has no range requests) | `us-nyc`, `be-wal` |
+| something else | a new catalogue | `ee-maaamet`, `vlaanderen` |
 
-Tiles in another CRS are reprojected to `crs`; 4-band tiles keep `bands`.
-For **another protocol**, write `scripts/src/sources_{name}.py` with a
-`download(spec, crs, year, geom, output_dir)` that writes one GeoTIFF per tile
-into `output_dir`, add its branch in `sources.download()`, and a test. Keep it
-to what the country needs.
+Most countries are a profile only, without code (`de-mv`, `de-nw`, `pl`,
+`be-wal`). Tiles are kept as delivered (4-band tiles keep their bands, the
+pipeline reads `bands`); tiles in another CRS are reprojected to `crs`.
+
+A **new imagery campaign** of a supported source is a new entry of the
+profile, not code: a year in `urls` (`grid`, `zip-index`), `coverages`
+(`wcs`) or `products` (`vlaanderen`); the `index` and `listing` catalogues
+find the newest flights by themselves.
+
+For **another protocol**, write a catalogue in `scripts/src/sources/`: a
+`tiles(spec, zone)` returning the `Tile`s of the zone (a URL each, or a
+`get(work_dir)` that writes the raw file), add it to `CATALOGS` in
+`sources/__init__.py`, and a test. The fetch loop, the resume and the CRS
+check are shared (`sources/fetch.py`). Keep it to what the country needs.
 
 ### Reference layers
 

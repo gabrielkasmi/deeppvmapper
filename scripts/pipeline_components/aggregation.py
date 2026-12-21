@@ -165,7 +165,7 @@ def measure(polygons, service, split, workers, retries=1):
     with the polygons that met a transient service error queried again up to
     `retries` times. Returns the pypvroof rows (parent_id = polygon_id).
     """
-    if service is None:      # no surface model for the region: every polygon unmeasured
+    if service is None or not len(polygons):     # no surface model (or nothing to measure): unmeasured
         return gpd.GeoDataFrame({'parent_id': polygons.index.values, 'part': 0, 'status': NO_SERVICE,
                                  'tilt': np.nan, 'azimuth': np.nan},
                                 geometry=polygons.geometry.values, crs=polygons.crs)
