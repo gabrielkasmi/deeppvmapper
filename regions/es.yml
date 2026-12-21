@@ -45,8 +45,28 @@ dsm :
   date_column  : null
   default_tilt : 20               # deg, rough: low-pitched tiled roofs and frames on flat roofs
 
+# OSM: the Geofabrik extract of the autonomous community (NUTS-2) of the
+# zone, 0.1-0.2 GB instead of 1.5 GB for Spain.
 osm :
-  extract : europe/spain
+  extract :
+    ES11 : europe/spain/galicia
+    ES12 : europe/spain/asturias
+    ES13 : europe/spain/cantabria
+    ES21 : europe/spain/pais-vasco
+    ES22 : europe/spain/navarra
+    ES23 : europe/spain/la-rioja
+    ES24 : europe/spain/aragon
+    ES30 : europe/spain/madrid
+    ES41 : europe/spain/castilla-y-leon
+    ES42 : europe/spain/castilla-la-mancha
+    ES43 : europe/spain/extremadura
+    ES51 : europe/spain/cataluna
+    ES52 : europe/spain/valencia
+    ES53 : europe/spain/islas-baleares
+    ES61 : europe/spain/andalucia
+    ES62 : europe/spain/murcia
+    ES63 : europe/spain/ceuta
+    ES64 : europe/spain/melilla
 
 # Reference layers: OSM only. Most of the Catastro buildings were imported
 # into OSM; the Catastro INSPIRE WFS (bu:Building) answers GML only, without
