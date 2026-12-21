@@ -27,7 +27,9 @@ if __name__ == "__main__":
     parser.add_argument("--bbox", default=None,
                         help="lon_min,lat_min,lon_max,lat_max instead of the zone polygon (STAC source)")
     parser.add_argument("--out", default=None, help="output folder (default D{zone}_{year})")
+    parser.add_argument("--downloads-dir", default=None,
+                        help="national files downloaded once, e.g. province zips (default <repo>/downloads)")
     args = parser.parse_args()
-    region = load_region({"region": args.region})
+    region = load_region({"region": args.region, "downloads_dir": args.downloads_dir})
     bbox = tuple(float(v) for v in args.bbox.split(",")) if args.bbox else None
     sources.download(region, args.dept, args.year, args.out or f"D{args.dept}_{args.year}", bbox)
