@@ -94,7 +94,7 @@ def reproject(src_path, dst, crs):
     import rasterio.shutil
     from rasterio.enums import Resampling
     from rasterio.vrt import WarpedVRT
-    tmp = os.path.join(os.path.dirname(src_path), '_reprojected.jp2')
+    tmp = dst + '.part.jp2'             # one per tile: the tiles are fetched in parallel
     with rasterio.open(src_path) as src, WarpedVRT(src, crs='EPSG:{}'.format(int(crs)),
                                                    resampling=Resampling.bilinear) as vrt:
         rasterio.shutil.copy(vrt, tmp, driver='JP2OpenJPEG', QUALITY=100, REVERSIBLE='YES', YCBCR420='NO')

@@ -74,6 +74,7 @@ def test_fetch_keeps_tiles_as_delivered_and_reprojects_only_another_crs(tmp_path
     src.mkdir()
     same = _tif(src / 'a.tif', 'EPSG:31370', (0, 0, 100, 100), compress='jpeg')
     other = _tif(src / 'b.tif', 'EPSG:4326', (4.0, 50.0, 4.001, 50.001), size=8)
+    other2 = _tif(src / 'f.tif', 'EPSG:4326', (4.001, 50.0, 4.002, 50.001), size=8)
     nocrs = _tif(src / 'c.tif', None, (0, 0, 100, 100))
     plain = _tif(src / 'e.tif', 'EPSG:31370', (0, 0, 100, 100), bands=4)
     open(src / 'c.tfw', 'w').write('25\n0\n0\n-25\n12.5\n87.5\n')
@@ -85,9 +86,9 @@ def test_fetch_keeps_tiles_as_delivered_and_reprojects_only_another_crs(tmp_path
         return lambda work: [shutil.copy(p, work) for p in paths][-1]
     z = _zone(tmp_path, 31370, (0, 0, 100, 100))
     tiles = [Tile('a', get=get(same)), Tile('b', get=get(other)), Tile('c', get=get(src / 'c.tfw', nocrs)),
-             Tile('d', get=get(src / 'd.zip')), Tile('e', get=get(plain)), Tile('missing', get=lambda work: None)]
-    fetch_all(tiles, z, workers=2)
-    assert sorted(os.listdir(z.out)) == ['a.tif', 'b.jp2', 'c.tfw', 'c.tif', 'd.tif', 'e.tif']
+             Tile('d', get=get(src / 'd.zip')), Tile('e', get=get(plain)), Tile('f', get=get(other2)), Tile('missing', get=lambda work: None)]
+    fetch_all(tiles, z, workers=4)       # b and f reprojected side by side
+    assert sorted(os.listdir(z.out)) == ['a.tif', 'b.jp2', 'c.tfw', 'c.tif', 'd.tif', 'e.tif', 'f.jp2']
     with rasterio.open(os.path.join(z.out, 'e.tif')) as d, rasterio.open(plain) as p:   # uncompressed: Deflate
         assert d.compression.name == 'deflate' and d.count == 4 and (d.read() == p.read()).all()
     assert open(os.path.join(z.out, 'a.tif'), 'rb').read() == raw           # byte for byte
