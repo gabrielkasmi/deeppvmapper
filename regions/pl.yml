@@ -1,0 +1,65 @@
+# Region profile: Poland (GUGiK, Head Office of Geodesy and Cartography).
+#
+# Imagery: the orthophotomap (ortofotomapa), open data, one GeoTIFF (YCbCr
+# JPEG) per 1:5000 map sheet (~2.3 x 2.2 km) and flight in PL-1992, listed
+# with its download link by the sheet index WFS of the Geoportal, one layer
+# per year. The country is flown in parts every two to three years at 25 cm;
+# the cities also at 5-10 cm (~1.2 GB per sheet). Each place takes its newest
+# sheet as is, whatever its pixel: a city flown at 5 cm is a long download
+# (the server gives ~0.7 MB/s per connection, ~2 MB/s in all).
+# Checked on 2026-12-21. The GUGiK servers did not answer from every network
+# (they did from a European data centre).
+
+name        : pl
+description : Poland, GUGiK orthophotomap (25 cm), OSM, GUGiK NMPT surface model
+
+crs : 2180                        # ETRF2000-PL / CS92 (PL-1992)
+
+# A zone is a subregion (NUTS-3 code, e.g. PL911 Miasto Warszawa, PL213
+# Miasto Kraków, PL418 Poznański), or a bbox.
+zone :
+  label     : subregion
+  normalize : upper
+  polygons  : {source: nuts3, prefix: PL}
+
+imagery :
+  gsd        : 0.25               # native GSD (m), declared: the national coverage (cities: 5-10 cm sheets, read as is)
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind      : gugik-orto        # per place, the newest RGB sheet of the year or before
+    index     : https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WFS/Skorowidze
+    typename  : gugik:SkorowidzOrtofomapy{year}
+    lookback  : 6                 # years
+    workers   : 4
+
+# Surface model: the GUGiK national DSM (NMPT, 0.5 m, WCS 1.0.0, coverage
+# DSM_PL-EVRF2007-NH), pypvroof 'pl' (>= 0.4.1, read as ESRI ASCII grid: the
+# image/tiff of this WCS is a rendered 8-bit picture). Slow: ~20 s per request.
+dsm :
+  primary      : pl
+  fallback     : none
+  date_column  : null
+  default_tilt : null             # no LiDAR value: tilt imputed (median of the run)
+
+osm :
+  extract : europe/poland
+
+# Reference layers: OSM only. GUGiK publishes the buildings of BDOT10k and of
+# the cadastre (EGiB) as county files or a cascading per-county WFS, not as a
+# national WFS or file.
+layers :
+  buildings :
+    - kind : osm
+      tags : {building: '*'}
+      not_tags : {building: ['no']}
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out)
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}

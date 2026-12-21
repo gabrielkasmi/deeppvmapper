@@ -25,6 +25,8 @@ support countries outside France.
 | United States, Massachusetts | `us-ma` | county FIPS (`25025` Suffolk, Boston) | MassGIS, 15 cm | none (tilt imputed) | pipeline tested |
 | United States, Connecticut | `us-ct` | planning region FIPS (`09170` South Central) | CT ECO, 7.5 cm | CT ECO 2023 LiDAR | pipeline tested |
 | Germany, Mecklenburg-Vorpommern | `de-mv` | Kreis, NUTS-3 (`DE803` Rostock) | LAiV DOP20, 20 cm | LAiV DOM1 | validated on five zones |
+| Poland | `pl` | subregion, NUTS-3 (`PL911` Miasto Warszawa) | GUGiK orthophotomap, 25 cm | GUGiK NMPT | validated on five zones |
+| Germany, North Rhine-Westphalia | `de-nw` | Kreis, NUTS-3 (`DEA23` Köln) | Geobasis NRW DOP10, 10 cm | DOM1 (Geobasis NRW) | validated on five zones |
 
 Sources, layers and licences country by country: [Country equivalences](countries.md).
 A country missing, or a service that broke or moved: see
@@ -82,6 +84,16 @@ docker run --gpus all -v $WS:/workspace -e REGION=us-ct -e DEPTS="09170:2023" \
 # per km²)
 docker run --gpus all -v $WS:/workspace -e REGION=de-mv -e DEPTS="DE803:2024" \
     -e BBOX=12.02,54.05,12.20,54.13 $IMAGE
+
+# Poland: central Warsaw (the GUGiK servers give ~2 MB/s: a bbox keeps the
+# download short)
+docker run --gpus all -v $WS:/workspace -e REGION=pl -e DEPTS="PL911:2024" \
+    -e BBOX=20.90,52.15,21.10,52.27 $IMAGE
+
+# Germany, North Rhine-Westphalia: central Köln (the year caps the flight
+# year, which varies by area: 2025 here)
+docker run --gpus all -v $WS:/workspace -e REGION=de-nw -e DEPTS="DEA23:2025" \
+    -e BBOX=6.88,50.88,7.05,50.99 $IMAGE
 ```
 
 Options, as environment variables (`-e`):
@@ -141,6 +153,8 @@ its own polygon file (`{url, id}`).
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
 | `wms` | GeoTIFF cells (`size_m`) of a grid in the profile CRS cut from a WMS (GetMap `image/tiff`), each at the native resolution of the flight under it when a footprint layer gives it (`native`: GetFeatureInfo), else `gsd`; 4 at a time | `es` (PNOA máxima actualidad, IGN WMS) |
 | `vlaanderen` | Digitaal Vlaanderen download application: per NGI 1:50 000 sheet of the zone, an order then the zip, the JP2 of the 1:10 000 sheets read inside it and cut into 1 km tiles (blank ones dropped) | `be-vlg` (winter mosaic, 15 cm) |
+| `gugik-orto` | Polish orthophotomap, 1:5000 map sheets listed with their link by the GUGiK sheet index WFS (one layer per year); per place the newest RGB sheet of the year or before (`lookback` years), at its own pixel size | `pl` (GUGiK, 25 cm GeoTIFF) |
+| `file-list` | one file per grid cell, named in a folder listing (HTML, XML, JSON) with the cell (`x`, `y`) and the year in the name (`pattern`, a regex); the newest file of the year or before per cell; conformed to RGB GeoTIFF | `de-nw` (Geobasis NRW DOP10, 1 km JP2) |
 | `zip-index` | tiles inside a large zip per zone or per group of zones (`urls` keyed by zone code or prefix), read with HTTP range requests, or with `whole: true` downloaded once into `downloads_dir` (servers without range requests); tiles picked with the zip's tile index, or by their extent; reprojected to the working CRS | `us-nyc` (one zip per borough), `be-wal` (one zip per province, `whole`) |
 | `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
 | `none` | the tiles are already in `source_images_dir` | any |
@@ -182,7 +196,8 @@ not depend on the GSD.
 - **Reference layers**, per role (`buildings`, `parkings`, `solar_farms`,
   `rooftop_plants`). What a role means is common to every country; how a
   country serves it is set by the profile:
-    - `wfs`: an OGC WFS 2.0 service, queried by bbox (France: BD TOPO);
+    - `wfs`: an OGC WFS 2.0 service, queried by bbox (France: BD TOPO),
+      in GeoJSON or, with `output_format`, GML (North Rhine-Westphalia: ALKIS);
     - `arcgis`: a layer of an ArcGIS REST MapServer / FeatureServer, queried
       by bbox, for geoportals without a WFS (Wallonia: PICC);
     - `download`: the same, on a national dataset a country only publishes
@@ -209,6 +224,8 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `us-ma` | MassGIS 15 cm, `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
 | `us-ct` | CT ECO 7.5 cm, `tile-index` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
 | `de-mv` | LAiV DOP20 20 cm, `grid` | Kreis (NUTS-3) | `de-mv`: DOM1 | ALKIS (WFS, GML, buildings); car parks and PV plants from OSM |
+| `pl` | GUGiK orthophotomap 25 cm, `gugik-orto` | subregion (NUTS-3) | `pl`: NMPT (GUGiK) | OSM |
+| `de-nw` | Geobasis NRW DOP10 10 cm, `file-list` | Kreis (NUTS-3) | `de-nw`: DOM1 | ALKIS (WFS in GML, buildings); car parks and PV plants from OSM |
 
 ### Outputs
 

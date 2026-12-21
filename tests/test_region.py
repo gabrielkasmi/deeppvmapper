@@ -15,7 +15,7 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv', 'be-wal', 'es', 'be-vlg'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv', 'be-wal', 'es', 'be-vlg', 'pl', 'de-nw'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
     assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
@@ -454,6 +454,60 @@ def test_catastro_reads_the_municipalities_meeting_the_bbox(monkeypatch, tmp_pat
     assert [a['id'] for _, a in got] == ['b1'] and loaded == ['https://c/41/41900-SEVILLA/A.zip']
     assert layer.fetch((x + 100, y + 100, x + 200, y + 200)) == [] and len(asked) == 2 and len(loaded) == 1
 
+def _pl_member(fid, year, pixel, colour, n0, e0, size=2000):
+    ring = [(n0, e0), (n0, e0 + size), (n0 + size, e0 + size), (n0 + size, e0), (n0, e0)]
+    pos = ' '.join('{} {}'.format(n, e) for n, e in ring)     # URN axis order: northing first
+    return ('<wfs:member><gugik:S gml:id="S.{0}"><gml:boundedBy/><gugik:msGeometry><gml:Polygon>'
+            '<gml:exterior><gml:LinearRing><gml:posList srsDimension="2">{4}</gml:posList></gml:LinearRing>'
+            '</gml:exterior></gml:Polygon></gugik:msGeometry><gugik:akt_rok>{1}</gugik:akt_rok>'
+            '<gugik:piksel>{2}</gugik:piksel><gugik:kolor>{3}</gugik:kolor>'
+            '<gugik:url_do_pobrania>https://x/{0}.tif</gugik:url_do_pobrania></gugik:S></wfs:member>'
+            ).format(fid, year, pixel, colour, pos)
+
+
+def test_pl_sheets_parsed_and_newest_rgb_kept_per_place():
+    import sources_pl
+    gml = ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" '
+           'xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:gugik="http://www.gugik.gov.pl">'
+           + _pl_member('a24', 2024, 0.25, 'RGB', 485000, 636000)
+           + _pl_member('a24cir', 2024, 0.25, 'CIR', 485000, 636000)
+           + _pl_member('a25', 2025, 0.05, 'RGB', 485000, 636000)
+           + _pl_member('a22', 2022, 0.25, 'RGB', 485000, 636000)
+           + _pl_member('b22', 2022, 0.25, 'RGB', 485000, 638000)
+           + '</wfs:FeatureCollection>').encode()
+    sheets = sources_pl.parse_sheets(gml)
+    assert len(sheets) == 5 and sheets[0][0]['akt_rok'] == '2024'
+    assert sheets[0][1].bounds == (636000, 485000, 638000, 487000)   # x = easting
+    zone = box(636500, 485500, 639500, 486500)
+    ids = lambda kept: [a['url_do_pobrania'][10:-4] for a, _ in kept]
+    assert ids(sources_pl.select(sheets, zone)) == ['a25', 'b22']
+    assert ids(sources_pl.select(sheets, box(0, 0, 10, 10))) == []
+
+def test_file_list_download_picks_the_cells_of_the_zone(tmp_path, monkeypatch):
+    import io
+    import sources_listing
+    from pyproj import Transformer
+    listing = ('<files><file name="dop10rgbi_32_356_5642_1_nw_2024.jp2"/>'
+               '<file name="dop10rgbi_32_356_5642_1_nw_2026.jp2"/>'    # newer flight than asked: skipped
+               '<file name="dop10rgbi_32_357_5642_1_nw_2025.jp2"/>'
+               '<file name="dop10rgbi_32_359_5642_1_nw_2025.jp2"/>'    # outside the zone
+               '<file name="dop_meta.zip"/></files>')
+    saved, conformed = [], []
+    monkeypatch.setattr(sources_listing.st, '_open', lambda url: io.BytesIO(listing.encode()))
+    monkeypatch.setattr(sources_listing.st, '_save', lambda url, path: (saved.append(url), open(path, 'w').close(), path)[2])
+    monkeypatch.setattr(sources_listing.st, 'conform',
+                        lambda src, dst, crs, bands: (conformed.append(bands), open(dst, 'w').close()))
+    r = region.load_region({'region': 'de-nw'})
+    assert r.download['kind'] == 'file-list' and r.crs == 25832
+    tr = Transformer.from_crs(25832, 4326, always_xy=True)
+    geom = shapely.ops.transform(tr.transform, box(356200, 5642200, 357800, 5642800))
+    sources_listing.download(r.download, r.crs, r.bands, 2025, geom, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ['dop10rgbi_32_356_5642_1_nw_2024.tif', 'dop10rgbi_32_357_5642_1_nw_2025.tif']
+    assert saved[0] == r.download['listing'] + 'dop10rgbi_32_356_5642_1_nw_2024.jp2'
+    assert conformed == [[1, 2, 3]] * 2
+    with pytest.raises(RuntimeError, match='no file'):
+        sources_listing.download(r.download, r.crs, r.bands, 2020, geom, str(tmp_path))
+
 
 def test_ee_profile_imputes_the_tilt():
     r = region.load_region({'region': 'ee'})
@@ -646,3 +700,16 @@ def test_tile_index_from_an_arcgis_layer(tmp_path, monkeypatch):
     assert 'outFields=aerial_2023_tif' in asked[0] and 'MapServer/1/query' in asked[0]
     with pytest.raises(RuntimeError, match="no field 'aerial_2026_tif'"):
         st.download_tile_index(spec, 6347, [1, 2, 3], 2026, box(-72.96, 41.295, -72.915, 41.315), str(out))
+
+
+def test_same_crs_accepts_an_epsg_code_written_easting_first():
+    gdal = pytest.importorskip('osgeo.gdal')
+    from osgeo import osr
+    import sources_tiles as st
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(2180)
+    srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    ds = gdal.GetDriverByName('MEM').Create('', 2, 2, 3)
+    ds.SetProjection(srs.ExportToWkt())     # WKT1: AXIS Easting, Northing, as the GUGiK sheets
+    assert st._same_crs(ds, 2180)
+    assert not st._same_crs(ds, 2154)

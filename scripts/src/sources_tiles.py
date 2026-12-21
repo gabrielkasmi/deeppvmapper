@@ -57,7 +57,11 @@ def _same_crs(ds, crs):
     want = osr.SpatialReference()
     want.ImportFromEPSG(int(crs))
     got = ds.GetSpatialRef()
-    return got is not None and got.IsSame(want, ['IGNORE_DATA_AXIS_TO_SRS_AXIS_MAPPING=YES']) == 1
+    if got is None:
+        return False
+    if got.GetAuthorityName(None) == 'EPSG' and got.GetAuthorityCode(None) == str(int(crs)):
+        return True     # e.g. EPSG:2180 tiles written easting first, which IsSame tells apart
+    return got.IsSame(want, ['IGNORE_DATA_AXIS_TO_SRS_AXIS_MAPPING=YES']) == 1
 
 
 def conform(src, dst, crs, bands=(1, 2, 3)):

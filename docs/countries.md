@@ -26,6 +26,8 @@ The inputs of each supported country, one row per country profile
 | United States, Massachusetts (`us-ma`) | MassGIS | EPSG:6348, UTM 19N | pipeline tested (Boston) |
 | United States, Connecticut (`us-ct`) | CT ECO (UConn, CT DEEP) | EPSG:6347, UTM 18N | pipeline tested (New Haven) |
 | Germany, Mecklenburg-Vorpommern (`de-mv`) | LAiV-MV (GeoBasis-DE/M-V, geodaten-mv.de) | EPSG:25833, ETRS89 / UTM 33N | validated on five zones |
+| Poland (`pl`) | GUGiK (geoportal.gov.pl) | EPSG:2180, ETRF2000-PL / CS92 (PL-1992) | validated on five zones |
+| Germany, North Rhine-Westphalia (`de-nw`) | Geobasis NRW (opengeodata.nrw.de) | EPSG:25832, ETRS89 / UTM 32N | validated on five zones |
 
 ## Imagery
 
@@ -44,6 +46,8 @@ All are read at their native GSD, without resampling.
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
 | Mecklenburg-Vorpommern | LAiV DOP20 (RGBI, true orthophotos), 4 bands | 0.20 m | 2 km GeoTIFF, uncompressed (~420 MB) | `grid`: 2 km cells intersecting the zone, from the INSPIRE ATOM download (`dop20_download?file=...`) | CC BY 4.0 |
+| Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage); 5-10 cm in the cities flown so | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `gugik-orto`: sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
+| North Rhine-Westphalia | Geobasis NRW DOP10, 4 bands (RGBI) | 0.10 m | 1 km JP2 (10 000 px, ~30 MB), flight year in the file name, varying by area | `file-list`: the cells of the zone read from the folder listing, the newest flight of the year or before, 3 tiles at a time | dl-de/zero-2-0 |
 
 ## Zone
 
@@ -60,6 +64,8 @@ All are read at their native GSD, without resampling.
 | Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `DEPTS="25025:2025" REGION=us-ma` |
 | Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `DEPTS="09170:2023" REGION=us-ct` |
 | Mecklenburg-Vorpommern | Kreis | NUTS-3 (`DE803` … `DE80O`, 8 Kreise) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="DE803:2024" REGION=de-mv` |
+| Poland | subregion (podregion) | NUTS-3 (`PL213` … `PL926`, 73 subregions) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="PL911:2024" REGION=pl` |
+| North Rhine-Westphalia | Kreis / kreisfreie Stadt | NUTS-3 (`DEA11` … `DEA5C`, 53 units) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="DEA23:2025" REGION=de-nw` |
 
 Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 
@@ -78,6 +84,8 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | Massachusetts | none | — | none | none | `default_tilt`: 25° |
 | Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
 | Mecklenburg-Vorpommern | `de-mv`: LAiV DOM1 (WCS), 1 m | whole Land | none | none | tilt imputed (median of the run) |
+| Poland | `pl`: NMPT of GUGiK (WCS, ASCII grid), 0.5 m | whole country | none | none | tilt imputed (median of the run) |
+| North Rhine-Westphalia | `de-nw`: DOM1 of Geobasis NRW (WCS), 1 m | whole Land | none | none | tilt imputed (median of the run) |
 
 Every surface model is split into roof planes.
 
@@ -106,11 +114,14 @@ country gets it. The sources of a role are combined with OR.
 | Massachusetts | OSM `building=*` | OSM | OSM | OSM | none |
 | Connecticut | OSM `building=*` | OSM | OSM | OSM | none |
 | Mecklenburg-Vorpommern | ALKIS `adv:AX_Gebaeude` (LAiV WFS, NAS GML), alone; no date | OSM | OSM | OSM | ALKIS: WFS per tile (GML only, up to 30000 features, no paging); CC BY 4.0 |
+| Poland | OSM `building=*` | OSM | OSM | OSM | none used (BDOT10k and the cadastre are served per county, no national WFS) |
+| North Rhine-Westphalia | ALKIS `ave:GebaeudeBauwerk` (ALKIS vereinfacht WFS, GML), alone; no date | OSM | OSM | OSM | ALKIS: WFS per tile (GML, pages of 5000); dl-de/zero-2-0 |
 
 OSM comes from the Geofabrik extract of the country (French regions,
 `europe/switzerland`, `europe/netherlands`, `europe/estonia`, `europe/belgium`,
 `north-america/us/new-york`, `.../massachusetts`, `.../connecticut`,
-`europe/germany/mecklenburg-vorpommern`); in Spain, of the autonomous
+`europe/germany/mecklenburg-vorpommern`, `europe/poland`,
+`europe/germany/nordrhein-westfalen`); in Spain, of the autonomous
 community of the zone (`europe/spain/madrid`…: `osm.extract` maps NUTS-2
 codes to extracts).
 
@@ -178,3 +189,20 @@ codes to extracts).
   `adv_bfue_dop`). The RGBI tiles are used (the RGB ones are
   palette-reduced), ~420 MB per 2 km tile (~105 MB per km²). The ALKIS WFS
   serves NAS GML only (`output_format`), read with GDAL.
+
+- **Poland**: the GUGiK download server gives ~0.7 MB/s per connection
+  (~2 MB/s in all) and did not answer from every network (it did from a
+  European data centre). Each place takes its newest sheet as is: where a
+  city was flown at 5-10 cm (Warsaw, Kraków 2025), the sheets are ~1.2 GB
+  each, several hours of download for a city; an earlier year in `DEPTS`
+  takes the 25 cm flight. A zone can mix flights of two or three years.
+  The NMPT (pypvroof `pl`, 0.4.1 or later) is read as an ESRI ASCII grid:
+  the `image/tiff` of this WCS is a rendered 8-bit picture. About 20 s per
+  request: the surface model step is the slow one in Poland.
+
+- **North Rhine-Westphalia**: only the current flight of each 1 km cell is
+  published, flown by parts of the Land over several years, so the year of
+  the tiles varies from one area to the next; the year asked is a cap (the
+  newest tile of that year or before). The ALKIS WFS serves GML only
+  (`output_format`), read with GDAL; buildings include building parts and
+  structures (roofs over car parks, for instance).
