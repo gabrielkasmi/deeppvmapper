@@ -8,7 +8,13 @@ The models were trained on the BD ORTHO only: outside France they run zero-shot.
 The branch will be merged once the detection models will also
 support countries outside France.
 
-## Principle
+## Quickstart 
+
+### Supported countries
+
+### Running the full pipeline
+
+## Detailed principle
 
 What is specific to a country lives in a **country profile**,
 `regions/{name}.yml`, selected by `region:` in `config.yml`. The pipeline
@@ -27,7 +33,7 @@ Adding a country means adding a profile, as long as its imagery comes through
 an access mode the pipeline has (below). A new protocol means new code, added
 when a country needs it.
 
-## Zone
+### Zones
 
 The zone is the unit of a run and of its outputs.
 
@@ -42,7 +48,7 @@ NUTS-3 is the département in France and the canton in Switzerland; another
 European profile can reuse it (`zone.polygons: {source: nuts3}`), or point to
 its own polygon file (`{url, id}`).
 
-## Imagery
+### Imagery
 
 **Acquisition** (country-specific) puts the tiles of the zone on disk:
 
@@ -75,7 +81,7 @@ DEPTS="36081:2024" REGION=us-nyc ./run.sh                          # Queens
 The tiles are checked when indexed. A tile outside the contract stops the
 run, with the GDAL command that fixes it (`gdalwarp`, `gdal_translate`).
 
-## GSD
+### GSD
 
 The profile declares the native GSD of its imagery (`imagery.gsd`: BD ORTHO
 0.20 m, SWISSIMAGE 0.10 m). The tiles are read as they are, and the model
@@ -86,7 +92,7 @@ A finer GSD means more pixels per km² (×4 from 0.2 m to 0.1 m), so more GPU
 time. The polygons, the areas and everything downstream are in metres and do
 not depend on the GSD.
 
-## Surface models and reference layers
+### Surface models and reference layers
 
 - **Surface models**: any [pypvroof](https://github.com/gabrielkasmi/pypvroof#covered-countries)
   service (`dsm.primary`, `dsm.fallback`), `auto` (the service covering the
@@ -102,7 +108,7 @@ not depend on the GSD.
 
   The sources of a role are combined with OR.
 
-## Profiles
+### Profiles
 
 The layer-by-layer comparison of the profiles: [Country equivalences](countries.md).
 
@@ -116,7 +122,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `us-ma` | MassGIS 15 cm (2025), `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
 | `us-ct` | CT ECO 7.5 cm (2023), `arcgis-image` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
 
-## Outputs
+### Outputs
 
 The same three files as in France, named after the zone and the year:
 `arrays_{zone}_{year}.geojson` (segmentation),
@@ -127,28 +133,3 @@ The schema does not change. Outside France, `lidar_status` and
 `correl_status` are the status of the primary and fallback surface models.
 Values added: `lidar_status = no_service` (no surface model) and
 `tilt_method = default` (`default_tilt`).
-
-## Validation of the Swiss test run
-
-Not in the pipeline, for checking a run:
-
-- **Detection and capacity**: the register of the electricity production
-  plants of the Swiss Federal Office of Energy (`ch.bfe.elektrizitaetsproduktionsanlagen`,
-  geo.admin.ch API): every PV plant with its power (kW), commissioning date
-  and building id (`egid`). Precision, recall, kWp.
-- **Characterization**: Sonnendach (`ch.bfe.solarenergie-eignung-daecher`,
-  STAC): roof planes with tilt and orientation, to compare with the tilt and
-  azimuth of the run.
-
-## Not done on purpose
-
-- No WMS / WMTS access mode: added with the first country that needs one.
-- Netherlands: only 2026 is templated (earlier years are stored by block and
-  parcel of the Beeldmateriaal index).
-- No reprojection or retiling of the imagery: the input contract is checked
-  instead.
-- No resampling and no check of the GSD against the model.
-- No building dates in Switzerland (the GWR building register is left
-  aside): the check of buildings more recent than the surface model is
-  skipped there.
-- The downstream (`rnb_id`, communes, publication) stays France only.
