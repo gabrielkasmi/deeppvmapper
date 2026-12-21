@@ -17,7 +17,7 @@ download module.
 
 | Input | Needed | Notes |
 |---|---|---|
-| Orthoimagery | yes | open licence; about 20 cm or finer (the models were trained at 20 cm; finer imagery is read as is); RGB; tiles downloadable, or a service that returns them |
+| Orthoimagery | yes | open licence; RGB; tiles downloadable, or a service that returns them; 50 cm or finer as a rule of thumb for rooftop PV ([Li et al., 2021](https://doi.org/10.1016/j.adapen.2021.100057)), the models being trained at 20 cm and finer imagery read as is |
 | Zones | yes | NUTS-3 (Europe, built in), or any polygon file with an id field, or a bbox |
 | Reference layers | recommended | buildings (to drop detections off roofs), car parks, PV plants; a national database (WFS or file) and/or OSM |
 | Surface model | optional | a DSM (LiDAR) at 1 m or finer for the tilt and azimuth; without one, the tilt is imputed |
