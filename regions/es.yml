@@ -16,7 +16,7 @@
 # clouds and the 5 m MDS05 only): tilt imputed.
 
 name        : es
-description : Spain, PNOA máxima actualidad (25 / 15 cm, IGN WMS), OSM, no surface model
+description : Spain, PNOA máxima actualidad (25 / 15 cm, IGN WMS), Catastro buildings + OSM, no surface model
 
 crs : 25830                       # ETRS89 / UTM zone 30N
 
@@ -68,12 +68,18 @@ osm :
     ES63 : europe/spain/ceuta
     ES64 : europe/spain/melilla
 
-# Reference layers: OSM only. Most of the Catastro buildings were imported
-# into OSM; the Catastro INSPIRE WFS (bu:Building) answers GML only, without
-# paging, refuses boxes over 4 km², fails (HTTP 500) at 1 km² in towns and
-# takes ~45 s for 0.25 km².
+# Reference layers. Buildings: the Spanish Cadastre (INSPIRE buildings, one
+# GML zip per municipality from its ATOM service, downloaded once) OR OSM
+# (where the Catastro is missing: Basque Country and Navarre have their own
+# cadastres). OSM alone misses many buildings (south of Sevilla: 57 % of the
+# detections off buildings). The Catastro WFS (bu:Building) is not used: GML
+# only, no paging, boxes of 4 km² at most, over a minute for 0.5 km² in
+# towns. Car parks and PV plants from OSM.
 layers :
   buildings :
+    - kind : catastro-atom
+      feed : https://www.catastro.hacienda.gob.es/INSPIRE/buildings/ES.SDGC.BU.atom.xml
+      id   : localId
     - kind : osm
       tags : {building: '*'}
       not_tags : {building: ['no']}

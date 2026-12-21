@@ -21,7 +21,7 @@ def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
-            assert l.kind in ('wfs', 'osm', 'download') and l.cache_name
+            assert l.kind in ('wfs', 'osm', 'download', 'catastro-atom') and l.cache_name
 
 
 def test_profile_needs_a_crs(tmp_path):
@@ -375,6 +375,33 @@ def test_wms_tiles_at_the_native_resolution_of_each_flight(tmp_path, monkeypatch
     assert sorted(os.listdir(tmp_path)) == ['1200_0.tif', '600_0.tif'] and sorted(asked) == [2400, 4000]
     with rasterio.open(str(tmp_path / '600_0.tif')) as src:
         assert src.width == 4000 and abs(src.res[0] - 0.15) < 1e-9 and src.compression.name == 'deflate'
+
+
+def test_catastro_reads_the_municipalities_meeting_the_bbox(monkeypatch, tmp_path):
+    import layers_catastro as lc
+    from pyproj import Transformer
+
+    def feed(*items):
+        return ''.join('<entry><link rel="enclosure" href="{}" type="x"/>'
+                       '<georss:polygon>{}</georss:polygon></entry>'.format(h, p) for h, p in items)
+    national = feed(('http://c/41/atom_41.xml', ' 37.0\t-6.5\t37.0\t-5.0\t38.0\t-5.0\t38.0\t-6.5\t37.0\t-6.5'),
+                    ('http://c/02/atom_02.xml', '38.0 -2.9 38.0 -0.9 39.4 -0.9 39.4 -2.9 38.0 -2.9'))
+    province = feed(('https://c/41/41900-SEVILLA/A.zip', '37.30 -6.05 37.30 -5.90 37.45 -5.90 37.45 -6.05 37.30 -6.05'),
+                    ('https://c/41/41038-DOS HERMANAS/B.zip', '37.20 -5.95 37.20 -5.85 37.29 -5.85 37.29 -5.95 37.20 -5.95'))
+    assert [h for h, _ in lc.entries(province)][1].endswith('DOS HERMANAS/B.zip')
+    feeds = {'http://c/feed.xml': national, 'http://c/41/atom_41.xml': province}
+    asked, loaded = [], []
+    layer = region.load_region({'region': 'es', 'downloads_dir': str(tmp_path)}).layers('buildings', zone='ES618')[0]
+    assert layer.kind == 'catastro-atom'
+    layer.feed = 'http://c/feed.xml'
+    x, y = Transformer.from_crs(4326, 25830, always_xy=True).transform(-5.98, 37.38)
+    monkeypatch.setattr(layer, '_get', lambda url, path=None: asked.append(url) or feeds[url])
+    monkeypatch.setattr(layer, '_load', lambda url: loaded.append(url) or (
+        np.asarray([box(x, y, x + 10, y + 10)], dtype=object), [{'id': 'b1', 'date': None}],
+        shapely.STRtree(np.asarray([box(x, y, x + 10, y + 10)], dtype=object))))
+    got = layer.fetch((x - 50, y - 50, x + 50, y + 50))
+    assert [a['id'] for _, a in got] == ['b1'] and loaded == ['https://c/41/41900-SEVILLA/A.zip']
+    assert layer.fetch((x + 100, y + 100, x + 200, y + 200)) == [] and len(asked) == 2 and len(loaded) == 1
 
 
 def test_ee_profile_imputes_the_tilt():
