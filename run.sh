@@ -186,7 +186,7 @@ update_config() {
 # a run with another BBOX or MAX_TILES is dropped too (its progress would make
 # main.py "resume" a different run).
 has_rasters() {
-    [ -n "$(find "$1" -maxdepth 2 -type f \( -iname '*.tif' -o -iname '*.tiff' -o -iname '*.jp2' -o -iname '*.vrt' -o -iname '*.img' \) -print -quit 2>/dev/null)" ]
+    [ -n "$(find "$1" -type f \( -iname '*.tif' -o -iname '*.tiff' -o -iname '*.jp2' -o -iname '*.vrt' -o -iname '*.img' \) -print -quit 2>/dev/null)" ]
 }
 
 reuse_or_reset() {
