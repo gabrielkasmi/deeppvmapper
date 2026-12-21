@@ -34,7 +34,13 @@ class Zone:
         return self._in_crs
 
     def in_crs(self, crs):
-        return self.area if int(crs) == self.crs else _to(self.geom, 4326, crs)
+        """The zone in crs: an EPSG code or the CRS of a raster (rasterio)."""
+        if not isinstance(crs, int):
+            from .fetch import same_crs
+            if same_crs(crs, self.crs):
+                return self.area
+            crs = crs.to_wkt()
+        return self.area if crs == self.crs else _to(self.geom, 4326, crs)
 
     def cells(self, size):
         """(xmin, ymin) of the size m cells of the working CRS grid intersecting the zone."""

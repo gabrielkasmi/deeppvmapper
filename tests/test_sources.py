@@ -48,6 +48,9 @@ def test_zone_cells_cover_the_zone(tmp_path):
     assert z.for_zone({'BE33': 1, 'BE3': 2, 'z': 3}) == 3 and z.for_zone({'x': 1}) is None
     with pytest.raises(RuntimeError, match='no imagery for 2025'):
         z.for_year({2026: 'u'})
+    from rasterio.crs import CRS
+    assert z.in_crs(CRS.from_epsg(28992)) is z.area                        # a raster's CRS too
+    assert z.in_crs(CRS.from_epsg(4326)).equals_exact(z.geom, 1e-9)
 
 
 def test_newest_per_place_keeps_the_edge_tiles():
