@@ -37,7 +37,7 @@ All are read at their native GSD, without resampling.
 | New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
-| Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage; city flights at 5-10 cm skipped: `min_pixel`) | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `gugik-orto`: sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
+| Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage); 5-10 cm in the cities flown so | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `gugik-orto`: sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
 
 ## Zone
 
@@ -127,11 +127,10 @@ OSM comes from the Geofabrik extract of the country (French regions,
   (buildings come from OSM).
 - **Poland**: the GUGiK download server gives ~0.7 MB/s per connection
   (~2 MB/s in all) and did not answer from every network (it did from a
-  European data centre). The 5-10 cm city sheets (~1 GB each, a day of
-  download for a city) are skipped with `min_pixel: 0.25`: every zone runs
-  on the newest 25 cm flight of each place, the closest to the 20 cm the
-  models were trained at. Remove `min_pixel` to take the newest sheet
-  whatever its pixel. A zone can mix flights of two or three years.
+  European data centre). Each place takes its newest sheet as is: where a
+  city was flown at 5-10 cm (Warsaw, Kraków 2025), the sheets are ~1.2 GB
+  each, several hours of download for a city; an earlier year in `DEPTS`
+  takes the 25 cm flight. A zone can mix flights of two or three years.
   GUGiK's national DSM (NMPT, 0.5 m, WCS) is in pypvroof as `pl`, but the
   WCS gives float heights only as `image/x-aaigrid`; the `image/tiff` the
   preset asks for is a rendered 8-bit image (whole metres, 0-255 m), on

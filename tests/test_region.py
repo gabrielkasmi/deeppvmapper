@@ -362,7 +362,6 @@ def test_pl_sheets_parsed_and_newest_rgb_kept_per_place():
     zone = box(636500, 485500, 639500, 486500)
     ids = lambda kept: [a['url_do_pobrania'][10:-4] for a, _ in kept]
     assert ids(sources_pl.select(sheets, zone)) == ['a25', 'b22']
-    assert ids(sources_pl.select(sheets, zone, min_pixel=0.25)) == ['a24', 'b22']
     assert ids(sources_pl.select(sheets, box(0, 0, 10, 10))) == []
 
 

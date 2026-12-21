@@ -4,9 +4,9 @@
 # JPEG) per 1:5000 map sheet (~2.3 x 2.2 km) and flight in PL-1992, listed
 # with its download link by the sheet index WFS of the Geoportal, one layer
 # per year. The country is flown in parts every two to three years at 25 cm;
-# the cities also at 5-10 cm (~1 GB per sheet). The download server gives
-# ~0.7 MB/s per connection (~2 MB/s in all), so the city flights are skipped
-# (min_pixel) and every zone runs on the newest 25 cm flight of each place.
+# the cities also at 5-10 cm (~1.2 GB per sheet). Each place takes its newest
+# sheet as is, whatever its pixel: a city flown at 5 cm is a long download
+# (the server gives ~0.7 MB/s per connection, ~2 MB/s in all).
 # Checked on 2026-12-21. The GUGiK servers did not answer from every network
 # (they did from a European data centre).
 
@@ -23,7 +23,7 @@ zone :
   polygons  : {source: nuts3, prefix: PL}
 
 imagery :
-  gsd        : 0.25               # native GSD (m), declared: the national coverage, read as is
+  gsd        : 0.25               # native GSD (m), declared: the national coverage (cities: 5-10 cm sheets, read as is)
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
@@ -31,7 +31,6 @@ imagery :
     index     : https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WFS/Skorowidze
     typename  : gugik:SkorowidzOrtofomapy{year}
     lookback  : 6                 # years
-    min_pixel : 0.25              # skip the 5-10 cm city flights (size, download time)
     workers   : 4
 
 # Surface model: none for now. GUGiK publishes a national DSM (NMPT, 0.5 m,

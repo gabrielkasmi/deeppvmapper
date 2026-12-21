@@ -123,7 +123,7 @@ its own polygon file (`{url, id}`).
 | `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
 | `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
-| `gugik-orto` | Polish orthophotomap, 1:5000 map sheets listed with their link by the GUGiK sheet index WFS (one layer per year); per place the newest RGB sheet of the year or before (`lookback` years), sheets finer than `min_pixel` skipped | `pl` (GUGiK, 25 cm GeoTIFF) |
+| `gugik-orto` | Polish orthophotomap, 1:5000 map sheets listed with their link by the GUGiK sheet index WFS (one layer per year); per place the newest RGB sheet of the year or before (`lookback` years), at its own pixel size | `pl` (GUGiK, 25 cm GeoTIFF) |
 | `zip-index` | tiles inside a large remote zip, selected with the tile index inside it, read with HTTP range requests (not the whole archive); reprojected to the working CRS | `us-nyc` (NYS orthoimagery, one zip per borough) |
 | `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
 | `none` | the tiles are already in `source_images_dir` | any |
