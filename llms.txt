@@ -2,7 +2,7 @@
 
 > An open, community-driven registry of rooftop photovoltaic (PV) installations across France, built from national aerial imagery with deep learning and cross-checked against OpenStreetMap and third-party detections (OpenPVMapper). Includes an interactive map, downloadable data, an open-source detection pipeline and packages, and a Bayesian audit of France's official PV grid-connection registries.
 
-DeepPVMapper grew out of a CIFRE PhD thesis conducted between Mines Paris (PSL University) and RTE France (2020-2024), on the reliability of deep learning models for rooftop PV detection at national scale. The resulting registry (OpenPVMapper) now covers 96 French départements with 1.14M+ detected installations and roughly 15 GWp of estimated capacity, combining automated detection, OpenStreetMap contributions, and manual corrections. The project, its data, and its code are all open.
+DeepPVMapper grew out of a CIFRE PhD thesis conducted between Mines Paris (PSL University) and RTE France (2020-2024), on the reliability of deep learning models for rooftop PV detection at national scale. The resulting registry (OpenPVMapper) now covers 96 French départements with 1.33M+ detected installations and roughly 13.7 GWp of estimated capacity, combining automated detection, OpenStreetMap contributions, and manual corrections. The project, its data, and its code are all open.
 
 ## Core pages
 
