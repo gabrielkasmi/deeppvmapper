@@ -22,6 +22,7 @@ The inputs of each supported country, one row per country profile
 | United States, New York City (`us-nyc`) | NYS ITS GIS | EPSG:6347, UTM 18N | pipeline tested (Queens) |
 | United States, Massachusetts (`us-ma`) | MassGIS | EPSG:6348, UTM 19N | pipeline tested (Boston) |
 | United States, Connecticut (`us-ct`) | CT ECO (UConn, CT DEEP) | EPSG:6347, UTM 18N | pipeline tested (New Haven) |
+| Belgium, Brussels-Capital Region (`be-bru`) | urban.brussels / Paradigm (UrbIS, geoservices.irisnet.be) | EPSG:31370, Belgian Lambert 72 | validated on five zones |
 
 ## Imagery
 
@@ -36,6 +37,7 @@ All are read at their native GSD, without resampling.
 | New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
+| Brussels | UrbIS orthophoto (true ortho, September) | 0.05 m | 250 m tiles cut from the coverage, JPEG GeoTIFF (~5 MB) | `wcs`: one GetCoverage per 250 m cell of the urbisgrid WCS (RGB, JPEG), 6 at a time | CC0 |
 
 ## Zone
 
@@ -48,6 +50,7 @@ All are read at their native GSD, without resampling.
 | New York City | borough | county FIPS (`36005`, `36047`, `36061`, `36081`, `36085`) | US Census cartographic boundaries 2023 | `DEPTS="36081:2024" REGION=us-nyc` |
 | Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `DEPTS="25025:2025" REGION=us-ma` |
 | Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `DEPTS="09170:2023" REGION=us-ct` |
+| Brussels | commune (19) | NIS code (`21001` … `21019`; `21004` Bruxelles / Brussel) | UrbIS municipalities (WFS, CC0) | `DEPTS="21004:2024" REGION=be-bru` |
 
 Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 
@@ -62,6 +65,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | New York City | none | — | none | none | `default_tilt`: 10° (flat roofs dominate) |
 | Massachusetts | none | — | none | none | `default_tilt`: 25° |
 | Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
+| Brussels | `be-flanders`: DHMV II DSM (Digitaal Vlaanderen WCS), 1 m, 2013-2015 | whole region (DHMV II covers Brussels) | none | none | tilt imputed (median of the run) |
 
 Every surface model is split into roof planes.
 
@@ -86,10 +90,12 @@ country gets it. The sources of a role are combined with OR.
 | New York City | OSM `building=*` | OSM | OSM | OSM | none |
 | Massachusetts | OSM `building=*` | OSM | OSM | OSM | none |
 | Connecticut | OSM `building=*` | OSM | OSM | OSM | none |
+| Brussels | UrbIS `urbisvector:Buildings` (WFS), alone; no date | OSM | OSM | OSM | UrbIS: WFS per tile (no page cap); CC0 |
 
 OSM comes from the Geofabrik extract of the country (French regions,
 `europe/switzerland`, `europe/netherlands`, `europe/estonia`,
-`north-america/us/new-york`, `.../massachusetts`, `.../connecticut`).
+`north-america/us/new-york`, `.../massachusetts`, `.../connecticut`,
+`europe/belgium`).
 
 ## Notes
 
@@ -119,3 +125,9 @@ OSM comes from the Geofabrik extract of the country (French regions,
   region. CT ECO also publishes
   the 2023 state building footprints (2D) and 3D buildings, not used yet
   (buildings come from OSM).
+- **Brussels**: the orthophoto is published as a WCS coverage, not as
+  tiles: the tiles are cut on the fly (250 m, a 1 km tile times out at the
+  server), ~6 s per tile with 6 at a time. At 5 cm, the finest imagery of the
+  supported countries, a km² holds 16 times the pixels of the BD ORTHO. The
+  DSM (DHMV II, Flanders) predates recent buildings. The whole region is one
+  NUTS-3 unit (BE100), hence the communes as zones.

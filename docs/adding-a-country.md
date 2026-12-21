@@ -48,6 +48,7 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 | tiles on a regular grid at a templated URL | `grid` | `nl` |
 | a tile index (shapefile or ArcGIS layer) with a link per tile | `tile-index` | `us-ma`, `us-ct` |
 | big zips holding the tiles and their index | `zip-index` | `us-nyc` |
+| a WCS coverage, no tiles | `wcs` | `be-bru` |
 | something else | new module | `ee-maaamet` (`sources_ee.py`) |
 
 Tiles in another CRS are reprojected to `crs`; 4-band tiles keep `bands`.
