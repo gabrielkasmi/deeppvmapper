@@ -1,12 +1,12 @@
 # Running outside France
 
 !!! warning "Work in progress"
-    Branch `country-agnostic`. France runs as before (profile `fr`, the
-    default). The models were trained on the
-    BD ORTHO only: outside France they run zero-shot.
+    
+Branch `country-agnostic`. France runs as before (profile `fr`, the default). 
+The models were trained on the BD ORTHO only: outside France they run zero-shot.
 
-    The branch will be merged once the detection models will also
-    support countries outside France.
+The branch will be merged once the detection models will also
+support countries outside France.
 
 ## Principle
 
