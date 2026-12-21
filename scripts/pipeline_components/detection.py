@@ -144,6 +144,16 @@ def gpu_decodable(path, bands):
     return path.lower().endswith('.jp2') and list(bands) == [1, 2, 3]
 
 
+def gpu_readable(path):
+    """nvImageCodec parses the JP2 header (not so the NRW RGBI JP2: 4 components declared greyscale)."""
+    try:
+        from nvidia import nvimgcodec
+        nvimgcodec.CodeStream(path)
+        return True
+    except Exception:
+        return False
+
+
 def _prepare_batch(dataset, idx_batch, pin_memory=False):
     """
     Builds one classification batch (stacked uint8 tensor + names + original
@@ -250,12 +260,16 @@ class Detection:
             model = model.to(memory_format=torch.channels_last)
         return model, device
 
-    def _resolve_decoder(self, device):
+    def _resolve_decoder(self, device, first=None):
         available = device == 'cuda' and gpu_decoder_available()
         if self.decoder == 'gpu' and not available:
             raise RuntimeError("decoder: 'gpu' but nvImageCodec / CUDA is not available "
                                "(pip install 'nvidia-nvimgcodec-cu12[all]', or decoder: 'cpu')")
         if self.decoder == 'cpu' or not available:
+            return 'cpu'
+        if self.decoder != 'gpu' and first and gpu_decodable(first, self.bands) and not gpu_readable(first):
+            # otherwise each tile would fall back to one in-process GDAL decode at a time
+            print('nvImageCodec cannot read {}: CPU decode pool for the zone'.format(os.path.basename(first)))
             return 'cpu'
         return 'gpu'
 
@@ -382,7 +396,7 @@ class Detection:
         std  = torch.tensor((0.229, 0.224, 0.225), device=device).view(1, 3, 1, 1) * 255.
         use_cuda = device == 'cuda'
         use_amp  = self.amp and use_cuda
-        decoder  = self._resolve_decoder(device)
+        decoder  = self._resolve_decoder(device, next(iter(tile_paths.values()), None))
         print('Classification: device={}, fp16 autocast={}, decoder={}{}'.format(
             device, use_amp, decoder,
             ', decode_workers={}'.format(self.decode_workers) if decoder == 'cpu' else ''))
