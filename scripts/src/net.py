@@ -64,28 +64,46 @@ def get_json(url, data=None, **kw):
     return _json.loads(get(url, data=data, headers=headers, **kw))
 
 
-def save(url, path, progress=False, **kw):
-    """url streamed to path; None on HTTP 404 (nothing there); path kept when it exists."""
+def save(url, path, progress=False, attempts=4, **kw):
+    """
+    url streamed to path; None on HTTP 404 (nothing there); path kept when it
+    exists. A connection cut before the announced size (urllib then just stops
+    reading, no error) is resumed where it stopped (HTTP Range), else raised.
+    """
     if os.path.isfile(path):
         return path
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = '{}.part{}'.format(path, os.getpid())      # unique: a prefetch and a run may overlap
+    n, total, t0 = 0, None, time.time()
     try:
-        with open_url(url, **kw) as r, open(tmp, 'wb') as f:
-            n, t0 = 0, time.time()
-            while True:
-                b = r.read(1 << 22)
-                if not b:
-                    break
-                f.write(b)
-                n += len(b)
-                if progress and n % (1 << 30) < len(b):
-                    print('  {}: {:.0f} GB, {:.1f} MB/s'.format(os.path.basename(path), n / 1e9,
-                                                              n / 1e6 / (time.time() - t0)), flush=True)
-    except HTTPError as e:
+        for attempt in range(attempts):
+            headers = dict(kw.pop('headers', None) or {}, **({'Range': 'bytes={}-'.format(n)} if n else {}))
+            with open_url(url, headers=headers, **kw) as r:
+                if n and getattr(r, 'status', 200) != 206:            # no range support: from the start again
+                    n = 0
+                if not n:
+                    total = (getattr(r, 'headers', None) or {}).get('Content-Length')
+                    total = int(total) if total else None
+                with open(tmp, 'ab' if n else 'wb') as f:
+                    while True:
+                        b = r.read(1 << 22)
+                        if not b:
+                            break
+                        f.write(b)
+                        n += len(b)
+                        if progress and n % (1 << 30) < len(b):
+                            print('  {}: {:.0f} GB, {:.1f} MB/s'.format(
+                                os.path.basename(path), n / 1e9, n / 1e6 / (time.time() - t0)), flush=True)
+            if total is None or n >= total:
+                break
+            print('  {}: connection cut at {:.0f} of {:.0f} MB, resumed'.format(
+                os.path.basename(path), n / 1e6, total / 1e6), flush=True)
+        else:
+            raise RuntimeError('{}: {} of {} bytes after {} attempts'.format(url, n, total, attempts))
+    except BaseException as e:
         if os.path.exists(tmp):
             os.remove(tmp)
-        if e.code == 404:
+        if isinstance(e, HTTPError) and e.code == 404:
             return None
         raise
     os.replace(tmp, path)

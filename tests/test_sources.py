@@ -116,6 +116,23 @@ def test_net_save_404_and_cached_once(tmp_path, monkeypatch):
     assert calls == ['http://h/missing.tif', 'http://h/a.tif']
 
 
+def test_net_save_resumes_a_cut_download(tmp_path, monkeypatch):
+    class Resp(io.BytesIO):
+        def __init__(self, data, status, length):
+            super().__init__(data)
+            self.status, self.headers = status, {'Content-Length': str(length)}
+    asked = []
+
+    def fake_open(url, headers=None, **kw):
+        asked.append((headers or {}).get('Range'))
+        return Resp(b'abcd', 200, 8) if len(asked) == 1 else Resp(b'efgh', 206, 4)
+    monkeypatch.setattr(net, 'open_url', fake_open)
+    p = net.save('http://h/a.tif', str(tmp_path / 'a.tif'))
+    assert open(p, 'rb').read() == b'abcdefgh' and asked == [None, 'bytes=4-']
+    monkeypatch.setattr(net, 'open_url', lambda url, **kw: Resp(b'ab', 200, 8))       # never completes
+    with pytest.raises(RuntimeError, match='2 of 8 bytes'):
+        net.save('http://h/b.tif', str(tmp_path / 'b.tif'))
+    assert sorted(os.listdir(tmp_path)) == ['a.tif']
 def test_net_cached_folder_unzips_a_script_url(tmp_path, monkeypatch):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w') as zf:
