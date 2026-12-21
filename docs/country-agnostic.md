@@ -5,8 +5,8 @@
     default). The models were trained on the
     BD ORTHO only: outside France they run zero-shot.
 
-    The branch will be merged into `main` once the models will have been 
-    trained elsewhere than France.
+    The branch will be merged once the detection models will also
+    support countries outside France.
 
 ## Principle
 
