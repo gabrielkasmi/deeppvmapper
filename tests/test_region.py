@@ -15,7 +15,7 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
     assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD

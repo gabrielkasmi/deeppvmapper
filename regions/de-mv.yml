@@ -1,0 +1,62 @@
+# Region profile: Mecklenburg-Vorpommern (Germany, LAiV-MV / GeoBasis-DE/M-V).
+#
+# Imagery: DOP20, the 20 cm digital orthophotos of the Land (true orthophotos
+# since 2018), open data (CC BY 4.0, "© GeoBasis-DE/M-V <year>"), served by
+# the INSPIRE ATOM feed https://www.geodaten-mv.de/dienste/dop20_atom as 2 km
+# GeoTIFF tiles in ETRS89 / UTM 33N, named after the lower-left corner of the
+# cell in km. The RGBI dataset (4 bands, 8 bit, uncompressed: ~420 MB a tile)
+# is used: the RGB one is palette-reduced. One state only: each tile holds the
+# latest flight of its area (a ~3-year cycle, flight years in the WMS
+# adv_bfue_dop, layer dop_alt). Checked on 2026-12-21.
+
+name        : de-mv
+description : Mecklenburg-Vorpommern, LAiV DOP20 (20 cm), ALKIS buildings (WFS), DOM1 + OSM
+
+crs : 25833                       # ETRS89 / UTM zone 33N
+
+# A zone is a Kreis (NUTS-3 code, e.g. DE803 Rostock, DE804 Schwerin,
+# DE80N Vorpommern-Greifswald), or a bbox.
+zone :
+  label     : Kreis
+  normalize : upper
+  polygons  : {source: nuts3, prefix: DE8}
+
+imagery :
+  gsd        : 0.2                # native GSD (m), declared
+  tile_index : raster-folder
+  bands      : [1, 2, 3]          # RGBI: the near infrared band is dropped
+  download :
+    kind   : grid
+    size_m : 2000
+    url    : https://www.geodaten-mv.de/dienste/dop20_download?index=0&dataset=f94d17fa-b29b-41f7-a4b8-6e10f1aae38e&file=dop20rgbi_33_{x_km}_{y_km}_2_mv.tif
+
+dsm :
+  primary      : de-mv            # LAiV DOM1, 1 m (WCS, CC BY 4.0)
+  fallback     : none
+  date_column  : null
+  default_tilt : null
+
+osm :
+  extract : europe/germany/mecklenburg-vorpommern
+
+# Reference layers. Buildings: ALKIS (cadastre) buildings, WFS of the LAiV
+# (CC BY 4.0), NAS GML only (no GeoJSON), no paging but 30000 features per
+# request (a tile holds far fewer). Car parks and PV plants from OSM.
+layers :
+  buildings :
+    - kind          : wfs
+      url           : https://www.geodaten-mv.de/dienste/alkis_wfs_sf
+      typename      : adv:AX_Gebaeude
+      geometry      : position
+      output_format : 'text/xml; subtype=gml/3.2.1'
+      page_size     : 30000
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out): OSM only
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}
