@@ -260,8 +260,9 @@ header_html: |2-
 
             <h3 class="subsection" id="lim-attributes"><span class="section-number">4.5</span>Estimated capacity, tilt and azimuth</h3>
             <p>
-                Capacity is estimated from the panel surface, not declared by the owner, and tends to be low: about
-                0.83 of the registered capacity in median on matched installations. Tilt and azimuth are measured on
+                Capacity is not declared by the owner: it is estimated from the panel surface with an average
+                conversion factor (kWp per m&sup2;), so it is subject to uncertainty, for a single installation as
+                for a total. Tilt and azimuth are measured on
                 the IGN LiDAR HD point cloud for 91&nbsp;% of the installations; elsewhere they come from a
                 photogrammetric surface model or from the median of similar installations
                 (<code>tilt_method</code>, <code>azimuth_method</code>). Treat them as estimates.
@@ -274,8 +275,7 @@ header_html: |2-
                 energy performance certificate). It was built that year at the latest, somewhere in the interval
                 since the previous image, about three years. Installations already visible on the oldest image are
                 counted in its year, and 11.9&nbsp;% of the rows (about one in eight) have no date because their image
-                series is too short or too noisy. Some of the rows &ldquo;already present&rdquo; on the oldest image may be solar
-                thermal collectors rather than PV, mostly in the south: the models do not yet tell the two apart.
+                series is too short or too noisy.
             </p>
             <p class="issue-fix">Fix: use <strong>Report an issue</strong> &rarr; "Missing or incorrect attributes".</p>
 

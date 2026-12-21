@@ -263,9 +263,9 @@ header_html: |2-
 
             <h3 class="subsection" id="lim-attributes"><span class="section-number">4.5</span>Puissance, inclinaison et azimut estimés</h3>
             <p>
-                La puissance est estimée à partir de la surface des panneaux, pas déclarée par le propriétaire, et elle
-                tend à être basse : environ 0,83 de la puissance enregistrée en médiane sur les installations
-                appariées. L'inclinaison et l'azimut sont mesurés sur le nuage de points LiDAR HD de l'IGN pour
+                La puissance n'est pas déclarée par le propriétaire : elle est estimée à partir de la surface des
+                panneaux avec un facteur de conversion moyen (kWc par m&sup2;), elle est donc entachée d'incertitude,
+                pour une installation comme pour un total. L'inclinaison et l'azimut sont mesurés sur le nuage de points LiDAR HD de l'IGN pour
                 91&nbsp;% des installations ; ailleurs ils viennent d'un modèle de surface photogrammétrique ou de la
                 médiane d'installations semblables (<code>tilt_method</code>, <code>azimuth_method</code>). Ce sont des
                 estimations.
@@ -278,9 +278,7 @@ header_html: |2-
                 un diagnostic de performance énergétique). Elle a été construite cette année-là au plus tard, quelque
                 part dans l'intervalle depuis l'image précédente, environ trois ans. Les installations déjà visibles sur
                 la plus ancienne image sont comptées dans son année, et 11,9&nbsp;% des lignes (environ une sur huit)
-                n'ont pas de date, car leur série d'images est trop courte ou trop bruitée. Parmi les lignes «&nbsp;déjà
-                présentes&nbsp;» sur la plus ancienne image, certaines peuvent être des capteurs solaires thermiques et
-                non du PV, surtout dans le Sud : les modèles ne distinguent pas encore les deux.
+                n'ont pas de date, car leur série d'images est trop courte ou trop bruitée.
             </p>
             <p class="issue-fix">Correction : utilisez <strong>Signaler un problème</strong> &rarr; « Attributs manquants ou incorrects ».</p>
 
