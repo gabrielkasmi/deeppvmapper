@@ -112,7 +112,7 @@ def _gml_page(content):
     if b':member>' not in content and b'featureMember' not in content:
         return {'features': []}
     try:
-        return json.loads(pyogrio.read_dataframe(io.BytesIO(content)).to_json())
+        return json.loads(pyogrio.read_dataframe(io.BytesIO(content)).to_json(default=str))  # dates as text
     except Exception as e:
         raise ValueError('unreadable GML: {!r}'.format(e))
 
