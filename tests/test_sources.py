@@ -65,6 +65,8 @@ def test_url_name_from_path_or_query():
     assert url_name('https://h/a/2026_1_2_RGB.tif') == '2026_1_2_RGB.tif'
     assert url_name('https://h/dienste/dop20_download?index=0&dataset=f9-4d&file=dop_33_310_6000.tif') \
         == 'dop_33_310_6000.tif'
+    assert url_name('https://h/index.php?kaardiruut=54752&dl=1&f=54752_OF_RGB_GeoTIFF_2025_07_18.zip&page_id=610') \
+        == '54752_OF_RGB_GeoTIFF_2025_07_18.zip'
 
 
 def test_fetch_keeps_tiles_as_delivered_and_reprojects_only_another_crs(tmp_path):

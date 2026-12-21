@@ -37,12 +37,14 @@ class Tile:
 
 
 def url_name(url):
-    """File name of a URL: the last part of its path, or else the last query value
-    naming a file (a download script, e.g. .../dop20_download?file=x.tif)."""
+    """File name of a URL: the last part of its path, or, for a download script
+    (.../dop20_download?file=x.tif, index.php?...&f=x.zip), the query value
+    naming a raster or a zip."""
     u = urllib.parse.urlparse(url)
     name = os.path.basename(urllib.parse.unquote(u.path))
-    if '.' not in name:
-        name = next((v for _, v in reversed(urllib.parse.parse_qsl(u.query)) if '.' in v), name)
+    if not name.lower().endswith(RASTER_EXT + ('.zip',)):
+        name = next((os.path.basename(v) for _, v in reversed(urllib.parse.parse_qsl(u.query))
+                     if v.lower().endswith(RASTER_EXT + ('.zip',))), name)
     return name
 
 
