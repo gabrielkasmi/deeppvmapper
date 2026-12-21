@@ -27,6 +27,7 @@ support countries outside France.
 | Germany, Mecklenburg-Vorpommern | `de-mv` | Kreis, NUTS-3 (`DE803` Rostock) | LAiV DOP20, 20 cm | LAiV DOM1 | validated on five zones |
 | Poland | `pl` | subregion, NUTS-3 (`PL911` Miasto Warszawa) | GUGiK orthophotomap, 25 cm | GUGiK NMPT | validated on five zones |
 | Germany, North Rhine-Westphalia | `de-nw` | Kreis, NUTS-3 (`DEA23` Köln) | Geobasis NRW DOP10, 10 cm | DOM1 (Geobasis NRW) | validated on five zones |
+| Belgium, Brussels-Capital Region | `be-bru` | commune, NIS code (`21004` Bruxelles / Brussel) | UrbIS orthophoto, 5 cm | DHMV II (Flanders, covers Brussels) | validated on five zones |
 
 Sources, layers and licences country by country: [Country equivalences](countries.md).
 A country missing, or a service that broke or moved: see
@@ -94,6 +95,9 @@ docker run --gpus all -v $WS:/workspace -e REGION=pl -e DEPTS="PL911:2024" \
 # year, which varies by area: 2025 here)
 docker run --gpus all -v $WS:/workspace -e REGION=de-nw -e DEPTS="DEA23:2025" \
     -e BBOX=6.88,50.88,7.05,50.99 $IMAGE
+
+# Belgium, Brussels-Capital Region: Schaerbeek
+docker run --gpus all -v $WS:/workspace -e REGION=be-bru -e DEPTS="21015:2024" $IMAGE
 ```
 
 Options, as environment variables (`-e`):
@@ -157,6 +161,7 @@ its own polygon file (`{url, id}`).
 | `file-list` | one file per grid cell, named in a folder listing (HTML, XML, JSON) with the cell (`x`, `y`) and the year in the name (`pattern`, a regex); the newest file of the year or before per cell; conformed to RGB GeoTIFF | `de-nw` (Geobasis NRW DOP10, 1 km JP2) |
 | `zip-index` | tiles inside a large zip per zone or per group of zones (`urls` keyed by zone code or prefix), read with HTTP range requests, or with `whole: true` downloaded once into `downloads_dir` (servers without range requests); tiles picked with the zip's tile index, or by their extent; reprojected to the working CRS | `us-nyc` (one zip per borough), `be-wal` (one zip per province, `whole`) |
 | `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
+| `wcs` | an OGC WCS 2.0 coverage (GeoServer) cut into a grid of tiles in the profile CRS, one GetCoverage per cell at the native resolution (RGB, JPEG-compressed GeoTIFF); a cell outside the coverage (404) skipped | `be-bru` (UrbIS orthophoto 5 cm, 250 m tiles) |
 | `none` | the tiles are already in `source_images_dir` | any |
 
 ```
@@ -226,6 +231,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `de-mv` | LAiV DOP20 20 cm, `grid` | Kreis (NUTS-3) | `de-mv`: DOM1 | ALKIS (WFS, GML, buildings); car parks and PV plants from OSM |
 | `pl` | GUGiK orthophotomap 25 cm, `gugik-orto` | subregion (NUTS-3) | `pl`: NMPT (GUGiK) | OSM |
 | `de-nw` | Geobasis NRW DOP10 10 cm, `file-list` | Kreis (NUTS-3) | `de-nw`: DOM1 | ALKIS (WFS in GML, buildings); car parks and PV plants from OSM |
+| `be-bru` | UrbIS orthophoto 5 cm, `wcs` | commune (NIS code) | `be-flanders`: DHMV II DSM | UrbIS buildings (WFS); car parks and PV plants from OSM |
 
 ### Outputs
 

@@ -15,10 +15,11 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv', 'be-wal', 'es', 'be-vlg', 'pl', 'de-nw'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-mv', 'be-wal', 'es',
+                                  'be-vlg', 'pl', 'de-nw', 'be-bru'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
-    assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
+    assert r.crs and r.gsd in (0.05, 0.075, 0.08, 0.1, 0.15, 0.2, 0.25)     # declared native GSD
     for role in region.ROLES:
         for l in r.layers(role, zone='13', cache_dir=str(tmp_path)):
             assert l.kind in ('wfs', 'arcgis', 'osm', 'download', 'catastro-atom') and l.cache_name
@@ -340,6 +341,34 @@ def test_grid_download_skips_missing_tiles(tmp_path, monkeypatch):
     assert len(asked) == 2 and asked[0].startswith('https://basisdata.nl/bm-2026-ortho/')
     with pytest.raises(RuntimeError, match='no tile URL'):
         sources.download_grid(spec, 28992, 2019, geom, str(tmp_path))
+
+
+def test_wcs_download_one_getcoverage_per_cell(tmp_path, monkeypatch):
+    import sources, sources_wcs
+    from pyproj import Transformer
+    tr = Transformer.from_crs(31370, 4326, always_xy=True)
+    geom = shapely.ops.transform(tr.transform, box(149010, 170010, 149490, 170260))
+    asked = []
+
+    def fake_stream(url, path, **kw):
+        asked.append(url)
+        if 'X(149250,149500)' in url:
+            return False          # 404: outside the coverage
+        if 'Y(170250,170500)' in url:
+            raise RuntimeError('HTTPError 500')     # inside the extent, no data
+        open(path, 'wb').write(b'II*\x00rest')
+        return True
+
+    monkeypatch.setattr(sources, '_download_stream', fake_stream)
+    monkeypatch.setattr(sources_wcs, '_no_data', lambda url: True)
+    spec = region.load_region({'region': 'be-bru'}).download
+    sources_wcs.download(spec, 31370, 2024, geom, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ['urbisgrid__Ortho2024EO_149000_170000.tif']
+    assert len(asked) == 4 and 'coverageId=urbisgrid__Ortho2024EO' in asked[0]
+    assert 'subset=X(149000,149250)&subset=Y(170000,170250)' in asked[0]
+    assert 'rangesubset=RED_BAND,GREEN_BAND,BLUE_BAND' in asked[0]
+    with pytest.raises(RuntimeError, match='no WCS coverage'):
+        sources_wcs.download(spec, 31370, 2019, geom, str(tmp_path))
 
 
 def test_grid_tile_name_from_path_or_query():

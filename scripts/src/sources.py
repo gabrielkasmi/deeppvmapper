@@ -32,6 +32,8 @@ region profile.
                tiles in a large zip (read remotely, or downloaded once), or a tile index (file
                or ArcGIS layer) with a link per tile; tiles in another CRS are
                reprojected to the working one (sources_tiles.py)
+  wcs          an OGC WCS 2.0 coverage cut into a grid of tiles, one
+               GetCoverage per cell (sources_wcs.py)
   none         tiles already in source_images_dir
 
 Every source writes to the same layout, read by imagery.RasterFolderIndex
@@ -239,6 +241,11 @@ def download(region, zone, year, output_dir, bbox=None):
         from sources_listing import download as download_listing
         return download_listing(spec, region.crs, region.bands, year,
                                 zone_geom if zone_geom is not None else shapely.box(*bbox), output_dir)
+    if kind == 'wcs':
+        import shapely
+        from sources_wcs import download as download_wcs
+        return download_wcs(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
+                            output_dir)
     if kind in ('zip-index', 'tile-index'):
         import shapely
         import sources_tiles as st
@@ -247,5 +254,5 @@ def download(region, zone, year, output_dir, bbox=None):
             return st.download_zip_index(spec, region.crs, region.bands, year, zone, geom, output_dir,
                                        region.downloads_dir)
         return st.download_tile_index(spec, region.crs, region.bands, year, geom, output_dir)
-    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, wms, vlaanderen, gugik-orto, file-list, '
-                     'zip-index, tile-index, none)'.format(kind))
+    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, wms, wcs, vlaanderen, '
+                     'gugik-orto, file-list, zip-index, tile-index, none)'.format(kind))

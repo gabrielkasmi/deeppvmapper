@@ -28,6 +28,7 @@ The inputs of each supported country, one row per country profile
 | Germany, Mecklenburg-Vorpommern (`de-mv`) | LAiV-MV (GeoBasis-DE/M-V, geodaten-mv.de) | EPSG:25833, ETRS89 / UTM 33N | validated on five zones |
 | Poland (`pl`) | GUGiK (geoportal.gov.pl) | EPSG:2180, ETRF2000-PL / CS92 (PL-1992) | validated on five zones |
 | Germany, North Rhine-Westphalia (`de-nw`) | Geobasis NRW (opengeodata.nrw.de) | EPSG:25832, ETRS89 / UTM 32N | validated on five zones |
+| Belgium, Brussels-Capital Region (`be-bru`) | urban.brussels / Paradigm (UrbIS, geoservices.irisnet.be) | EPSG:31370, Belgian Lambert 72 | validated on five zones |
 
 ## Imagery
 
@@ -48,6 +49,7 @@ All are read at their native GSD, without resampling.
 | Mecklenburg-Vorpommern | LAiV DOP20 (RGBI, true orthophotos), 4 bands | 0.20 m | 2 km GeoTIFF, uncompressed (~420 MB) | `grid`: 2 km cells intersecting the zone, from the INSPIRE ATOM download (`dop20_download?file=...`) | CC BY 4.0 |
 | Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage); 5-10 cm in the cities flown so | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `gugik-orto`: sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
 | North Rhine-Westphalia | Geobasis NRW DOP10, 4 bands (RGBI) | 0.10 m | 1 km JP2 (10 000 px, ~30 MB), flight year in the file name, varying by area | `file-list`: the cells of the zone read from the folder listing, the newest flight of the year or before, 3 tiles at a time | dl-de/zero-2-0 |
+| Brussels | UrbIS orthophoto (true ortho, September) | 0.05 m | 250 m tiles cut from the coverage, JPEG GeoTIFF (~5 MB) | `wcs`: one GetCoverage per 250 m cell of the urbisgrid WCS (RGB, JPEG), 6 at a time | CC0 |
 
 ## Zone
 
@@ -66,6 +68,7 @@ All are read at their native GSD, without resampling.
 | Mecklenburg-Vorpommern | Kreis | NUTS-3 (`DE803` … `DE80O`, 8 Kreise) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="DE803:2024" REGION=de-mv` |
 | Poland | subregion (podregion) | NUTS-3 (`PL213` … `PL926`, 73 subregions) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="PL911:2024" REGION=pl` |
 | North Rhine-Westphalia | Kreis / kreisfreie Stadt | NUTS-3 (`DEA11` … `DEA5C`, 53 units) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="DEA23:2025" REGION=de-nw` |
+| Brussels | commune (19) | NIS code (`21001` … `21019`; `21004` Bruxelles / Brussel) | UrbIS municipalities (WFS, CC0) | `DEPTS="21004:2024" REGION=be-bru` |
 
 Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 
@@ -86,6 +89,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | Mecklenburg-Vorpommern | `de-mv`: LAiV DOM1 (WCS), 1 m | whole Land | none | none | tilt imputed (median of the run) |
 | Poland | `pl`: NMPT of GUGiK (WCS, ASCII grid), 0.5 m | whole country | none | none | tilt imputed (median of the run) |
 | North Rhine-Westphalia | `de-nw`: DOM1 of Geobasis NRW (WCS), 1 m | whole Land | none | none | tilt imputed (median of the run) |
+| Brussels | `be-flanders`: DHMV II DSM (Digitaal Vlaanderen WCS), 1 m, 2013-2015 | whole region (DHMV II covers Brussels) | none | none | tilt imputed (median of the run) |
 
 Every surface model is split into roof planes.
 
@@ -116,6 +120,7 @@ country gets it. The sources of a role are combined with OR.
 | Mecklenburg-Vorpommern | ALKIS `adv:AX_Gebaeude` (LAiV WFS, NAS GML), alone; no date | OSM | OSM | OSM | ALKIS: WFS per tile (GML only, up to 30000 features, no paging); CC BY 4.0 |
 | Poland | OSM `building=*` | OSM | OSM | OSM | none used (BDOT10k and the cadastre are served per county, no national WFS) |
 | North Rhine-Westphalia | ALKIS `ave:GebaeudeBauwerk` (ALKIS vereinfacht WFS, GML), alone; no date | OSM | OSM | OSM | ALKIS: WFS per tile (GML, pages of 5000); dl-de/zero-2-0 |
+| Brussels | UrbIS `urbisvector:Buildings` (WFS), alone; no date | OSM | OSM | OSM | UrbIS: WFS per tile (no page cap); CC0 |
 
 OSM comes from the Geofabrik extract of the country (French regions,
 `europe/switzerland`, `europe/netherlands`, `europe/estonia`, `europe/belgium`,
@@ -206,3 +211,10 @@ codes to extracts).
   newest tile of that year or before). The ALKIS WFS serves GML only
   (`output_format`), read with GDAL; buildings include building parts and
   structures (roofs over car parks, for instance).
+
+- **Brussels**: the orthophoto is published as a WCS coverage, not as
+  tiles: the tiles are cut on the fly (250 m, a 1 km tile times out at the
+  server), ~6 s per tile with 6 at a time. At 5 cm, the finest imagery of the
+  supported countries, a km² holds 16 times the pixels of the BD ORTHO. The
+  DSM (DHMV II, Flanders) predates recent buildings. The whole region is one
+  NUTS-3 unit (BE100), hence the communes as zones.

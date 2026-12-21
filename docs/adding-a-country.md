@@ -48,6 +48,7 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 | tiles on a regular grid at a templated URL | `grid` | `nl` |
 | a tile index (shapefile or ArcGIS layer) with a link per tile | `tile-index` | `us-ma`, `us-ct` |
 | a WMS only (GeoTIFF GetMap) | `wms` | `es` |
+| a WCS coverage, no tiles | `wcs` | `be-bru` |
 | big zips holding the tiles (with an index, or georeferenced tiles) | `zip-index` (`whole: true` if the server has no range requests) | `us-nyc`, `be-wal` |
 | something else | new module | `ee-maaamet` (`sources_ee.py`) |
 

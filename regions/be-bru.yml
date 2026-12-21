@@ -1,0 +1,63 @@
+# Region profile: Brussels-Capital Region (Belgium), UrbIS (urban.brussels / Paradigm).
+#
+# Imagery: the UrbIS orthophoto, 5 cm, RGB, CC0, served by the urbisgrid
+# GeoServer as a WCS 2.0 coverage per year in Belgian Lambert 72 (no tile
+# download). Cut into 250 m tiles, one GetCoverage each (a 1 km tile times
+# out), as JPEG-compressed GeoTIFFs. 2024: two flights (East-West and
+# North-South axes, 20-21 Sept.); the East-West one is used. Checked on
+# 2026-12-21.
+
+name        : be-bru
+description : Brussels-Capital Region, UrbIS orthophoto 5 cm (WCS), UrbIS buildings (WFS), DHMV II DSM + OSM
+
+crs : 31370                       # BD72 / Belgian Lambert 72
+
+# A zone is one of the 19 communes, by its NIS code (21004 Bruxelles /
+# Brussel, 21001 Anderlecht, 21015 Schaerbeek, 21016 Uccle...), polygons from
+# the UrbIS WFS (CC0). The whole region is one NUTS-3 unit (BE100).
+zone :
+  label     : commune (NIS code)
+  normalize : upper
+  polygons  : {url: 'https://geoservices-vector.irisnet.be/geoserver/urbisvector/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=urbisvector:Municipalities&outputFormat=application/json', id: NISCODE, prefix: '21'}
+
+imagery :
+  gsd        : 0.05               # native GSD (m), declared, read as is
+  tile_index : raster-folder
+  bands      : [1, 2, 3]
+  download :
+    kind      : wcs
+    url       : https://geoservices-grid.irisnet.be/geoserver/urbisgrid/ows
+    coverages :
+      2023 : urbisgrid__Ortho2023
+      2024 : urbisgrid__Ortho2024EO
+    size_m    : 250               # 5000 x 5000 px, ~5 MB, ~30 s for the server
+    workers   : 6
+
+dsm :
+  primary      : be-flanders      # DHMV II DSM 1 m (2013-2015), Digitaal Vlaanderen: covers Brussels too
+  fallback     : none
+  date_column  : null
+  default_tilt : null
+
+osm :
+  extract : europe/belgium
+
+# Reference layers. UrbIS buildings from the UrbIS vector WFS (CC0, no page
+# cap below 1,000,000, east-north axis order). Car parks and PV plants from OSM.
+layers :
+  buildings :
+    - kind     : wfs
+      url      : https://geoservices-vector.irisnet.be/geoserver/urbisvector/wfs
+      typename : urbisvector:Buildings
+      geometry : geom
+      id       : INSPIRE_ID
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out)
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}
