@@ -21,6 +21,7 @@ support countries outside France.
 | United States, New York City | `us-nyc` | borough, county FIPS (`36081` Queens) | NYS orthoimagery, 15 cm | none (tilt imputed) | pipeline tested |
 | United States, Massachusetts | `us-ma` | county FIPS (`25025` Suffolk, Boston) | MassGIS, 15 cm | none (tilt imputed) | pipeline tested |
 | United States, Connecticut | `us-ct` | planning region FIPS (`09170` South Central) | CT ECO, 7.5 cm | CT ECO 2023 LiDAR | pipeline tested |
+| Germany, North Rhine-Westphalia | `de-nw` | Kreis, NUTS-3 (`DEA23` Köln) | Geobasis NRW DOP10, 10 cm | DOM1 (Geobasis NRW) | validated on five zones |
 
 Sources, layers and licences country by country: [Country equivalences](countries.md).
 A country missing, or a service that broke or moved: see
@@ -60,6 +61,11 @@ docker run --gpus all -v $WS:/workspace -e REGION=us-ma -e DEPTS="25025:2025" $I
 # ~520 MB per km²: a bbox keeps the download small)
 docker run --gpus all -v $WS:/workspace -e REGION=us-ct -e DEPTS="09170:2023" \
     -e BBOX=-72.94,41.295,-72.91,41.32 $IMAGE
+
+# Germany, North Rhine-Westphalia: central Köln (the year caps the flight
+# year, which varies by area: 2025 here)
+docker run --gpus all -v $WS:/workspace -e REGION=de-nw -e DEPTS="DEA23:2025" \
+    -e BBOX=6.88,50.88,7.05,50.99 $IMAGE
 ```
 
 Options, as environment variables (`-e`):
@@ -117,6 +123,7 @@ its own polygon file (`{url, id}`).
 | `stac` | STAC items intersecting the zone, assets downloaded (COG / GeoTIFF) | `ch` (SWISSIMAGE 10 cm) |
 | `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
+| `file-list` | one file per grid cell, named in a folder listing (HTML, XML, JSON) with the cell (`x`, `y`) and the year in the name (`pattern`, a regex); the newest file of the year or before per cell; conformed to RGB GeoTIFF | `de-nw` (Geobasis NRW DOP10, 1 km JP2) |
 | `zip-index` | tiles inside a large remote zip, selected with the tile index inside it, read with HTTP range requests (not the whole archive); reprojected to the working CRS | `us-nyc` (NYS orthoimagery, one zip per borough) |
 | `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
 | `none` | the tiles are already in `source_images_dir` | any |
@@ -158,7 +165,8 @@ not depend on the GSD.
 - **Reference layers**, per role (`buildings`, `parkings`, `solar_farms`,
   `rooftop_plants`). What a role means is common to every country; how a
   country serves it is set by the profile:
-    - `wfs`: an OGC WFS 2.0 service, queried by bbox (France: BD TOPO);
+    - `wfs`: an OGC WFS 2.0 service, queried by bbox (France: BD TOPO),
+      in GeoJSON or, with `output_format`, GML (North Rhine-Westphalia: ALKIS);
     - `download`: the same, on a national dataset a country only publishes
       as a file (Switzerland: swissTLM3D, a 10 GB GeoPackage). Downloaded once
       into `downloads_dir`, kept across zones and runs, then read by bbox;
@@ -179,6 +187,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `us-nyc` | NYS orthoimagery 15 cm, `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
 | `us-ma` | MassGIS 15 cm, `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
 | `us-ct` | CT ECO 7.5 cm, `tile-index` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
+| `de-nw` | Geobasis NRW DOP10 10 cm, `file-list` | Kreis (NUTS-3) | `de-nw`: DOM1 | ALKIS (WFS in GML, buildings); car parks and PV plants from OSM |
 
 ### Outputs
 

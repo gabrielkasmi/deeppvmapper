@@ -22,6 +22,7 @@ The inputs of each supported country, one row per country profile
 | United States, New York City (`us-nyc`) | NYS ITS GIS | EPSG:6347, UTM 18N | pipeline tested (Queens) |
 | United States, Massachusetts (`us-ma`) | MassGIS | EPSG:6348, UTM 19N | pipeline tested (Boston) |
 | United States, Connecticut (`us-ct`) | CT ECO (UConn, CT DEEP) | EPSG:6347, UTM 18N | pipeline tested (New Haven) |
+| Germany, North Rhine-Westphalia (`de-nw`) | Geobasis NRW (opengeodata.nrw.de) | EPSG:25832, ETRS89 / UTM 32N | validated on five zones |
 
 ## Imagery
 
@@ -36,6 +37,7 @@ All are read at their native GSD, without resampling.
 | New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
+| North Rhine-Westphalia | Geobasis NRW DOP10, 4 bands (RGBI) | 0.10 m | 1 km JP2 (10 000 px, ~30 MB), flight year in the file name, varying by area | `file-list`: the cells of the zone read from the folder listing, the newest flight of the year or before, 3 tiles at a time | dl-de/zero-2-0 |
 
 ## Zone
 
@@ -48,6 +50,7 @@ All are read at their native GSD, without resampling.
 | New York City | borough | county FIPS (`36005`, `36047`, `36061`, `36081`, `36085`) | US Census cartographic boundaries 2023 | `DEPTS="36081:2024" REGION=us-nyc` |
 | Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `DEPTS="25025:2025" REGION=us-ma` |
 | Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `DEPTS="09170:2023" REGION=us-ct` |
+| North Rhine-Westphalia | Kreis / kreisfreie Stadt | NUTS-3 (`DEA11` … `DEA5C`, 53 units) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="DEA23:2025" REGION=de-nw` |
 
 Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 
@@ -62,6 +65,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | New York City | none | — | none | none | `default_tilt`: 10° (flat roofs dominate) |
 | Massachusetts | none | — | none | none | `default_tilt`: 25° |
 | Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
+| North Rhine-Westphalia | `de-nw`: DOM1 of Geobasis NRW (WCS), 1 m | whole Land | none | none | tilt imputed (median of the run) |
 
 Every surface model is split into roof planes.
 
@@ -86,10 +90,12 @@ country gets it. The sources of a role are combined with OR.
 | New York City | OSM `building=*` | OSM | OSM | OSM | none |
 | Massachusetts | OSM `building=*` | OSM | OSM | OSM | none |
 | Connecticut | OSM `building=*` | OSM | OSM | OSM | none |
+| North Rhine-Westphalia | ALKIS `ave:GebaeudeBauwerk` (ALKIS vereinfacht WFS, GML), alone; no date | OSM | OSM | OSM | ALKIS: WFS per tile (GML, pages of 5000); dl-de/zero-2-0 |
 
 OSM comes from the Geofabrik extract of the country (French regions,
 `europe/switzerland`, `europe/netherlands`, `europe/estonia`,
-`north-america/us/new-york`, `.../massachusetts`, `.../connecticut`).
+`north-america/us/new-york`, `.../massachusetts`, `.../connecticut`,
+`europe/germany/nordrhein-westfalen`).
 
 ## Notes
 
@@ -119,3 +125,9 @@ OSM comes from the Geofabrik extract of the country (French regions,
   region. CT ECO also publishes
   the 2023 state building footprints (2D) and 3D buildings, not used yet
   (buildings come from OSM).
+- **North Rhine-Westphalia**: only the current flight of each 1 km cell is
+  published, flown by parts of the Land over several years, so the year of
+  the tiles varies from one area to the next; the year asked is a cap (the
+  newest tile of that year or before). The ALKIS WFS serves GML only
+  (`output_format`), read with GDAL; buildings include building parts and
+  structures (roofs over car parks, for instance).
