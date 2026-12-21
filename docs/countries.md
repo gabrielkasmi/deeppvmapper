@@ -20,6 +20,7 @@ The inputs of each supported country, one row per country profile
 | Netherlands (`nl`) | Kadaster, Beeldmateriaal Nederland, PDOK | EPSG:28992, Amersfoort / RD New | validated on five zones |
 | Estonia (`ee`) | Maa- ja Ruumiamet (geoportaal.maaruum.ee), Estonian Environment Agency (ETAK) | EPSG:3301, L-EST97 | validated on five zones |
 | Spain (`es`) | IGN / CNIG (PNOA) | EPSG:25830, ETRS89 / UTM 30N | validated on five zones |
+| Belgium, Flanders (`be-vlg`) | Digitaal Vlaanderen (download.vlaanderen.be, geo.api.vlaanderen.be) | EPSG:3812, ETRS89 / Belgian Lambert 2008 | validated on five zones |
 | United States, New York City (`us-nyc`) | NYS ITS GIS | EPSG:6347, UTM 18N | pipeline tested (Queens) |
 | United States, Massachusetts (`us-ma`) | MassGIS | EPSG:6348, UTM 19N | pipeline tested (Boston) |
 | United States, Connecticut (`us-ct`) | CT ECO (UConn, CT DEEP) | EPSG:6347, UTM 18N | pipeline tested (New Haven) |
@@ -35,6 +36,7 @@ All are read at their native GSD, without resampling.
 | Netherlands | Beeldmateriaal HR orthophoto (winter, leafless) | 0.08 m (5 cm in part of the country) | 1 km GeoTIFF, YCbCr JPEG (~90 MB) | `grid`: 1 km cells intersecting the zone, templated URL | CC BY 4.0 |
 | Estonia | Maa- ja Ruumiamet orthophoto (spring, leafless) | 0.20 m (16 cm in towns, 25-40 cm in some rural sheets) | 5 km map sheets, zipped GeoTIFF (~200 MB) | `ee-maaamet`: per sheet, the file read from its listing page | Maa- ja Ruumiamet open data (attribution, data date) |
 | Spain | PNOA máxima actualidad (IGN mosaic, newest flight of each area) | 0.25 m (0.15 m in the areas flown since 2024-2025) | 600 m GeoTIFF cells cut from the WMS (deflate, ~25 MB at 15 cm) | `wms`: GetMap per cell of the zone, at the native resolution of the flight under it, 4 at a time | CC BY 4.0 (IGN) |
+| Flanders | Orthofotomozaïek, middenschalig, winteropnamen (winter, leafless), Flanders and Brussels | 0.15 m (0.25 m before 2022) | one zip per NGI 1:50 000 sheet (up to ~4.3 GB) of JP2 per 1:10 000 sheet (8 x 5 km), cut into 1 km GeoTIFF | `vlaanderen`: one order per sheet in the download application, the sheets of the zone downloaded whole | Modellicentie Gratis Hergebruik (open data) |
 | New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet) | public (NYS) |
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `tile-index`: index with one link per tile; 18N tiles reprojected | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `tile-index`: CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected | public |
@@ -48,6 +50,7 @@ All are read at their native GSD, without resampling.
 | Netherlands | COROP region | NUTS-3 (`NL111` … `NL423`, 40 regions) | same | `DEPTS="NL329:2026" REGION=nl` |
 | Estonia | NUTS-3 region | NUTS-3 (`EE001` … `EE00A`, 5 regions) | same | `DEPTS="EE008:2025" REGION=ee` |
 | Spain | province | NUTS-3 (`ES111` … `ES707`; peninsula and Balearics) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="ES300:2023" REGION=es` |
+| Flanders | arrondissement | NUTS-3 (`BE211` … `BE258`, 22 arrondissements) | same | `DEPTS="BE234:2026" REGION=be-vlg` |
 | New York City | borough | county FIPS (`36005`, `36047`, `36061`, `36081`, `36085`) | US Census cartographic boundaries 2023 | `DEPTS="36081:2024" REGION=us-nyc` |
 | Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `DEPTS="25025:2025" REGION=us-ma` |
 | Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `DEPTS="09170:2023" REGION=us-ct` |
@@ -63,6 +66,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | Netherlands | `nl-ahn`: AHN DSM (PDOK WCS), 0.5 m | whole country | none | none | tilt imputed (median of the run) |
 | Estonia | `lod2`: LOD2 building models (from the national LiDAR), roof faces under each polygon, in DeepPVMapper (`lod2.py`) | whole country (buildings in the models) | none | `lod2_date` (`als_aasta`) | `default_tilt`: 20° |
 | Spain | none | — | none | none | `default_tilt`: 20° |
+| Flanders | `be-flanders`: DHMV II DSM (WCS), 1 m, 2013-2015 | whole region | none | none | tilt imputed (median of the run) |
 | New York City | none | — | none | none | `default_tilt`: 10° (flat roofs dominate) |
 | Massachusetts | none | — | none | none | `default_tilt`: 25° |
 | Connecticut | `us-ct` (pypvroof ≥ 0.4.0): CT ECO 2023 LiDAR, maximum surface height, 1 m (US feet converted) | whole state | none | none (one flight, spring 2023) | tilt imputed (median of the run) |
@@ -88,12 +92,13 @@ country gets it. The sources of a role are combined with OR.
 | Netherlands | BAG `bag:pand` (PDOK WFS), alone; no date | OSM | OSM | OSM | BAG: WFS per tile (pages of 1000); CC0 |
 | Estonia | ETAK `etak:e_401_hoone_ka` (WFS), alone; no date | OSM | OSM | OSM | ETAK: WFS per tile; Estonian Environment Agency open data |
 | Spain | Catastro INSPIRE buildings (`catastro-atom`) OR OSM `building=*`; no date | OSM | OSM | OSM | Catastro: ATOM service, one GML zip per municipality (10-35 MB), downloaded once, read by bbox; free, attribution to the Dirección General del Catastro |
+| Flanders | GRB `GRB:GBG` (buildings on the ground, WFS), alone; no date | OSM | OSM | OSM | GRB: WFS per tile (pages of 10 000); Modellicentie Gratis Hergebruik |
 | New York City | OSM `building=*` | OSM | OSM | OSM | none |
 | Massachusetts | OSM `building=*` | OSM | OSM | OSM | none |
 | Connecticut | OSM `building=*` | OSM | OSM | OSM | none |
 
 OSM comes from the Geofabrik extract of the country (French regions,
-`europe/switzerland`, `europe/netherlands`, `europe/estonia`,
+`europe/switzerland`, `europe/netherlands`, `europe/estonia`, `europe/belgium`,
 `north-america/us/new-york`, `.../massachusetts`, `.../connecticut`); in
 Spain, of the autonomous community of the zone (`europe/spain/madrid`…:
 `osm.extract` maps NUTS-2 codes to extracts).
@@ -131,6 +136,13 @@ Spain, of the autonomous community of the zone (`europe/spain/madrid`…:
   The Basque Country and Navarre (own cadastres) rely on OSM. No open DSM at
   1 m or finer behind a web service (PNOA-LiDAR point clouds; MDS05 at
   5 m only).
+
+- **Flanders**: the download application gives no direct link: a file is
+  ordered (anonymous for open data, ready at once) then downloaded, and the
+  zips cannot be read by range, so a zone downloads its 1:50 000 sheets whole
+  (~4.3 GB each, ~5 MB/s): keep a zone inside one sheet when possible. The
+  DHMV II (2013-2015) predates many buildings: their tilt is imputed. The
+  mosaic also covers Brussels.
 - **United States**: the city and state building footprints were imported
   into OSM, so all reference layers come from OSM. No open high-resolution
   imagery was found on the West Coast (Los Angeles LARIAC: licensed to the

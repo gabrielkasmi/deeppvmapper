@@ -19,6 +19,7 @@ support countries outside France.
 | Netherlands | `nl` | COROP region, NUTS-3 (`NL329` Groot-Amsterdam) | Beeldmateriaal HR, 5-8 cm | AHN | validated on five zones |
 | Estonia | `ee` | NUTS-3 region (`EE001` Põhja-Eesti) | Maa- ja Ruumiamet, 20 cm | LOD2 building models | validated on five zones |
 | Spain | `es` | province, NUTS-3 (`ES300` Madrid) | PNOA máxima actualidad, 25 / 15 cm | none (tilt imputed) | validated on five zones |
+| Belgium, Flanders | `be-vlg` | arrondissement, NUTS-3 (`BE234` Gent) | Digitaal Vlaanderen winter mosaic, 15 cm | DHMV II | validated on five zones |
 | United States, New York City | `us-nyc` | borough, county FIPS (`36081` Queens) | NYS orthoimagery, 15 cm | none (tilt imputed) | pipeline tested |
 | United States, Massachusetts | `us-ma` | county FIPS (`25025` Suffolk, Boston) | MassGIS, 15 cm | none (tilt imputed) | pipeline tested |
 | United States, Connecticut | `us-ct` | planning region FIPS (`09170` South Central) | CT ECO, 7.5 cm | CT ECO 2023 LiDAR | pipeline tested |
@@ -54,6 +55,10 @@ docker run --gpus all -v $WS:/workspace -e REGION=ee -e DEPTS="EE001:2025" \
 # Spain: Madrid (the city; 2023 = year of the newest PNOA flight there)
 docker run --gpus all -v $WS:/workspace -e REGION=es -e DEPTS="ES300:2023" \
     -e BBOX=-3.75,40.38,-3.63,40.47 $IMAGE
+
+# Belgium, Flanders: Gent (one 1:50 000 map sheet, ~4.3 GB, downloaded whole)
+docker run --gpus all -v $WS:/workspace -e REGION=be-vlg -e DEPTS="BE234:2026" \
+    -e BBOX=3.65,50.99,3.80,51.08 $IMAGE
 
 # United States, New York City: Queens
 docker run --gpus all -v $WS:/workspace -e REGION=us-nyc -e DEPTS="36081:2024" $IMAGE
@@ -123,6 +128,7 @@ its own polygon file (`{url, id}`).
 | `grid` | regular grid of tiles in the profile CRS at a templated URL (`{year}`, `{x}`, `{y}`: lower-left corner); the cells intersecting the zone, a cell without a tile (404) skipped | `nl` (Beeldmateriaal HR, 1 km GeoTIFF) |
 | `ee-maaamet` | Estonian orthophoto, 5 km map sheets; per sheet the newest flight of the year or before, the file name read from the sheet's listing page | `ee` (Maa- ja Ruumiamet, 20 cm GeoTIFF) |
 | `wms` | GeoTIFF cells (`size_m`) of a grid in the profile CRS cut from a WMS (GetMap `image/tiff`), each at the native resolution of the flight under it when a footprint layer gives it (`native`: GetFeatureInfo), else `gsd`; 4 at a time | `es` (PNOA máxima actualidad, IGN WMS) |
+| `vlaanderen` | Digitaal Vlaanderen download application: per NGI 1:50 000 sheet of the zone, an order then the zip, the JP2 of the 1:10 000 sheets read inside it and cut into 1 km tiles (blank ones dropped) | `be-vlg` (winter mosaic, 15 cm) |
 | `zip-index` | tiles inside a large remote zip, selected with the tile index inside it, read with HTTP range requests (not the whole archive); reprojected to the working CRS | `us-nyc` (NYS orthoimagery, one zip per borough) |
 | `tile-index` | a tile index with one download link per tile, as a zipped shapefile or an ArcGIS layer queried by the zone extent; several tiles at a time (`workers`), reprojected when needed | `us-ma` (MassGIS 2025, JP2 tiles), `us-ct` (CT ECO download grid, GeoTIFF tiles) |
 | `none` | the tiles are already in `source_images_dir` | any |
@@ -183,6 +189,7 @@ The layer-by-layer comparison of the profiles: [Country equivalences](countries.
 | `nl` | Beeldmateriaal HR 5-8 cm, `grid` | COROP region (NUTS-3) | AHN | BAG (WFS, buildings); car parks and PV plants from OSM |
 | `ee` | Maa- ja Ruumiamet 20 cm, `ee-maaamet` | NUTS-3 region | LOD2 building models (`lod2`, not pypvroof) | ETAK (WFS, buildings); car parks and PV plants from OSM |
 | `es` | PNOA máxima actualidad 25 / 15 cm, `wms` | province (NUTS-3) | none (tilt imputed) | Catastro (`catastro-atom`, buildings) + OSM; car parks and PV plants from OSM |
+| `be-vlg` | Digitaal Vlaanderen 15 cm, `vlaanderen` | arrondissement (NUTS-3) | DHMV II (`be-flanders`) | GRB (WFS, buildings); car parks and PV plants from OSM |
 | `us-nyc` | NYS orthoimagery 15 cm, `zip-index` | borough (county FIPS) | none (tilt imputed) | OSM |
 | `us-ma` | MassGIS 15 cm, `tile-index` | county (FIPS) | none (tilt imputed) | OSM |
 | `us-ct` | CT ECO 7.5 cm, `tile-index` | planning region (FIPS) | `us-ct`: 2023 LiDAR (pypvroof 0.4.0) | OSM |
