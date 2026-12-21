@@ -148,8 +148,7 @@ def gpu_readable(path):
     """nvImageCodec parses the JP2 header (not so the NRW RGBI JP2: 4 components declared greyscale)."""
     try:
         from nvidia import nvimgcodec
-        nvimgcodec.CodeStream(path)
-        return True
+        return nvimgcodec.CodeStream(path).width > 0      # lazy: the header is parsed here
     except Exception:
         return False
 
