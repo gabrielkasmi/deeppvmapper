@@ -1,0 +1,46 @@
+/* Floating "on this page" table of contents (opt-in: `toc: true` in a page's front matter).
+   Built at load by static/js/toc.js from the page's h2 / h3.sub / h3.subsection headings. */
+.page-toc {
+    position: fixed; top: 16px; right: 16px; z-index: 900; width: 250px; max-width: calc(100vw - 32px);
+    font-family: inherit; font-size: 0.84rem; line-height: 1.4;
+    opacity: 0; pointer-events: none; transform: translateY(-6px);
+    transition: opacity .2s ease, transform .2s ease;
+}
+.page-toc.is-visible { opacity: 1; pointer-events: auto; transform: none; }
+.page-toc-toggle {
+    display: flex; align-items: center; gap: 8px; margin-left: auto; cursor: pointer;
+    background: #fff; color: #2c3e50; border: 1px solid #dee2e6; border-radius: 999px;
+    padding: 7px 14px; font: inherit; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.08);
+}
+.page-toc-toggle:hover { background: #f8f9fa; }
+.page-toc-toggle svg { width: 14px; height: 14px; flex: none; }
+.page-toc-panel {
+    display: none; margin-top: 8px; background: #fff; border: 1px solid #e3e7ea; border-radius: 10px;
+    box-shadow: 0 6px 22px rgba(0,0,0,.12); padding: 10px 6px 10px 10px;
+    max-height: calc(100vh - 90px); overflow-y: auto; overscroll-behavior: contain;
+}
+.page-toc.is-open .page-toc-panel { display: block; }
+.page-toc ol { list-style: none; margin: 0; padding: 0; }
+.page-toc a {
+    display: block; padding: 5px 10px; border-left: 2px solid transparent; border-radius: 0 6px 6px 0;
+    color: #495057; text-decoration: none;
+}
+.page-toc a:hover { background: #f1f3f5; color: #1f2d3a; }
+.page-toc .l1 > a { font-weight: 600; color: #2c3e50; }
+.page-toc .l2 { display: none; margin: 0 0 4px 10px; }
+.page-toc li.is-current > .l2 { display: block; }
+.page-toc .l2 a { font-size: 0.8rem; padding: 3px 10px; color: #6c757d; }
+.page-toc a.is-active { border-left-color: #257de0; background: #eef5fd; color: #1c5fb0; }
+.page-toc .l2 a.is-active { font-weight: 600; }
+
+/* wide screens: docked and open by default (the reader can still fold it) */
+@media (min-width: 1700px) {
+    .page-toc { width: 260px; }
+}
+@media (max-width: 700px) {
+    .page-toc { top: 10px; right: 10px; }
+    .page-toc-panel { max-height: calc(100vh - 70px); }
+}
+@media print { .page-toc { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .page-toc { transition: none; } }
+.toc-target { scroll-margin-top: 24px; }
