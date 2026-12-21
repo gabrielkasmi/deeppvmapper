@@ -1,0 +1,66 @@
+# Region profile: North Rhine-Westphalia (Germany, Geobasis NRW).
+#
+# Imagery: the digital orthophotos DOP10 of Geobasis NRW, open data
+# (dl-de/zero-2-0), 10 cm, RGBI, one 1 km JPEG 2000 tile per cell in
+# ETRS89 / UTM 32N, listed at opengeodata.nrw.de. Only the current flight of
+# each cell is published (akt), the flight year in the file name (2022 to
+# 2026, flown by parts of the Land), so the tiles come from the folder listing
+# (file-list), not a URL template. The asked year is a cap: the newest tile of
+# the year or before. Checked on 2026-12-21.
+
+name        : de-nw
+description : Germany (North Rhine-Westphalia), Geobasis NRW DOP10 (10 cm), ALKIS (WFS), DOM1 + OSM
+
+crs : 25832                       # ETRS89 / UTM zone 32N
+
+# A zone is a Kreis or kreisfreie Stadt (NUTS-3 code, e.g. DEA23 Köln,
+# DEA33 Münster, DEA37 Steinfurt), or a bbox.
+zone :
+  label     : Kreis (NUTS-3)
+  normalize : upper
+  polygons  : {source: nuts3, prefix: DEA}
+
+imagery :
+  gsd        : 0.1                # native GSD (m), declared, read as is
+  tile_index : raster-folder
+  bands      : [1, 2, 3]          # RGBI: the infrared band is dropped
+  download :
+    kind    : file-list
+    listing : https://www.opengeodata.nrw.de/produkte/geobasis/lusat/akt/dop/dop_jp2_f10/
+    pattern : 'dop10rgbi_32_(?P<x>\d+)_(?P<y>\d+)_1_nw_(?P<year>\d{4})\.jp2'
+    unit_m  : 1000                # x, y of the file name: lower-left corner in km
+    size_m  : 1000
+    workers : 3
+
+dsm :
+  primary      : de-nw            # pypvroof: DOM1 of Geobasis NRW (WCS, 1 m, dl-de/zero-2-0)
+  fallback     : none
+  date_column  : null             # the WCS gives no acquisition date
+  default_tilt : null
+
+osm :
+  extract : europe/germany/nordrhein-westfalen
+
+# Reference layers. Buildings: ALKIS (the cadastre), simplified schema, from
+# the open WFS of Geobasis NRW (GML only, no GeoJSON; pages of 5000 checked),
+# every building and structure (Gebäude, Bauteil, roofs over car parks...).
+# Car parks and PV plants from OSM.
+layers :
+  buildings :
+    - kind          : wfs
+      url           : https://www.wfs.nrw.de/geobasis/wfs_nw_alkis_vereinfacht
+      typename      : ave:GebaeudeBauwerk
+      geometry      : geometrie
+      id            : oid
+      output_format : 'application/gml+xml; version=3.2'
+      page_size     : 5000
+  parkings :
+    - kind : osm
+      tags : {amenity: parking}
+  solar_farms :            # ground-mounted plants (filtered out): OSM only
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar}
+      not_tags : {location: [roof, rooftop]}
+  rooftop_plants :
+    - kind : osm
+      tags : {power: plant, 'plant:source': solar, location: [roof, rooftop]}
