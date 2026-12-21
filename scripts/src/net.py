@@ -118,7 +118,7 @@ def cached(url, downloads_dir, name=None, folder=False, progress=False):
             z = os.path.join(path, base)
             if save(url, z, progress=progress) is None:
                 raise HTTPError(url, 404)
-            if z.lower().endswith('.zip'):
+            if zipfile.is_zipfile(z):            # by content: a script URL (index.php?...) too
                 with zipfile.ZipFile(z) as zf:
                     zf.extractall(path)
                 os.remove(z)

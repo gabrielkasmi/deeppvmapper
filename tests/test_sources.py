@@ -115,6 +115,15 @@ def test_net_save_404_and_cached_once(tmp_path, monkeypatch):
     assert calls == ['http://h/missing.tif', 'http://h/a.tif']
 
 
+def test_net_cached_folder_unzips_a_script_url(tmp_path, monkeypatch):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('b.gdb/x', 'x')
+    monkeypatch.setattr(net, 'open_url', lambda url, **kw: io.BytesIO(buf.getvalue()))
+    d = net.cached('http://h/index.php?f=b.zip', str(tmp_path), name='lod2', folder=True)
+    assert sorted(os.listdir(d)) == ['.done', 'b.gdb']
+
+
 # ------------------------------------------------------------ files
 
 def test_files_grid_skips_missing_tiles(tmp_path, monkeypatch):
