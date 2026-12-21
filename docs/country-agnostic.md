@@ -151,8 +151,9 @@ its own polygon file (`{url, id}`).
 (`scripts/src/sources/`). A source is a catalogue listing the tiles of the
 zone; one loop fetches them (`workers` at a time, resuming a stopped
 download) and keeps each tile **as the source delivers it** (format,
-compression, bands, native resolution). Only a tile in another CRS is
-rewritten: reprojected at its native resolution into a lossless JPEG 2000.
+compression, bands, native resolution). Only two cases are rewritten, both
+losslessly: a tile in another CRS, reprojected at its native resolution into
+a lossless JPEG 2000, and an uncompressed GeoTIFF, compressed with Deflate.
 
 | `imagery.download.kind` | How | Used by |
 |---|---|---|

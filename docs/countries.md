@@ -33,7 +33,8 @@ The inputs of each supported country, one row per country profile
 ## Imagery
 
 All are read at their native GSD, without resampling, and kept as the
-source delivers them (only the tiles in another CRS are reprojected).
+source delivers them (only the tiles in another CRS are reprojected, and
+uncompressed GeoTIFFs compressed with Deflate, both losslessly).
 
 | Country | Product | Native GSD (`imagery.gsd`) | Tiles | Access (`imagery.download.kind`) | Licence |
 |---|---|---|---|---|---|
@@ -47,7 +48,7 @@ source delivers them (only the tiles in another CRS are reprojected).
 | New York City | NYS orthoimagery, 4 bands | 0.15 m | JP2 tiles of 2,500 ft, one zip per borough (Queens: 667 tiles, 6.7 GB) | `zip-index`: tiles of the zone read from the remote zip (range requests), reprojected from State Plane (US feet, lossless JP2) | public (NYS) |
 | Massachusetts | MassGIS orthoimagery (leaf-off) | 0.15 m (7.5 cm on Cape Cod) | 12,345 zipped JP2 tiles, UTM 18N / 19N | `files` (`index`): index with one link per tile; 18N tiles reprojected (lossless JP2) | free, attribution to MassGIS |
 | Connecticut | CT ECO orthoimagery (leaf-off), 4 bands | 0.075 m | 23,381 tiles of 2,500 ft (~760 m), zipped uncompressed GeoTIFF (~300 MB), CT State Plane (US feet) | `files` (`index`): CT ECO download grid (ArcGIS layer, one link per tile), 8 tiles at a time, reprojected (lossless JP2) | public |
-| Mecklenburg-Vorpommern | LAiV DOP20 (RGBI, true orthophotos), 4 bands | 0.20 m | 2 km GeoTIFF, uncompressed (~420 MB) | `files` (`grid`): 2 km cells intersecting the zone, from the INSPIRE ATOM download (`dop20_download?file=...`) | CC BY 4.0 |
+| Mecklenburg-Vorpommern | LAiV DOP20 (RGBI, true orthophotos), 4 bands | 0.20 m | 2 km GeoTIFF, uncompressed (~420 MB; kept with Deflate, ~200 MB) | `files` (`grid`): 2 km cells intersecting the zone, from the INSPIRE ATOM download (`dop20_download?file=...`) | CC BY 4.0 |
 | Poland | GUGiK orthophotomap (ortofotomapa) | 0.25 m (the national coverage); 5-10 cm in the cities flown so | 1:5000 map sheets (~2.3 x 2.2 km), GeoTIFF, YCbCr JPEG (~45 MB) | `files` (`index`): sheet index WFS (one layer per year), per place the newest RGB sheet of the year or before, 4 at a time | open data (GUGiK) |
 | North Rhine-Westphalia | Geobasis NRW DOP10, 4 bands (RGBI) | 0.10 m | 1 km JP2 (10 000 px, ~30 MB), flight year in the file name, varying by area | `files` (`listing`): the cells of the zone read from the folder listing, the newest flight of the year or before, 3 tiles at a time | dl-de/zero-2-0 |
 | Brussels | UrbIS orthophoto (true ortho, September) | 0.05 m | 250 m tiles cut from the coverage, Deflate GeoTIFF (lossless, ~48 MB) | `service` (`wcs`): one GetCoverage per 250 m cell of the urbisgrid WCS (RGB), 6 at a time | CC0 |

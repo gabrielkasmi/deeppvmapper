@@ -54,7 +54,8 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 
 Most countries are a profile only, without code (`de-mv`, `de-nw`, `pl`,
 `be-wal`). Tiles are kept as delivered (4-band tiles keep their bands, the
-pipeline reads `bands`); tiles in another CRS are reprojected to `crs`.
+pipeline reads `bands`); tiles in another CRS are reprojected to `crs`
+(lossless JPEG 2000), uncompressed GeoTIFFs compressed with Deflate.
 
 A **new imagery campaign** of a supported source is a new entry of the
 profile, not code: a year in `urls` (`grid`, `zip-index`), `coverages`
