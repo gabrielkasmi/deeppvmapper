@@ -15,7 +15,7 @@ import region
 
 # ------------------------------------------------------------ profiles
 
-@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct'])
+@pytest.mark.parametrize('name', ['fr', 'ch', 'nl', 'ee', 'us-nyc', 'us-ma', 'us-ct', 'de-nw'])
 def test_every_profile_loads_and_builds_its_layers(name, tmp_path):
     r = region.load_region({'region': name})
     assert r.crs and r.gsd in (0.075, 0.08, 0.1, 0.15, 0.2)     # declared native GSD
@@ -326,6 +326,32 @@ def test_ee_sheet_pick_newest_flight_of_the_year_or_before():
     assert sources_ee.pick(names, '63843', 2025) == ('63843_OF_RGB_GeoTIFF_2025_05_10-05_11.zip', 2025)
     assert sources_ee.pick(names, '63843', 2023) == ('63843_OF_RGB_GeoTIFF_2022_06_11.zip', 2022)
     assert sources_ee.pick(names, '63843', 2020) is None
+
+
+def test_file_list_download_picks_the_cells_of_the_zone(tmp_path, monkeypatch):
+    import io
+    import sources_listing
+    from pyproj import Transformer
+    listing = ('<files><file name="dop10rgbi_32_356_5642_1_nw_2024.jp2"/>'
+               '<file name="dop10rgbi_32_356_5642_1_nw_2026.jp2"/>'    # newer flight than asked: skipped
+               '<file name="dop10rgbi_32_357_5642_1_nw_2025.jp2"/>'
+               '<file name="dop10rgbi_32_359_5642_1_nw_2025.jp2"/>'    # outside the zone
+               '<file name="dop_meta.zip"/></files>')
+    saved, conformed = [], []
+    monkeypatch.setattr(sources_listing.st, '_open', lambda url: io.BytesIO(listing.encode()))
+    monkeypatch.setattr(sources_listing.st, '_save', lambda url, path: (saved.append(url), open(path, 'w').close(), path)[2])
+    monkeypatch.setattr(sources_listing.st, 'conform',
+                        lambda src, dst, crs, bands: (conformed.append(bands), open(dst, 'w').close()))
+    r = region.load_region({'region': 'de-nw'})
+    assert r.download['kind'] == 'file-list' and r.crs == 25832
+    tr = Transformer.from_crs(25832, 4326, always_xy=True)
+    geom = shapely.ops.transform(tr.transform, box(356200, 5642200, 357800, 5642800))
+    sources_listing.download(r.download, r.crs, r.bands, 2025, geom, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ['dop10rgbi_32_356_5642_1_nw_2024.tif', 'dop10rgbi_32_357_5642_1_nw_2025.tif']
+    assert saved[0] == r.download['listing'] + 'dop10rgbi_32_356_5642_1_nw_2024.jp2'
+    assert conformed == [[1, 2, 3]] * 2
+    with pytest.raises(RuntimeError, match='no file'):
+        sources_listing.download(r.download, r.crs, r.bands, 2020, geom, str(tmp_path))
 
 
 def test_ee_profile_imputes_the_tilt():

@@ -17,6 +17,8 @@ region profile.
                a cell without a tile (404) is skipped
   ee-maaamet   Estonian orthophoto, 5 km map sheets, the newest flight of the
                year or before for each sheet (sources_ee.py)
+  file-list    one file per grid cell named in a folder listing, the year in
+               the name, e.g. the NRW orthophotos (sources_listing.py)
   zip-index, tile-index
                tiles in a remote zip with a tile index, or a tile index (file
                or ArcGIS layer) with a link per tile; tiles in another CRS are
@@ -198,6 +200,11 @@ def download(region, zone, year, output_dir, bbox=None):
         from sources_ee import download as download_ee
         return download_ee(spec, region.crs, year, zone_geom if zone_geom is not None else shapely.box(*bbox),
                            output_dir)
+    if kind == 'file-list':
+        import shapely
+        from sources_listing import download as download_listing
+        return download_listing(spec, region.crs, region.bands, year,
+                                zone_geom if zone_geom is not None else shapely.box(*bbox), output_dir)
     if kind in ('zip-index', 'tile-index'):
         import shapely
         import sources_tiles as st
@@ -205,5 +212,5 @@ def download(region, zone, year, output_dir, bbox=None):
         if kind == 'zip-index':
             return st.download_zip_index(spec, region.crs, region.bands, year, zone, geom, output_dir)
         return st.download_tile_index(spec, region.crs, region.bands, year, geom, output_dir)
-    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, zip-index, '
-                     'tile-index, none)'.format(kind))
+    raise ValueError('unknown imagery source {!r} (ign-bdortho, stac, grid, ee-maaamet, file-list, '
+                     'zip-index, tile-index, none)'.format(kind))
