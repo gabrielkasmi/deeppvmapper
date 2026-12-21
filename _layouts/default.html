@@ -53,7 +53,7 @@
     <link rel="stylesheet" href="{{ root }}static/css/style.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     {%- if page.toc %}
-    <link rel="stylesheet" href="{{ root }}static/css/toc.css?v=1">
+    <link rel="stylesheet" href="{{ root }}static/css/toc.css?v=2">
     {%- endif %}
     {%- if page.head_include %}
     {% include {{ page.head_include }} %}
@@ -81,7 +81,7 @@
     {% include {{ page.scripts_include }} %}
     {%- endif %}
     {%- if page.toc %}
-    <script src="{{ root }}static/js/toc.js?v=1" defer></script>
+    <script src="{{ root }}static/js/toc.js?v=2" defer></script>
     {%- endif %}
 </body>
 </html>

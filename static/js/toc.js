@@ -80,7 +80,7 @@
     document.body.appendChild(nav);
 
     // ---- open / close ----
-    var docked = function () { return window.innerWidth >= 1700; };
+    var docked = function () { return window.innerWidth >= 1500; };
     function setOpen(o, remember) {
         nav.classList.toggle("is-open", o);
         btn.setAttribute("aria-expanded", o ? "true" : "false");
@@ -88,7 +88,7 @@
     }
     var saved = null;
     try { saved = localStorage.getItem(STORE); } catch (e) {}
-    setOpen(saved ? (saved === "open" && docked()) : docked(), false);
+    setOpen(saved === "closed" ? false : docked(), false);
     btn.addEventListener("click", function () { setOpen(!nav.classList.contains("is-open"), true); });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && nav.classList.contains("is-open") && !docked()) setOpen(false, false); });
     root.addEventListener("click", function (e) {
