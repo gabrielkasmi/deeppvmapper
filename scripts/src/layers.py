@@ -18,7 +18,9 @@ Kinds (one entry of a role in the region profile):
         geometry, for the CQL bbox), id, date, cql (server-side attribute
         filter, CQL / GeoServer flavour), where ({attribute: [values]},
         client-side), sort_by (paging order, default id), page_size,
-        srs (request CRS, default the working CRS), polygons_only
+        srs (request CRS, default the working CRS), polygons_only,
+        output_format (default application/json; a GML one for services
+        without GeoJSON, e.g. the German ALKIS WFS, read with GDAL)
   osm   tag filter on the region's OpenStreetMap extract: tags, not_tags
         (see osm.tag_matcher); all OSM layers come out of one pass
   download  same as wfs, on a national dataset a country only publishes as a
@@ -100,6 +102,21 @@ class VectorLayer:
         raise NotImplementedError
 
 
+def _gml_page(content):
+    """A GML GetFeature response as a GeoJSON-like page ({'features': [...]}), read with GDAL."""
+    import io
+    import json
+    import pyogrio
+    if b'ExceptionReport' in content[:2000]:
+        raise ValueError(content[:500].decode('utf-8', 'replace'))
+    if b':member>' not in content and b'featureMember' not in content:
+        return {'features': []}
+    try:
+        return json.loads(pyogrio.read_dataframe(io.BytesIO(content)).to_json(default=str))  # dates as text
+    except Exception as e:
+        raise ValueError('unreadable GML: {!r}'.format(e))
+
+
 def _north_first(epsg):
     """True when the CRS lists northing (or latitude) first, as EPSG:3301 or EPSG:4326."""
     from pyproj import CRS
@@ -119,6 +136,7 @@ class WFSLayer(VectorLayer):
         self.sort_by = spec.get('sort_by') or self.id_field
         self.page_size = int(spec.get('page_size', 5000))
         self.srs = int(spec.get('srs') or crs)
+        self.output_format = spec.get('output_format', 'application/json')
         self.timeout, self.retries, self.backoff = timeout, retries, backoff
         if self.srs != self.crs:
             from pyproj import Transformer
@@ -133,7 +151,7 @@ class WFSLayer(VectorLayer):
             try:
                 r = session.get(self.url, params=params, timeout=self.timeout)
                 if r.status_code == 200:
-                    return r.json()
+                    return r.json() if 'json' in self.output_format else _gml_page(r.content)
                 retryable = r.status_code == 429 or r.status_code >= 500
                 err = 'HTTP {}'.format(r.status_code)
             except (requests.RequestException, ValueError) as e:
@@ -152,7 +170,7 @@ class WFSLayer(VectorLayer):
         params = {
             'SERVICE': 'WFS', 'VERSION': '2.0.0', 'REQUEST': 'GetFeature',
             'TYPENAMES': self.typename, 'SRSNAME': 'EPSG:{}'.format(self.srs),
-            'OUTPUTFORMAT': 'application/json', 'PROPERTYNAME': self.properties,
+            'OUTPUTFORMAT': self.output_format, 'PROPERTYNAME': self.properties,
             'COUNT': self.page_size,
         }
         if self.sort_by:   # a stable order is required for consistent paging
