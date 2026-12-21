@@ -17,7 +17,7 @@ description : Belgium (Flanders), Digitaal Vlaanderen winter orthophoto 15 cm, G
 crs : 3812                        # ETRS89 / Belgian Lambert 2008, the CRS of the mosaic
 
 # A zone is an arrondissement (NUTS-3 code, e.g. BE211 Antwerpen, BE234 Gent,
-# BE242 Leuven, BE213 Turnhout, BE258 Ieper), or a bbox.
+# BE242 Leuven, BE213 Turnhout, BE253 Ieper), or a bbox.
 zone :
   label     : arrondissement (NUTS-3)
   normalize : upper
