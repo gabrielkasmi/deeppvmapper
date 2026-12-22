@@ -140,21 +140,8 @@ def _decode_tile_gdal(jp2_path, bands=(1, 2, 3)):
 
 
 def gpu_decodable(path, bands):
-    """
-    nvImageCodec decodes JP2 (nvJPEG2000) and JPEG-compressed GeoTIFF (nvTIFF +
-    nvJPEG), RGB in bands 1-3: anything else (Deflate or uncompressed GeoTIFF,
-    other bands) goes through GDAL. JPEG decoders differ by about one grey
-    level (colour conversion, chroma upsampling), as allowed by the standard.
-    """
-    if list(bands) != [1, 2, 3]:
-        return False
-    if path.lower().endswith('.jp2'):
-        return True
-    if path.lower().endswith(('.tif', '.tiff')):
-        import rasterio
-        with rasterio.open(path) as ds:
-            return ds.count == 3 and ds.compression is not None and ds.compression.name == 'jpeg'
-    return False
+    """nvJPEG2000 decodes JP2, RGB in bands 1-3: anything else (GeoTIFF, other bands) goes through GDAL."""
+    return path.lower().endswith('.jp2') and list(bands) == [1, 2, 3]
 
 
 def gpu_readable(path):
