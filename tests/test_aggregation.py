@@ -1,6 +1,9 @@
 """
-Characterization chain (LiDAR -> Correl -> imputation) and post-processing of
-Aggregation, with the online services mocked.
+Characterization chain (LiDAR -> Correl -> imputation) and post-processing,
+with the online services mocked.
+
+Tests the new module structure: characterization.py (Characterizer),
+postprocessing.py (PostProcessor), export.py (export).
 """
 import numpy as np
 import pandas as pd
@@ -9,6 +12,11 @@ import pytest
 from shapely.geometry import box
 
 import aggregation
+import characterization
+import postprocessing
+from characterization import Characterizer
+from export import COLUMNS, export
+from postprocessing import PostProcessor
 
 # 40 reference installations (20 m2, LiDAR ok) then the special cases
 N_REF = 40
@@ -79,7 +87,7 @@ class FakeServices:
 @pytest.fixture
 def services(monkeypatch):
     fake = FakeServices()
-    monkeypatch.setattr(aggregation, 'characterize_roofs', fake)
+    monkeypatch.setattr(characterization, 'characterize_roofs', fake)
     return fake
 
 
@@ -89,10 +97,17 @@ def config(**kw):
     return c
 
 
+def make_agg(**kw):
+    """Build an Aggregation with its Characterizer and PostProcessor."""
+    agg = aggregation.Aggregation(config(**kw), '0')
+    return agg
+
+
 @pytest.fixture
 def characterized(services):
-    agg = aggregation.Aggregation(config(), '0')
-    return agg, agg.characterize(polygons()), services
+    agg = make_agg()
+    df, ctx = agg.characterizer.characterize(polygons())
+    return agg, df, ctx, services
 
 
 def one(out, pid):
@@ -104,7 +119,7 @@ def one(out, pid):
 # ------------------------------------------------------------ characterization
 
 def test_lidar_rows(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, 0)
     assert (r.tilt, r.azimuth, r.tilt_method, r.azimuth_method) == (30., 180., 'lidar', 'lidar')
     assert r.lidar_date == '2022-05-01' and r.lidar_status == 'ok' and pd.isna(r.correl_status)
@@ -112,8 +127,8 @@ def test_lidar_rows(characterized):
 
 
 def test_unmeasured_plane_of_a_measured_polygon(services):
-    agg = aggregation.Aggregation(config(split_rules=False), '0')
-    out = agg.characterize(polygons())
+    agg = make_agg(split_rules=False)
+    out, _ = agg.characterizer.characterize(polygons())
     parts = out[out.polygon_id == SPLIT_PARTIAL].sort_values('part')
     assert len(parts) == 2 and (parts.n_parts == 2).all()
     assert parts.iloc[0].tilt_method == 'lidar'
@@ -125,7 +140,7 @@ def test_unmeasured_plane_of_a_measured_polygon(services):
 
 
 def test_correl_on_the_polygons_without_lidar(characterized):
-    _, out, services = characterized
+    _, out, _, services = characterized
     correl_calls = [c for c in services.calls if c[0] == 'fr-correl']
     assert len(correl_calls) == 1
     service, split, ids = correl_calls[0]
@@ -139,14 +154,14 @@ def test_correl_on_the_polygons_without_lidar(characterized):
 
 
 def test_flat_correl_plane_has_no_azimuth(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, CORREL_FLAT)
     assert r.tilt == 2. and r.tilt_method == 'correl'
     assert np.isnan(r.azimuth) and pd.isna(r.azimuth_method)   # undefined, not imputed
 
 
 def test_imputation_when_correl_fails(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, CORREL_FAIL)
     assert r.correl_status == 'multimodal'
     assert r.tilt == 30. and r.tilt_method == 'dpt_size_median'
@@ -154,13 +169,13 @@ def test_imputation_when_correl_fails(characterized):
 
 
 def test_fragment_not_sent_to_correl_but_imputed(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, FRAGMENT)
     assert pd.isna(r.correl_status) and r.tilt_method in ('dpt_size_median', 'dpt_median')
 
 
 def test_service_error_retried(characterized):
-    _, out, services = characterized
+    _, out, _, services = characterized
     r = one(out, RETRIED)
     assert r.tilt_method == 'lidar' and r.tilt == 20.
     lidar_calls = [c for c in services.calls if c[0] == 'fr-lidar']
@@ -168,35 +183,35 @@ def test_service_error_retried(characterized):
 
 
 def test_split_polygon_without_value_goes_back_to_the_original(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, SPLIT_EMPTY)                               # one row, original polygon
     assert r.n_parts == 1 and r.geometry.area == pytest.approx(20.)
     assert r.lidar_status == 'too_few_points' and r.tilt_method == 'correl'
 
 
 def test_correl_disabled(services):
-    agg = aggregation.Aggregation(config(dsm_fallback_service='none'), '0')
-    out = agg.characterize(polygons())
+    agg = make_agg(dsm_fallback_service='none')
+    out, _ = agg.characterizer.characterize(polygons())
     assert not [c for c in services.calls if c[0] == 'fr-correl']
     assert one(out, CORREL_OK).tilt_method == 'dpt_size_median'
 
 
 def test_no_imputation(services):
-    agg = aggregation.Aggregation(config(tilt_fallback='none', azimuth_fallback='none'), '0')
-    out = agg.characterize(polygons())
+    agg = make_agg(tilt_fallback='none', azimuth_fallback='none')
+    out, _ = agg.characterizer.characterize(polygons())
     r = one(out, CORREL_FAIL)
     assert np.isnan(r.tilt) and np.isnan(r.kWp) and pd.isna(r.tilt_method)
 
 
 def test_bad_option_rejected():
     with pytest.raises(ValueError):
-        aggregation.Aggregation(config(tilt_fallback='lut'), '0')
+        make_agg(tilt_fallback='lut')
     with pytest.raises(ValueError):
-        aggregation.Aggregation(config(solar_farm_filter='yes'), '0')
+        make_agg(solar_farm_filter='yes')
 
 
 def test_split_with_an_unmeasured_plane_merged_and_flagged(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, SPLIT_PARTIAL)                             # 'other': merged back, review
     assert r.split_category == 'other' and r.review == True and r.n_parts == 1   # noqa: E712
     assert (r.tilt, r.azimuth, r.tilt_method) == (30., 90., 'lidar')          # largest measured plane
@@ -205,7 +220,7 @@ def test_split_with_an_unmeasured_plane_merged_and_flagged(characterized):
 
 
 def test_max_split_kept_on_building_car_park_or_rooftop_plant(characterized, checks, monkeypatch):
-    agg, out, _ = characterized
+    agg, out, ctx, _ = characterized
     out.loc[out.polygon_id.isin([1, 2, 3, 4]), 'split_category'] = 'max'
     iid = {p: int(out.loc[out.polygon_id == p, 'installation_id'].iloc[0]) for p in (1, 2, 3, 4)}
     checks['off_building'] |= {iid[1], iid[2], iid[4]}      # 3 stays on a building
@@ -215,7 +230,7 @@ def test_max_split_kept_on_building_car_park_or_rooftop_plant(characterized, che
                         lambda by_tile, cache_dir, **kw: (
                             {k: k in rooftop for e in by_tile.values() for k, _ in e},
                             {'tiles_failed': []}))
-    kept_df = agg.postprocess(out)
+    kept_df = agg.postprocessor.postprocess(out, ctx)
     kept = set(kept_df.polygon_id)
     assert 1 not in kept                                    # off building / car park, no rooftop plant
     assert {2, 3, 4} <= kept                                # rooftop plant / building / car park
@@ -241,42 +256,42 @@ def checks(monkeypatch):
 
     monkeypatch.setattr(aggregation.buildings, 'flag_in_solar_farm', farms)
     monkeypatch.setattr(aggregation.buildings, 'flag_on_building', blds)
-    monkeypatch.setattr(aggregation.Aggregation, '_on_parking',
+    monkeypatch.setattr(PostProcessor, '_on_parking',
                         lambda self, df: [k in state['parking'] for k in df['installation_id']])
     return state
 
 
 def test_kwp_window_per_plane_without_upper_bound(characterized, checks):
-    agg, out, _ = characterized
+    agg, out, ctx, _ = characterized
     out.loc[out.polygon_id == 1, 'kWp'] = 500.                # large roof / carport: kept
-    kept = agg.postprocess(out)
+    kept = agg.postprocessor.postprocess(out, ctx)
     assert 1 in kept.polygon_id.values
     assert FRAGMENT not in kept.polygon_id.values             # 2 m2 -> below 1 kWp
     assert (kept.kWp > 1.0).all()
 
 
 def test_kwp_max_when_set(characterized, checks):
-    _, out, _ = characterized
-    agg = aggregation.Aggregation(config(kwp_max=36.1), '0')
+    agg, out, ctx, _ = characterized
+    agg2 = make_agg(kwp_max=36.1)
     out.loc[out.polygon_id == 1, 'kWp'] = 500.
-    assert 1 not in agg.postprocess(out).polygon_id.values
+    assert 1 not in agg2.postprocessor.postprocess(out, ctx).polygon_id.values
 
 
 def test_solar_farms_dropped(characterized, checks):
-    agg, out, _ = characterized
+    agg, out, ctx, _ = characterized
     iid = int(one(out, 2).installation_id)
     checks['farm'].add(iid)
-    kept = agg.postprocess(out)
+    kept = agg.postprocessor.postprocess(out, ctx)
     assert iid not in kept.installation_id.values
 
 
 def test_building_or_car_park_kept(characterized, checks):
-    agg, out, _ = characterized
+    agg, out, ctx, _ = characterized
     off, carport, unknown = (int(one(out, i).installation_id) for i in (3, 4, 5))
     checks['off_building'] |= {off, carport}
     checks['parking'].add(carport)
     checks['unknown_building'].add(unknown)
-    kept = agg.postprocess(out)
+    kept = agg.postprocessor.postprocess(out, ctx)
     ids = set(kept.installation_id)
     assert off not in ids                                     # off buildings, off car parks
     assert carport in ids and unknown in ids
@@ -288,16 +303,16 @@ def test_building_or_car_park_kept(characterized, checks):
 def test_is_carport_column():
     df = pd.DataFrame({'on_parking' : [True, True, False, None],
                        'on_building': [False, True, False, True]})
-    assert list(aggregation.Aggregation._is_carport(df)) == [True, False, False, None]
+    assert list(PostProcessor._is_carport(df)) == [True, False, False, None]
 
 
 def test_flag_mode_keeps_everything(characterized, checks):
-    _, out, _ = characterized
-    agg = aggregation.Aggregation(config(building_filter='flag', solar_farm_filter='flag'), '0')
+    _, out, ctx, _ = characterized
+    agg = make_agg(building_filter='flag', solar_farm_filter='flag')
     iid = int(one(out, 3).installation_id)
     checks['off_building'].add(iid)
     checks['farm'].add(int(one(out, 2).installation_id))
-    kept = agg.postprocess(out)
+    kept = agg.postprocessor.postprocess(out, ctx)
     assert iid in kept.installation_id.values
     assert (kept.in_solar_farm == True).sum() == 1             # noqa: E712
 
@@ -306,13 +321,14 @@ def test_flag_mode_keeps_everything(characterized, checks):
 
 def test_csv_and_geojson_have_the_same_columns(characterized, checks, tmp_path):
     import json
-    agg, out, _ = characterized
-    agg.outputs_dir, agg.output_tag = str(tmp_path), '0_2026'
-    agg.export(agg.postprocess(out))
+    agg, out, ctx, _ = characterized
+    df = agg.postprocessor.postprocess(out, ctx)
+    is_carport = agg.postprocessor._is_carport(df)
+    export(df, '0_2026', str(tmp_path), is_carport)
     csv = pd.read_csv(tmp_path / 'characteristics_0_2026.csv')
     gj = json.load(open(tmp_path / 'arrays_characteristics_0_2026.geojson'))
-    assert list(csv.columns) == aggregation.COLUMNS
-    assert list(gj['features'][0]['properties']) == aggregation.COLUMNS
+    assert list(csv.columns) == COLUMNS
+    assert list(gj['features'][0]['properties']) == COLUMNS
     assert len(gj['features']) == len(csv)
 
 
@@ -331,43 +347,44 @@ class FakeLayer:
 
 
 def test_car_parks_second_source_alone_when_first_unavailable(characterized, monkeypatch, tmp_path):
-    agg, out, _ = characterized
-    agg.temp_dir = str(tmp_path)
+    agg, out, ctx, _ = characterized
+    agg.postprocessor.temp_dir = str(tmp_path)
     layers = [FakeLayer('osm', fail=True), FakeLayer('topo', [out.geometry.iloc[0]])]
-    monkeypatch.setattr(agg, '_layers', lambda role: layers)
-    flags = agg._on_parking(out)
+    monkeypatch.setattr(agg.postprocessor, '_layers', lambda role: layers)
+    flags = agg.postprocessor._on_parking(out)
     assert flags[0] is True and not any(flags[1:])
 
 
 def test_car_parks_any_source(characterized, monkeypatch, tmp_path):
-    agg, out, _ = characterized
-    agg.temp_dir = str(tmp_path)
+    agg, out, ctx, _ = characterized
+    agg.postprocessor.temp_dir = str(tmp_path)
     ga, gb = out.geometry.iloc[0], out.geometry.iloc[1]
     layers = [FakeLayer('osm', [ga]), FakeLayer('topo', [gb])]
-    monkeypatch.setattr(agg, '_layers', lambda role: layers)
-    flags = agg._on_parking(out)
+    monkeypatch.setattr(agg.postprocessor, '_layers', lambda role: layers)
+    flags = agg.postprocessor._on_parking(out)
     assert flags[0] is True and flags[1] is True            # first source only / second only
     assert flags[2] is False
-    assert len(agg._park_geoms) >= 2                        # kept for the carport merge
+    assert len(agg.postprocessor._park_geoms) >= 2          # kept for the carport merge
 
 
 def test_kwp_linear():
-    assert aggregation.Aggregation(config(), '0').kwp_per_m2 == pytest.approx(0.1319)
-    agg = aggregation.Aggregation(config(kwp_per_m2=0.2), '0')
-    k = agg._kwp([10, np.nan])
+    agg = make_agg()
+    assert agg.characterizer.kwp_per_m2 == pytest.approx(0.1319)
+    agg = make_agg(kwp_per_m2=0.2)
+    k = agg.characterizer._kwp([10, np.nan])
     assert k[0] == pytest.approx(2.0) and np.isnan(k[1])
     # pypvroof's clustered regression: same values as pypvroof 0.2.2 (MetadataExtraction)
-    cl = aggregation.Aggregation(config(capacity_method='clustered'), '0')._kwp([3., 20., 120., 5000., np.nan])
+    cl = make_agg(capacity_method='clustered').characterizer._kwp([3., 20., 120., 5000., np.nan])
     assert cl[:4] == pytest.approx([0.4612, 3.0746, 15.5503, 647.9293], abs=1e-3)
     assert np.isnan(cl[4])
     with pytest.raises(ValueError):
-        aggregation.Aggregation(config(capacity_method='affine'), '0')
+        make_agg(capacity_method='affine')
 
 
 # ------------------------------------------------------------ max LiDAR tilt
 
 def test_too_steep_lidar_goes_to_correl(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, STEEP)
     assert r.lidar_status == 'too_steep' and r.tilt_method == 'correl'
     assert (r.tilt, r.azimuth, r.correl_status) == (20., 190., 'ok') and pd.isna(r.lidar_date)
@@ -375,16 +392,16 @@ def test_too_steep_lidar_goes_to_correl(characterized):
 
 
 def test_too_steep_lidar_and_correl_imputed(characterized):
-    _, out, _ = characterized
+    _, out, _, _ = characterized
     r = one(out, STEEP_BOTH)
     assert r.lidar_status == 'too_steep' and r.correl_status == 'too_steep'
-    assert r.tilt == 30. and r.tilt_method == 'dpt_size_median' and r.review == False  # noqa: E712  (tilt_method tells)
+    assert r.tilt == 30. and r.tilt_method == 'dpt_size_median' and r.review == False  # noqa: E712
     assert r.surface == pytest.approx(20 / np.cos(np.radians(30)))
 
 
 def test_max_lidar_tilt_disabled(services):
-    agg = aggregation.Aggregation(config(max_lidar_tilt=None), '0')
-    out = agg.characterize(polygons())
+    agg = make_agg(max_lidar_tilt=None)
+    out, _ = agg.characterizer.characterize(polygons())
     assert one(out, STEEP).tilt == 75. and one(out, STEEP).tilt_method == 'lidar'
 
 
@@ -409,10 +426,10 @@ def dated_checks(checks, monkeypatch):
 
 
 def test_building_newer_than_lidar_goes_to_correl(characterized, dated_checks):
-    agg, out, services = characterized
+    agg, out, ctx, services = characterized
     new, old = int(one(out, OUTDATED).installation_id), int(one(out, 8).installation_id)
     dated_checks['dates'] = {new: '2023-03-01', old: '2015-06-01'}
-    kept = agg.postprocess(out)
+    kept = agg.postprocessor.postprocess(out, ctx)
     assert dated_checks['calls'] == [True]
     r = one(kept, OUTDATED)
     assert r.lidar_status == 'updated' and r.tilt_method == 'correl' and r.correl_status == 'ok'
@@ -424,37 +441,37 @@ def test_building_newer_than_lidar_goes_to_correl(characterized, dated_checks):
 
 
 def test_building_newer_than_lidar_correl_fails_imputed(characterized, dated_checks):
-    agg, out, _ = characterized
+    agg, out, ctx, _ = characterized
     dated_checks['dates'] = {int(one(out, OUTDATED_FAIL).installation_id): '2024-01-10'}
-    r = one(agg.postprocess(out), OUTDATED_FAIL)
+    r = one(agg.postprocessor.postprocess(out, ctx), OUTDATED_FAIL)
     assert r.lidar_status == 'updated' and r.correl_status == 'multimodal'
     assert r.tilt_method == 'dpt_size_median' and r.tilt == 30. and r.review == False  # noqa: E712
 
 
 def test_bulk_day_ignored(characterized, dated_checks):
-    agg, out, services = characterized
+    agg, out, ctx, services = characterized
     n = len(services.calls)
     dated_checks['dates'] = {int(one(out, OUTDATED).installation_id): '2024-07-17'}
     dated_checks['bulk'] = {'2024-07-17'}
-    r = one(agg.postprocess(out), OUTDATED)
+    r = one(agg.postprocessor.postprocess(out, ctx), OUTDATED)
     assert r.lidar_status == 'ok' and r.tilt_method == 'lidar'
     assert len(services.calls) == n                          # no Correl query
 
 
 def test_kwp_window_applied_again(services, dated_checks):
-    agg = aggregation.Aggregation(config(kwp_min=3.0), '0')
-    out = agg.characterize(polygons())                       # LiDAR 30 deg: 3.05 kWp, kept
+    agg = make_agg(kwp_min=3.0)
+    out, ctx = agg.characterizer.characterize(polygons())    # LiDAR 30 deg: 3.05 kWp, kept
     dated_checks['dates'] = {int(one(out, OUTDATED).installation_id): '2023-03-01'}
-    kept = agg.postprocess(out)                              # Correl 15 deg: 2.73 kWp, dropped
+    kept = agg.postprocessor.postprocess(out, ctx)           # Correl 15 deg: 2.73 kWp, dropped
     assert OUTDATED not in kept.polygon_id.values and 8 in kept.polygon_id.values
 
 
 def test_outdated_check_off(characterized, dated_checks):
-    _, out, _ = characterized
-    agg = aggregation.Aggregation(config(lidar_outdated_check=False), '0')
-    agg._polygons, agg._tilt_ref = characterized[0]._polygons, characterized[0]._tilt_ref
+    agg, out, ctx, _ = characterized
+    agg2 = make_agg(lidar_outdated_check=False)
+    # share the context (polygons, tilt_ref) with the new postprocessor
     dated_checks['dates'] = {int(one(out, OUTDATED).installation_id): '2023-03-01'}
-    assert one(agg.postprocess(out), OUTDATED).lidar_status == 'ok'
+    assert one(agg2.postprocessor.postprocess(out, ctx), OUTDATED).lidar_status == 'ok'
     assert dated_checks['calls'] == [False]
 
 
@@ -464,21 +481,22 @@ def test_region_without_surface_model(monkeypatch, tmp_path):
     """Region without a surface model (dsm 'none'): no pypvroof call, every tilt from default_tilt."""
     def no_call(*a, **kw):
         raise AssertionError('no surface model should be queried')
-    monkeypatch.setattr(aggregation, 'characterize_roofs', no_call)
+    monkeypatch.setattr(characterization, 'characterize_roofs', no_call)
     agg = aggregation.Aggregation(config(region='ch', crs=2154, dsm_service='none',
                                          default_tilt=30, temp_dir=str(tmp_path)), 'zone-a')
-    monkeypatch.setattr(agg, '_layers', lambda role: [])           # no network
-    out = agg.characterize(polygons())
+    monkeypatch.setattr(agg.postprocessor, '_layers', lambda role: [])           # no network
+    out, ctx = agg.characterizer.characterize(polygons())
     assert (out.tilt == 30.0).all() and (out.tilt_method == 'default').all()
-    assert (out.lidar_status == aggregation.NO_SERVICE).all() and out.kWp.notna().all()
+    assert (out.lidar_status == characterization.NO_SERVICE).all() and out.kWp.notna().all()
     first = out.geometry.iloc[0]
-    monkeypatch.setattr(agg, '_layers', lambda role: [FakeLayer(role, [first] if role == 'buildings' else [])])
-    kept = agg.postprocess(out)
+    monkeypatch.setattr(agg.postprocessor, '_layers',
+                        lambda role: [FakeLayer(role, [first] if role == 'buildings' else [])])
+    kept = agg.postprocessor.postprocess(out, ctx)
     assert kept.loc[kept.installation_id == out.installation_id.iloc[0], 'on_building'].iloc[0] == True   # noqa: E712
     assert 'lidar_date' in kept and kept.lidar_date.isna().all()
 
 
 def test_zone_without_polygons_characterized_empty(services):
-    agg = aggregation.Aggregation(config(), '0')
-    out = agg.characterize(polygons().iloc[:0])
+    agg = make_agg()
+    out, _ = agg.characterizer.characterize(polygons().iloc[:0])
     assert len(out) == 0 and services.calls == []           # no service query

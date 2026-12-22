@@ -6,6 +6,7 @@ from shapely.geometry import box
 
 import carports
 import aggregation
+from postprocessing import PostProcessor
 
 
 def rows(specs):
@@ -63,8 +64,8 @@ def test_postprocess_merges_carports(monkeypatch):
     def on_parking(self, d):
         self._park_geoms = [box(-5, -5, 60, 10)]
         return [k != 2 for k in d['installation_id']]
-    monkeypatch.setattr(aggregation.Aggregation, '_on_parking', on_parking)
-    out = agg.postprocess(df)
+    monkeypatch.setattr(PostProcessor, '_on_parking', on_parking)
+    out = agg.postprocessor.postprocess(df, {})
     assert len(out) == 2
     cp = out[out.n_parts == 2].iloc[0]
     assert cp.kWp > 5 and np.isfinite(cp.lat) and cp.geometry.geom_type == 'MultiPolygon'
