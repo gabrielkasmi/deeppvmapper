@@ -1,8 +1,8 @@
 // DeepPVMapper MCP server
 //
-// Exposes the public OpenPVMapper PV-detection registry (see DATA_ACCESS.md
-// at the repo root) as MCP tools, so an LLM/agent can query real French
-// rooftop-solar detection data instead of guessing.
+// Exposes the public OpenPVMapper registry of rooftop / car-park canopy PV installations (release 2027.01) as
+// MCP tools, so an LLM/agent can query real French solar data instead of guessing. It only reads the public API
+// (PostgREST tables and RPCs, publishable key); see https://deeppvmapper.fr/content/data-documentation.html
 //
 // Deployed as a Supabase Edge Function; the MCP endpoint is /functions/v1/mcp/mcp.
 
@@ -12,10 +12,8 @@ import { Hono } from 'hono'
 
 // --- Config -------------------------------------------------------------
 //
-// Defaults match the public data contract in DATA_ACCESS.md. The key is a
-// Supabase "publishable" key: it is meant to be public and only grants
-// access to the read-only public resources described in that contract.
-// Override with `supabase secrets set` if the project or key ever changes.
+// The key is a Supabase "publishable" key: it is meant to be public and only grants access to the read-only
+// public resources. Override with `supabase secrets set` if the project or key ever changes.
 
 // This file runs under Deno (Supabase Edge Functions) and, via stdio.ts, under Node (used by the
 // Glama build). `readEnv` hides the difference.
@@ -29,22 +27,24 @@ const API_URL = readEnv('DEEPPVMAPPER_API_URL') ?? 'https://zelhliylrlktnasircwp
 const API_KEY =
   readEnv('DEEPPVMAPPER_API_KEY') ?? 'sb_publishable_rKz4rtTA3hpRxPgN3C3yAg_bbT5iTBi'
 
-const DATA_QUALITY_NOTE =
-  'Data quality note: this is a detection dataset, not an exhaustive inventory ' +
-  '(estimated recall ~0.6). A missing detection does not mean no PV installation ' +
-  'exists there. kwp, surface, tilt and azimuth are model estimates, not surveyed values. ' +
-  'In this server, quality_filter=true keeps only detections identified by 2 or more ' +
-  'sources (see source_encoding in get_data_quality_reference). ' +
-  'Call get_data_quality_reference for the full picture before assessing fitness for a specific use case.'
+const RELEASE = '2027.01'
 
-// Source catalog for the `sources` field (DATA_ACCESS.md §11).
-// `sources` answers "where do we have this installation?": each listed code is a dataset/process
-// that contains it. Example: "0,1" = present in both DeepPVMapper and FRPV.
-// Users ask by NAME, so every source has a key, a name and aliases that resolve to its code.
+const DATA_QUALITY_NOTE =
+  `Data quality note (release ${RELEASE}): a multi-source registry, not an exhaustive inventory — some ` +
+  'installations are missing, so no record does not mean no panels. Every record carries a `confidence` ' +
+  '(probability that it is real PV: 1 = validated by a human or an energy certificate, otherwise a calibrated ' +
+  'model estimate). Measured precision of the default view: 77% of records, 87% of the capacity; 95% for ' +
+  'records seen by 2+ sources; 87% at confidence >= 0.5 and 95% at confidence >= 0.9. kwp, surface, tilt and ' +
+  'azimuth are estimates, not surveyed values. Call get_data_quality_reference before assessing fitness for a ' +
+  'specific use case.'
+
+// Source registry (`sources_list` holds the names, `sources` the codes, e.g. "0,1,8").
+// `sources` answers "where do we have this installation?": each source is a dataset or process that contains it.
 const SOURCES_MEANING =
-  'The `sources` field answers "where do we have this installation?": each listed code is a ' +
-  'dataset or process that contains it. Example: "0,1" = present in both DeepPVMapper (DPVM) and ' +
-  'FRPV; "0,2" = present in DeepPVMapper and OpenStreetMap.'
+  'The `sources_list` field answers "where do we have this installation?": each entry is a dataset or ' +
+  'process that contains it (the `sources` field holds the same as codes). Example: ["dpvm","frpv"] = present ' +
+  'in both DeepPVMapper and FRPV; ["dpvm","dpe"] = detected by DeepPVMapper and declared in an energy ' +
+  'performance certificate.'
 
 const SOURCE_CATALOG = [
   {
@@ -53,89 +53,79 @@ const SOURCE_CATALOG = [
     name: 'DeepPVMapper (DPVM)',
     aliases: ['dpvm', 'deeppvmapper', 'deep pv mapper', 'kasmi', 'kasmi et al', 'kasmi et al.', 'pipeline'],
     origin:
-      'Detections produced by the DeepPVMapper aerial-imagery pipeline (Kasmi et al.), run on the ' +
-      'latest IGN imagery available at the time of the registry release (July 2026 for the current ' +
-      'release; this will change with future releases). Source code: ' +
-      'https://github.com/gabrielkasmi/deeppvmapper — PhD thesis: https://theses.fr/2024UPSLM027',
+      'Detections of the DeepPVMapper aerial-imagery pipeline (Kasmi et al.). Release 2027.01: version 2.0 run ' +
+      'on the latest IGN imagery of each of the 96 départements (2023 to 2026); each installation is then looked ' +
+      'up on every older IGN vintage since 2005 to date it. Code: https://github.com/gabrielkasmi/deeppvmapper — ' +
+      'PhD thesis: https://theses.fr/2024UPSLM027',
   },
   {
     code: '1',
     key: 'frpv',
     name: 'FRPV reference dataset (Thébault et al.)',
-    aliases: [
-      'frpv',
-      'thebault',
-      'thébault',
-      'thebault et al',
-      'thebault et al.',
-      'thebaud',
-      'thebaud et al',
-      'applied energy',
-      'comprehensive building-wise rooftop photovoltaic system detection',
-    ],
+    aliases: ['frpv', 'thebault', 'thébault', 'thebault et al', 'thebault et al.', 'thebaud', 'thebaud et al',
+      'applied energy', 'comprehensive building-wise rooftop photovoltaic system detection'],
     origin:
-      'Building-wise rooftop PV detections from Thébault et al. (2025), "A comprehensive ' +
-      'building-wise rooftop photovoltaic system detection in heterogeneous urban and rural areas: ' +
-      'application to French territories", Applied Energy 388, 125630. ' +
-      'https://www.sciencedirect.com/science/article/pii/S0306261925003605 (the publisher page may ' +
-      'sit behind a human check).',
+      'Building-wise rooftop PV detections from Thébault et al. (2025), "A comprehensive building-wise rooftop ' +
+      'photovoltaic system detection in heterogeneous urban and rural areas: application to French ' +
+      'territories", Applied Energy 388, 125630. https://www.sciencedirect.com/science/article/pii/S0306261925003605',
   },
   {
     code: '2',
     key: 'osm',
     name: 'OpenStreetMap (OSM)',
     aliases: ['osm', 'openstreetmap', 'open street map'],
-    origin:
-      'PV installations mapped in OpenStreetMap, taken from the latest OSM data available at the ' +
-      'time of the registry release (July 2026 for the current release; this will change with ' +
-      'future releases).',
+    origin: 'PV installations mapped in OpenStreetMap (© OpenStreetMap contributors, ODbL), as of the release.',
   },
   {
     code: '3',
-    key: 'manual',
+    key: 'correction',
     name: 'Manual correction',
-    aliases: [
-      'manual',
-      'manual correction',
-      'manual corrections',
-      'correction',
-      'manual validation',
-      'precision sample',
-      'precision samples',
-      'annotation',
-      'annotations',
-      'annotator',
-      'annotators',
-    ],
-    origin:
-      'Manually validated samples (the precision samples) built when constructing the validation set ' +
-      'of the DeepPVMapper evaluation paper (https://arxiv.org/abs/2609.16294). In future this ' +
-      'source will also include contributions from annotators submitted through the map annotation tools.',
+    aliases: ['correction', 'manual', 'manual correction', 'manual corrections', 'annotation', 'annotations'],
+    origin: 'Installations drawn or corrected by hand by the maintainers (including reviewed community edits).',
   },
   {
     code: '4',
-    key: 'recall_sample',
-    name: 'Recall sample',
-    aliases: ['recall', 'recall sample', 'recall samples', 'recall annotation', 'recall_sample'],
+    key: 'annotation_recall',
+    name: 'Recall annotation campaign',
+    aliases: ['annotation_recall', 'recall', 'recall sample', 'recall samples', 'recall annotation', 'recall_sample'],
     origin:
-      'Manually validated recall samples built when constructing the validation set of the same ' +
-      'paper (https://arxiv.org/abs/2609.16294): installations recovered during a targeted ' +
-      'recall-annotation pass.',
+      'Installations found by hand during recall annotation campaigns (exhaustive annotation of sample areas), ' +
+      'missed by the other sources.',
+  },
+  {
+    code: '6',
+    key: 'pvcheck',
+    name: 'PV Check community votes',
+    aliases: ['pvcheck', 'pv check', 'community', 'votes', 'game'],
+    origin:
+      'Installations confirmed by the community on PV Check (https://deeppvmapper.fr/game/), where players ' +
+      'vote on aerial images; an installation is validated or removed once enough concordant votes are cast.',
+  },
+  {
+    code: '7',
+    key: 'verif_mr',
+    name: 'Expert verification',
+    aliases: ['verif_mr', 'expert', 'expert check', 'expert verification', 'verification'],
+    origin: 'Installations checked one by one by an expert annotator on aerial imagery.',
+  },
+  {
+    code: '8',
+    key: 'dpe',
+    name: 'Energy performance certificates (DPE)',
+    aliases: ['dpe', 'energy certificate', 'energy performance certificate', 'ademe', 'diagnostic'],
+    origin:
+      'Energy performance certificates (DPE, ADEME open data) declaring a PV installation on the building; ' +
+      'they confirm the installation and give a date bound.',
   },
 ]
 
-const SOURCE_LABELS: Record<string, string> = Object.fromEntries(
-  SOURCE_CATALOG.map((s) => [s.code, `${s.name} [${s.key}]`]),
-)
+const SOURCE_KEYS = SOURCE_CATALOG.map((s) => s.key)
 
-// Accepts a code (0-4, number or string) or a name/key/alias, case-insensitively.
+// Accepts a code (number or string) or a name/key/alias, case-insensitively.
 function resolveSource(input: number | string) {
   const norm = String(input).trim().toLowerCase()
   const hit = SOURCE_CATALOG.find(
-    (s) =>
-      s.code === norm ||
-      s.key === norm ||
-      s.name.toLowerCase() === norm ||
+    (s) => s.code === norm || s.key === norm || s.name.toLowerCase() === norm ||
       s.aliases.some((a) => a.toLowerCase() === norm),
   )
   if (!hit) {
@@ -145,11 +135,11 @@ function resolveSource(input: number | string) {
   return hit
 }
 
-function decodeSources(sources: unknown) {
-  if (typeof sources !== 'string' || sources.length === 0) return []
-  return sources.split(',').map((c) => {
-    const s = SOURCE_CATALOG.find((x) => x.code === c.trim())
-    return { code: c.trim(), key: s?.key ?? null, name: s?.name ?? 'unknown source code', origin: s?.origin ?? null }
+function decodeSourceNames(list: unknown) {
+  if (!Array.isArray(list)) return []
+  return list.map((k) => {
+    const s = SOURCE_CATALOG.find((x) => x.key === k)
+    return { key: k, code: s?.code ?? null, name: s?.name ?? 'unknown source' }
   })
 }
 
@@ -165,8 +155,7 @@ async function callRest(path: string, params: [string, string][]) {
 
 // Like callRest, but asks PostgREST for the exact total match count (via the
 // `Prefer: count=exact` / `Content-Range` mechanism) while only actually
-// fetching up to `rangeEnd + 1` rows. Used for aggregation: we can report an
-// exact count of matches even when we only sum a bounded sample of rows.
+// fetching up to `rangeEnd + 1` rows.
 async function callRestWithCount(path: string, params: [string, string][], rangeEnd: number) {
   const url = new URL(`${API_URL}/rest/v1/${path}`)
   for (const [k, v] of params) url.searchParams.append(k, v)
@@ -216,358 +205,404 @@ function errorContent(err: unknown) {
   }
 }
 
-// Computes, from a batch of already-fetched detection rows, what fraction
-// show each confidence signal. This lets an agent reason about how much to
-// trust a *specific query's* results, on top of the registry-wide caveats
-// returned by get_data_quality_reference.
-type QualityRow = { sources?: string; n_vintages?: number; frpv_proba?: number | null }
+function pct(part: number | null, whole: number | null): number | null {
+  if (part === null || whole === null || whole === 0) return null
+  return Math.round((part / whole) * 1000) / 10
+}
+
+// Quality summary of a batch of fetched rows: how much to trust THIS query's results.
+type QualityRow = { n_sources?: number; validated?: boolean | null; confidence?: number | null; kwp?: number | null }
 
 function computeQualitySummary(rows: QualityRow[]) {
   const n = rows.length
   if (n === 0) return { sample_size: 0 }
-  let crossValidated = 0
-  let multiVintage = 0
-  let probaSum = 0
-  let probaCount = 0
+  let multi = 0, validated = 0, confSum = 0, confN = 0, kwpSum = 0, kwpConf = 0
   for (const r of rows) {
-    if (typeof r.sources === 'string' && r.sources.includes(',')) crossValidated++
-    if (typeof r.n_vintages === 'number' && r.n_vintages >= 2) multiVintage++
-    if (typeof r.frpv_proba === 'number') {
-      probaSum += r.frpv_proba
-      probaCount++
+    if (typeof r.n_sources === 'number' && r.n_sources >= 2) multi++
+    if (r.validated === true) validated++
+    if (typeof r.confidence === 'number') {
+      confSum += r.confidence
+      confN++
+      if (typeof r.kwp === 'number') { kwpSum += r.kwp; kwpConf += r.kwp * r.confidence }
     }
   }
   return {
     sample_size: n,
-    pct_cross_validated_2plus_sources: Math.round((crossValidated / n) * 1000) / 10,
-    pct_detected_2plus_vintages: Math.round((multiVintage / n) * 1000) / 10,
-    pct_with_frpv_reference_match: Math.round((probaCount / n) * 1000) / 10,
-    avg_frpv_proba_when_available: probaCount > 0 ? Math.round((probaSum / probaCount) * 1000) / 1000 : null,
+    pct_seen_by_2plus_sources: pct(multi, n),
+    pct_validated: pct(validated, n),
+    mean_confidence: confN ? Math.round((confSum / confN) * 1000) / 1000 : null,
+    expected_real_pv_records: Math.round(confSum),
+    expected_real_pv_kwp: Math.round(kwpConf),
+    note: 'expected_* = sum of confidence: the number of records (or kWp) expected to be real PV.',
   }
 }
 
-// --- MCP server -----------------------------------------------------------
+// --- Filters shared by search / count / aggregate ---------------------------------------------------------------
 
-export const mcp = new McpServer({
-  name: 'deeppvmapper',
-  version: '0.2.0',
-  schemaAdapter: (schema) => z.toJSONSchema(schema as z.ZodType),
-})
-
-mcp.tool('get_data_quality_reference', {
-  description:
-    'Return the DeepPVMapper/OpenPVMapper registry\'s documented data-quality characteristics: ' +
-    'estimated detection recall, which fields are model-derived estimates vs. structural/observed ' +
-    'fields, the source-encoding table, the recommended confidence threshold, confidence signals, ' +
-    'and licensing/liability terms. Call this before advising how much to trust a result for a ' +
-    'specific use case (e.g. exploratory research vs. a commercial or regulatory decision) — pair ' +
-    'it with the quality_summary attached to search_detections / aggregate_detection_capacity ' +
-    'results, which reflects the specific query rather than the registry as a whole.',
-  inputSchema: z.object({}),
-  handler: () =>
-    textContent({
-      estimated_recall: 0.6,
-      recall_meaning:
-        'Approximately 60% of existing PV installations are estimated to be represented in the ' +
-        'registry under the evaluation protocol. A missing detection is not evidence of absence.',
-      model_derived_fields: ['surface', 'kwp', 'tilt', 'azimuth', 'frpv_proba'],
-      structural_fields: [
-        'id',
-        'geom',
-        'first_seen',
-        'last_seen',
-        'n_vintages',
-        'sources',
-        'insee',
-        'dpt',
-        'rnb_id',
-      ],
-      recommended_quality_threshold: { field: 'frpv_proba', operator: '>=', value: 0.1 },
-      quality_filter_in_this_server:
-        'quality_filter=true keeps only detections identified by 2 or more sources (sources ' +
-        'lists at least two codes). It is separate from the contract-recommended frpv_proba >= 0.1 ' +
-        'threshold, available as min_frpv_proba.',
-      confidence_signals: {
-        cross_validated:
-          'sources field lists 2+ distinct source codes (see source_encoding) — detection ' +
-          'present in more than one source, not just the automated pipeline alone.',
-        persistent:
-          'n_vintages >= 2 — detected independently across multiple years of imagery, reducing ' +
-          'the chance of a one-off artifact.',
-      },
-      sources_meaning: SOURCES_MEANING,
-      source_encoding: Object.fromEntries(
-        SOURCE_CATALOG.map((s) => [s.code, `${s.name} [${s.key}] — ${s.origin}`]),
-      ),
-      license: 'CC BY 4.0 (data), MIT (code) — commercial use permitted with attribution.',
-      suitable_for: [
-        'Exploratory research and academic analysis',
-        'Aggregate or statistical trend estimation at département/national scale',
-        'Prioritization or screening (e.g. "where is PV density highest") where false negatives are tolerable',
-      ],
-      use_with_caution_for: [
-        'Site-specific commercial, regulatory, financial, or operational decisions — the data ' +
-          'contract explicitly disclaims fitness for these without independent verification',
-        'Exhaustive-inventory claims — recall ~0.6 means real coverage is understated, especially ' +
-          'in areas or periods with sparser imagery',
-        'Precise capacity figures for a single installation — kwp/surface/tilt/azimuth are model ' +
-          'estimates, not surveyed measurements',
-      ],
-      source: 'https://deeppvmapper.fr (DATA_ACCESS.md, contract version 0.1)',
-    }),
-})
-
-const CapacityStatsSchema = z.object({
-  dpt: z
-    .string()
-    .optional()
-    .describe('French département code, e.g. "33" for Gironde. Omit for all départements.'),
-  top_n: z
-    .number()
-    .int()
-    .positive()
-    .max(96)
-    .optional()
-    .describe('If set and dpt is omitted, return only the top N départements by installed capacity.'),
-})
-
-mcp.tool('get_department_capacity_stats', {
-  description:
-    'Get installed rooftop-PV capacity (total kWp) and system counts for one or all French ' +
-    'départements, from the DeepPVMapper/OpenPVMapper registry. This is a fixed, pre-computed ' +
-    'department-wide aggregate with no other filters — use aggregate_detection_capacity instead ' +
-    'if you need a filtered subset (e.g. only cross-validated detections). ' + DATA_QUALITY_NOTE,
-  inputSchema: CapacityStatsSchema,
-  handler: async (args: z.infer<typeof CapacityStatsSchema>) => {
-    try {
-      const rows = (await callRpc('dept_capacity_stats', {})) as Array<{
-        dpt: string
-        n_systems: number
-        total_kwp: number
-        rank_by_capacity: number
-      }>
-      let result = rows
-      if (args.dpt) result = rows.filter((r) => r.dpt === args.dpt)
-      else if (args.top_n) {
-        result = [...rows].sort((a, b) => a.rank_by_capacity - b.rank_by_capacity).slice(0, args.top_n)
-      }
-      return textContent(result)
-    } catch (err) {
-      return errorContent(err)
-    }
-  },
-})
-
-const YearlyStatsSchema = z.object({
-  dpt: z.string().optional().describe('French département code, e.g. "33". Omit for all départements.'),
-})
-
-mcp.tool('get_department_yearly_stats', {
-  description:
-    'Get yearly system counts and capacity by département, based on first-seen imagery year. ' +
-    'Useful for tracking apparent PV deployment growth over time. ' + DATA_QUALITY_NOTE,
-  inputSchema: YearlyStatsSchema,
-  handler: async (args: z.infer<typeof YearlyStatsSchema>) => {
-    try {
-      const rows = (await callRpc('dept_yearly_stats', {})) as Array<Record<string, unknown>>
-      const result = args.dpt ? rows.filter((r) => r.dpt === args.dpt) : rows
-      return textContent(result)
-    } catch (err) {
-      return errorContent(err)
-    }
-  },
-})
-
-// Shared building block: both search_detections and aggregate_detection_capacity
-// filter on the same dimensions (location, capacity range, cross-validation).
 const DetectionFilterFields = {
-  dpt: z.string().optional().describe('French département code, e.g. "33".'),
-  insee: z.string().optional().describe('INSEE commune code.'),
-  min_kwp: z.number().optional().describe('Minimum estimated installed capacity, in kWp.'),
-  max_kwp: z.number().optional().describe('Maximum estimated installed capacity, in kWp.'),
-  min_vintages: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe(
-      'Minimum number of distinct imagery vintages (years) the installation was independently ' +
-        'detected in. Use 2+ as a persistence/confidence signal, since a one-off detection in a ' +
-        'single vintage is more likely to be a transient artifact.',
-    ),
-  cross_validated: z
-    .boolean()
-    .optional()
-    .describe('Alias of quality_filter, kept for backward compatibility.'),
-  quality_filter: z
-    .boolean()
-    .optional()
-    .default(false)
-    .describe(
-      'If true, only include detections identified by 2 OR MORE sources' +
-        '(the `sources` field lists at least two codes, e.g. "0,1" = DeepPVMapper pipeline + FRPV ' +
-        'reference, "0,2" = pipeline + OpenStreetMap). Default false: all detections are included, ' +
-        'including those found by a single source (typically the automated pipeline alone).',
-    ),
-  sources_include: z
-    .array(z.union([z.number().int().min(0).max(4), z.string()]))
-    .optional()
-    .describe(
-      'Only include detections present in ALL of these sources. Accepts names or codes, ' +
-        'case-insensitive: dpvm/deeppvmapper/kasmi (0), frpv/thebault (1), osm/openstreetmap (2), ' +
-        'manual/annotation (3), recall (4). Examples: ["osm"] = detections that are in ' +
-        'OpenStreetMap; ["dpvm","frpv"] = present in both DeepPVMapper and FRPV. ' +
-        'See get_source_reference for what each source is and where it comes from.',
-    ),
-  min_frpv_proba: z
+  dpt: z.string().optional().describe('French département code, e.g. "33" (Gironde), "2A".'),
+  insee: z.string().optional().describe('INSEE commune code, e.g. "33063" (Bordeaux).'),
+  min_kwp: z.number().optional().describe('Minimum estimated capacity, in kWp.'),
+  max_kwp: z.number().optional().describe('Maximum estimated capacity, in kWp.'),
+  min_confidence: z
     .number()
     .min(0)
     .max(1)
     .optional()
     .describe(
-      'Minimum frpv_proba. The data contract recommends 0.1 as a precision/recall trade-off. ' +
-        'Note: detections with a null frpv_proba (no FRPV comparison available) are excluded when ' +
-        'this is set; null does not mean probability 0.',
+      'Minimum confidence (probability that the record is real PV). 0.5 keeps 84% of the records and 92% of ' +
+        'the capacity at 87% measured precision; 0.9 keeps 55% / 77% at 95%.',
     ),
-  has_rnb_id: z
+  validated_only: z
+    .boolean()
+    .optional()
+    .describe('true = only records validated by a human (PV Check, expert, manual) or an energy certificate.'),
+  include_removed: z
     .boolean()
     .optional()
     .describe(
-      'true = only detections matched to an RNB building identifier (rnb_id not null); ' +
-        'false = only detections without one.',
+      'true = also include removed records (validated = false: ground-mounted plants, false positives, ' +
+        'duplicates). Default false: the default view (validated is not false), which is what all figures use.',
     ),
-  has_frpv_proba: z
+  quality_filter: z
     .boolean()
     .optional()
-    .describe(
-      'true = only detections that have an FRPV comparison (frpv_proba not null); false = only ' +
-        'those without one. A null frpv_proba means "no comparison available", not probability 0.',
-    ),
-  false_positive_status: z
-    .enum(['flagged', 'not_flagged', 'unrecorded'])
+    .describe('true = only records seen by 2 or more sources (n_sources >= 2; 95% measured precision).'),
+  cross_validated: z.boolean().optional().describe('Alias of quality_filter, kept for backward compatibility.'),
+  sources_include: z
+    .array(z.union([z.number().int(), z.string()]))
     .optional()
     .describe(
-      'flagged = false_positive is true; not_flagged = false_positive is false; unrecorded = ' +
-        'false_positive is null (no status recorded — NOT a confirmed true positive).',
+      'Only records present in ALL of these sources. Names or codes, case-insensitive: dpvm (0), frpv (1), ' +
+        'osm (2), correction (3), annotation_recall (4), pvcheck (6), verif_mr / expert (7), dpe (8). ' +
+        'Example: ["dpvm","dpe"].',
     ),
-  min_surface: z.number().optional().describe('Minimum estimated PV array area, in m².'),
-  max_surface: z.number().optional().describe('Maximum estimated PV array area, in m².'),
-  min_tilt: z.number().optional().describe('Minimum estimated tilt from horizontal, in degrees.'),
-  max_tilt: z.number().optional().describe('Maximum estimated tilt from horizontal, in degrees.'),
-  min_azimuth: z
-    .number()
+  power_class: z
+    .enum(['P1', 'P2', 'P3', 'P4', 'P5'])
     .optional()
-    .describe('Minimum estimated azimuth, degrees clockwise from true north (180 = south).'),
-  max_azimuth: z
-    .number()
-    .optional()
-    .describe('Maximum estimated azimuth, degrees clockwise from true north (180 = south).'),
+    .describe('Capacity class: P1 0–9 kWp, P2 9–36, P3 36–100, P4 100–250, P5 > 250 kWp.'),
   min_first_seen: z
     .number()
     .int()
     .optional()
-    .describe('Earliest imagery year of first detection, lower bound (e.g. 2018). Not an installation date.'),
-  max_first_seen: z.number().int().optional().describe('Upper bound on first_seen imagery year.'),
-  min_last_seen: z.number().int().optional().describe('Lower bound on last_seen imagery year.'),
-  max_last_seen: z.number().int().optional().describe('Upper bound on last_seen imagery year.'),
-  max_vintages: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('Maximum number of imagery vintages (e.g. 1 = seen in a single year only).'),
+    .describe('First year the installation is seen (IGN imagery vintage, or a DPE certificate), lower bound (e.g. 2018). Not a commissioning date.'),
+  max_first_seen: z.number().int().optional().describe('Upper bound on first_seen.'),
+  on_building: z.boolean().optional().describe('true = on a building roof, false = off building (e.g. canopies).'),
+  is_canopy: z.boolean().optional().describe('true = car-park canopy.'),
+  has_rnb_id: z.boolean().optional().describe('true = matched to a building of the national register (RNB).'),
+  min_frpv_proba: z.number().min(0).max(1).optional().describe('Minimum FRPV model probability (null rows excluded).'),
+  min_surface: z.number().optional().describe('Minimum estimated PV area, m².'),
+  max_surface: z.number().optional().describe('Maximum estimated PV area, m².'),
+  min_tilt: z.number().optional().describe('Minimum estimated tilt from horizontal, degrees.'),
+  max_tilt: z.number().optional().describe('Maximum estimated tilt from horizontal, degrees.'),
+  min_azimuth: z.number().optional().describe('Minimum azimuth, degrees clockwise from north (180 = south).'),
+  max_azimuth: z.number().optional().describe('Maximum azimuth, degrees clockwise from north (180 = south).'),
 }
 
-function buildDetectionFilterParams(args: {
+type FilterArgs = {
   dpt?: string
   insee?: string
   min_kwp?: number
   max_kwp?: number
-  min_vintages?: number
-  cross_validated?: boolean
+  min_confidence?: number
+  validated_only?: boolean
+  include_removed?: boolean
   quality_filter?: boolean
+  cross_validated?: boolean
   sources_include?: Array<number | string>
-  min_frpv_proba?: number
+  power_class?: string
+  min_first_seen?: number
+  max_first_seen?: number
+  on_building?: boolean
+  is_canopy?: boolean
   has_rnb_id?: boolean
-  has_frpv_proba?: boolean
-  false_positive_status?: 'flagged' | 'not_flagged' | 'unrecorded'
+  min_frpv_proba?: number
   min_surface?: number
   max_surface?: number
   min_tilt?: number
   max_tilt?: number
   min_azimuth?: number
   max_azimuth?: number
-  min_first_seen?: number
-  max_first_seen?: number
-  min_last_seen?: number
-  max_last_seen?: number
-  max_vintages?: number
-}): [string, string][] {
-  const params: [string, string][] = []
-  if (args.dpt) params.push(['dpt', `eq.${args.dpt}`])
-  if (args.insee) params.push(['insee', `eq.${args.insee}`])
-  if (args.min_kwp !== undefined) params.push(['kwp', `gte.${args.min_kwp}`])
-  if (args.max_kwp !== undefined) params.push(['kwp', `lte.${args.max_kwp}`])
-  if (args.min_vintages !== undefined) params.push(['n_vintages', `gte.${args.min_vintages}`])
-  // sources is a comma-separated list of source codes (see DATA_ACCESS.md §11), e.g. "0,1".
-  // A comma in the string means at least two distinct sources are listed.
-  if (args.quality_filter || args.cross_validated) params.push(['sources', 'like.*,*'])
-  // Repeated keys are ANDed by PostgREST: every listed code must appear in `sources`.
-  for (const s of args.sources_include ?? []) params.push(['sources', `like.*${resolveSource(s).code}*`])
-  if (args.min_frpv_proba !== undefined) params.push(['frpv_proba', `gte.${args.min_frpv_proba}`])
-  if (args.has_rnb_id === true) params.push(['rnb_id', 'not.is.null'])
-  if (args.has_rnb_id === false) params.push(['rnb_id', 'is.null'])
-  if (args.has_frpv_proba === true) params.push(['frpv_proba', 'not.is.null'])
-  if (args.has_frpv_proba === false) params.push(['frpv_proba', 'is.null'])
-  if (args.false_positive_status === 'flagged') params.push(['false_positive', 'eq.true'])
-  if (args.false_positive_status === 'not_flagged') params.push(['false_positive', 'eq.false'])
-  if (args.false_positive_status === 'unrecorded') params.push(['false_positive', 'is.null'])
-  const ranges: Array<[string, string, number | undefined]> = [
-    ['surface', 'gte', args.min_surface],
-    ['surface', 'lte', args.max_surface],
-    ['tilt', 'gte', args.min_tilt],
-    ['tilt', 'lte', args.max_tilt],
-    ['azimuth', 'gte', args.min_azimuth],
-    ['azimuth', 'lte', args.max_azimuth],
-    ['first_seen', 'gte', args.min_first_seen],
-    ['first_seen', 'lte', args.max_first_seen],
-    ['last_seen', 'gte', args.min_last_seen],
-    ['last_seen', 'lte', args.max_last_seen],
-    ['n_vintages', 'lte', args.max_vintages],
-  ]
-  for (const [col, op, v] of ranges) if (v !== undefined) params.push([col, `${op}.${v}`])
-  return params
 }
 
-const SearchDetectionsSchema = z.object({
-  ...DetectionFilterFields,
-  limit: z
-    .number()
-    .int()
-    .positive()
-    .max(200)
-    .optional()
-    .default(20)
-    .describe('Maximum number of records to return (max 200).'),
+function buildDetectionFilterParams(args: FilterArgs): [string, string][] {
+  const p: [string, string][] = []
+  if (!args.include_removed) p.push(['validated', 'not.is.false'])
+  if (args.validated_only) p.push(['validated', 'is.true'])
+  if (args.dpt) p.push(['dpt', `eq.${args.dpt}`])
+  if (args.insee) p.push(['insee', `eq.${args.insee}`])
+  // confidence has 2 decimals: subtract an epsilon so that 0.9 >= 0.9 holds whatever the float
+  if (args.min_confidence !== undefined) p.push(['confidence', `gte.${args.min_confidence - 1e-9}`])
+  if (args.quality_filter || args.cross_validated) p.push(['n_sources', 'gte.2'])
+  const keys = (args.sources_include ?? []).map((s) => resolveSource(s).key)
+  if (keys.length) p.push(['sources_list', `cs.{${keys.join(',')}}`])
+  if (args.power_class) p.push(['power_class', `eq.${args.power_class}`])
+  if (args.on_building !== undefined) p.push(['on_building', `is.${args.on_building}`])
+  if (args.is_canopy !== undefined) p.push(['is_canopy', `is.${args.is_canopy}`])
+  if (args.has_rnb_id === true) p.push(['rnb_id', 'not.is.null'])
+  if (args.has_rnb_id === false) p.push(['rnb_id', 'is.null'])
+  const ranges: Array<[string, string, number | undefined]> = [
+    ['kwp', 'gte', args.min_kwp], ['kwp', 'lte', args.max_kwp],
+    ['frpv_proba', 'gte', args.min_frpv_proba],
+    ['surface', 'gte', args.min_surface], ['surface', 'lte', args.max_surface],
+    ['tilt', 'gte', args.min_tilt], ['tilt', 'lte', args.max_tilt],
+    ['azimuth', 'gte', args.min_azimuth], ['azimuth', 'lte', args.max_azimuth],
+    ['first_seen', 'gte', args.min_first_seen], ['first_seen', 'lte', args.max_first_seen],
+  ]
+  for (const [col, op, v] of ranges) if (v !== undefined) p.push([col, `${op}.${v}`])
+  return p
+}
+
+// Same filters for the detection_stats RPC (exact aggregates server-side, no row cap).
+function statsParams(args: FilterArgs) {
+  const unsupported = ['on_building', 'is_canopy', 'has_rnb_id', 'min_frpv_proba', 'min_surface', 'max_surface',
+    'min_tilt', 'max_tilt', 'min_azimuth', 'max_azimuth', 'quality_filter', 'cross_validated']
+    .filter((k) => (args as Record<string, unknown>)[k] !== undefined && (args as Record<string, unknown>)[k] !== false)
+  return {
+    unsupported,
+    body: {
+      dept_codes: args.dpt ? [args.dpt] : null,
+      insee_codes: args.insee ? [args.insee] : null,
+      first_seen_min: args.min_first_seen ?? null,
+      first_seen_max: args.max_first_seen ?? null,
+      kwp_min: args.min_kwp ?? null,
+      kwp_max: args.max_kwp ?? null,
+      confidence_min: args.min_confidence ?? null,
+      sources: args.sources_include?.length ? args.sources_include.map((s) => resolveSource(s).key) : null,
+      power_classes: args.power_class ? [args.power_class] : null,
+      validated_only: args.validated_only ?? false,
+      include_removed: args.include_removed ?? false,
+    },
+  }
+}
+
+const DETAIL_SELECT =
+  'array_id,insee,dpt,rnb_id,surface,kwp,tilt,azimuth,tilt_method,azimuth_method,on_building,is_canopy,' +
+  'sources_list,n_sources,frpv_proba,validated,confidence,pvcheck_score,first_seen,date_comment,power_class,' +
+  'centroid_lon,centroid_lat'
+
+// --- MCP server -----------------------------------------------------------
+
+export const mcp = new McpServer({
+  name: 'deeppvmapper',
+  version: '0.3.1',
+  schemaAdapter: (schema) => z.toJSONSchema(schema as z.ZodType),
 })
+
+mcp.tool('get_release_info', {
+  description:
+    'Version and headline figures of the registry release served by this API (row counts, capacity, measured ' +
+    'precision, licence, documentation links, source codes). Use it to cite the data or check which release ' +
+    'an answer is based on.',
+  inputSchema: z.strictObject({}),
+  handler: async () => {
+    try {
+      return textContent(await callRpc('release_info', {}))
+    } catch (err) {
+      return errorContent(err)
+    }
+  },
+})
+
+mcp.tool('get_data_quality_reference', {
+  description:
+    'Documented data-quality characteristics of the registry: measured precision (overall, by number of ' +
+    'sources, by confidence threshold), what the confidence column means, which fields are estimates, the ' +
+    'source registry, and licensing/liability terms. Call this before advising how much to trust a result for ' +
+    'a specific use case — pair it with the quality_summary attached to search / aggregate results.',
+  inputSchema: z.strictObject({}),
+  handler: () =>
+    textContent({
+      release: RELEASE,
+      scope: 'PV installations on buildings and car-park canopies in mainland France (96 départements). ' +
+        'Ground-mounted plants are kept as removed records (validated = false).',
+      default_view: 'validated is not false (1,333,544 records, 13.69 GWp). Every tool uses it unless include_removed = true.',
+      measured_precision: {
+        protocol: '1,600 records annotated blind (stratified sample, weighted back to the default view).',
+        default_view: '77% of records [74–80%], 87% of the capacity',
+        validated_records: '97%',
+        seen_by_2plus_sources: '95%',
+        seen_by_1_source: '64% (DPVM only 62%, FRPV only 76%)',
+        confidence_ge_0_5: '87% precision, keeps 84% of records and 92% of capacity',
+        confidence_ge_0_9: '95% precision, keeps 55% of records and 77% of capacity',
+      },
+      confidence: {
+        meaning: 'Probability that the record is real PV.',
+        values: '1 = validated (human check, PV Check votes, expert, DPE certificate); 0 = removed; otherwise an ' +
+          'isotonic-calibrated model score between 0.01 and 0.99, stored with 2 decimals.',
+        main_drivers: 'Higher with several sources, a DPE certificate, a south orientation, a building match; ' +
+          'lower for north-facing, off-building or undated records.',
+        how_to_use: 'Filter with min_confidence (0.5 or 0.9), or sum confidence over a set to get the expected ' +
+          'number of real installations (expected_real_pv_* in quality summaries, expected_true in stats).',
+      },
+      recall: 'Not exhaustive: some installations are missing, particularly small or recent ones and areas with ' +
+        'older imagery. A missing record is not evidence of absence.',
+      estimated_fields: ['surface', 'kwp', 'tilt', 'azimuth', 'frpv_proba', 'confidence', 'power_class'],
+      observed_fields: ['array_id', 'geometry', 'first_seen', 'date_comment', 'sources_list', 'validated', 'insee', 'dpt', 'rnb_id'],
+      dating: 'first_seen = first IGN imagery year (since 2005) on which the installation is visible: the ' +
+        'installation happened between the previous vintage and that one. Not a commissioning date.',
+      sources_meaning: SOURCES_MEANING,
+      source_encoding: Object.fromEntries(SOURCE_CATALOG.map((s) => [s.key, `${s.code} — ${s.name}: ${s.origin}`])),
+      license: 'Open Database License (ODbL 1.0) since release 2027.01 (the database includes OpenStreetMap data); ' +
+        'attribution "OpenPVMapper — DeepPVMapper (https://deeppvmapper.fr), © OpenStreetMap contributors".',
+      suitable_for: [
+        'Research, statistics and trends at commune, département or national scale',
+        'Screening and prioritisation where some missing or false records are tolerable',
+        'Building-level look-ups, with the confidence score as a guide',
+      ],
+      use_with_caution_for: [
+        'Site-specific commercial, regulatory, financial or operational decisions without independent checks',
+        'Exhaustive-inventory claims',
+        'Precise capacity of a single installation (kwp is an estimate)',
+      ],
+      documentation: 'https://deeppvmapper.fr/content/data-documentation.html',
+    }),
+})
+
+const CapacityStatsSchema = z.strictObject({
+  dpt: z.string().optional().describe('French département code, e.g. "33". Omit for all départements.'),
+  top_n: z.number().int().positive().max(96).optional()
+    .describe('If set and dpt is omitted, return only the top N départements by capacity.'),
+})
+
+mcp.tool('get_department_capacity_stats', {
+  description:
+    'Capacity (total kWp), record counts and national rank per département (default view, no other filter). ' +
+    'For filtered figures (confidence, sources, years, commune…) use get_detection_stats. ' + DATA_QUALITY_NOTE,
+  inputSchema: CapacityStatsSchema,
+  handler: async (args: z.infer<typeof CapacityStatsSchema>) => {
+    try {
+      const rows = (await callRpc('dept_capacity_stats', {})) as Array<{
+        dpt: string; n_systems: number; total_kwp: number; rank_by_capacity: number
+      }>
+      let result = rows
+      if (args.dpt) result = rows.filter((r) => r.dpt === args.dpt)
+      else if (args.top_n) result = [...rows].sort((a, b) => a.rank_by_capacity - b.rank_by_capacity).slice(0, args.top_n)
+      return textContent(result)
+    } catch (err) {
+      return errorContent(err)
+    }
+  },
+})
+
+const YearlyStatsSchema = z.strictObject({
+  dpt: z.string().optional().describe('French département code, e.g. "33". Omit for all départements.'),
+})
+
+mcp.tool('get_department_yearly_stats', {
+  description:
+    'Records and capacity per département and per first_seen year (first IGN imagery year on which the ' +
+    'installation is visible). For a cumulative curve, or a commune, or a confidence threshold, use ' +
+    'get_capacity_curve. ' + DATA_QUALITY_NOTE,
+  inputSchema: YearlyStatsSchema,
+  handler: async (args: z.infer<typeof YearlyStatsSchema>) => {
+    try {
+      const rows = (await callRpc('dept_yearly_stats', {})) as Array<Record<string, unknown>>
+      return textContent(args.dpt ? rows.filter((r) => r.dpt === args.dpt) : rows)
+    } catch (err) {
+      return errorContent(err)
+    }
+  },
+})
+
+const CurveSchema = z.strictObject({
+  dpt: z.string().optional().describe('Département code. Omit for France (slower).'),
+  insee: z.string().optional().describe('INSEE commune code.'),
+  min_confidence: z.number().min(0).max(1).optional().describe('Keep only records with confidence >= this.'),
+})
+
+mcp.tool('get_capacity_curve', {
+  description:
+    'Deployment curve: records and MWp per first_seen year, with cumulative totals, for France, a ' +
+    'département or a commune, optionally above a confidence threshold. IGN vintages come every ~3 years per ' +
+    'département, so years without a vintage are absent and a year groups everything installed since the ' +
+    'previous vintage. ' + DATA_QUALITY_NOTE,
+  inputSchema: CurveSchema,
+  handler: async (args: z.infer<typeof CurveSchema>) => {
+    try {
+      const rows = await callRpc('yearly_cumulative', {
+        dept_codes: args.dpt ? [args.dpt] : null,
+        insee_codes: args.insee ? [args.insee] : null,
+        confidence_min: args.min_confidence ?? null,
+      })
+      return textContent({ scope: args.insee ?? args.dpt ?? 'France', per_year: rows })
+    } catch (err) {
+      return errorContent(err)
+    }
+  },
+})
+
+const StatsSchema = z.strictObject({
+  ...DetectionFilterFields,
+  group_by: z
+    .enum(['dpt', 'insee', 'first_seen', 'power_class', 'source', 'validated', 'confidence_band', 'tilt_method',
+      'on_building', 'is_canopy'])
+    .optional()
+    .describe(
+      'One row per value of this field (source: per source name, overlapping; confidence_band: 0-0.2, 0.2-0.5, ' +
+        '0.5-0.9, 0.9-1). Omit for totals.',
+    ),
+})
+
+mcp.tool('get_detection_stats', {
+  description:
+    'Exact aggregates computed server-side (no row cap): number of records, kWp / MWp, number validated, mean ' +
+    'confidence and expected number (and MWp) of real installations, median first_seen — in total or grouped ' +
+    'by département, commune, year, capacity class, source, confidence band… with the usual filters. The best ' +
+    'tool for "how much / how many" questions. Fast for a département or a commune; national queries take a ' +
+    'few seconds. Examples: capacity per commune in Rhône -> dpt="69", group_by="insee"; installations since ' +
+    '2020 in Lille confirmed by a DPE -> insee="59350", min_first_seen=2020, sources_include=["dpe"]. ' +
+    DATA_QUALITY_NOTE,
+  inputSchema: StatsSchema,
+  handler: async (args: z.infer<typeof StatsSchema>) => {
+    try {
+      const { unsupported, body } = statsParams(args)
+      if (unsupported.length) {
+        throw new Error(
+          `get_detection_stats does not support: ${unsupported.join(', ')}. Use aggregate_detection_capacity ` +
+            'or count_detections for those filters.',
+        )
+      }
+      const rows = await callRpc('detection_stats', { group_by: args.group_by ?? null, ...body })
+      return textContent({
+        rows,
+        fields: 'n = records; kwp / mwp = estimated capacity; n_validated; mean_confidence; expected_true / ' +
+          'expected_true_mwp = sum of confidence (expected real PV); first_seen_median.',
+      })
+    } catch (err) {
+      return errorContent(err)
+    }
+  },
+})
+
+const SearchDetectionsSchema = z.strictObject({
+  ...DetectionFilterFields,
+  order_by: z.enum(['kwp_desc', 'confidence_asc', 'confidence_desc', 'first_seen']).optional()
+    .describe('Sort order (default: by id).'),
+  limit: z.number().int().positive().max(200).optional().default(20).describe('Maximum number of records (max 200).'),
+})
+
+const ORDER: Record<string, string> = {
+  kwp_desc: 'kwp.desc.nullslast',
+  confidence_asc: 'confidence.asc',
+  confidence_desc: 'confidence.desc',
+  first_seen: 'first_seen.asc.nullslast',
+}
 
 mcp.tool('search_detections', {
   description:
-    'Search individual rooftop-PV detections by département, commune (INSEE code), estimated ' +
-    'capacity range, and/or cross-validation confidence (min_vintages, cross_validated). Returns a ' +
-    'bounded list of detection records plus a quality_summary for the returned sample (use ' +
-    'get_detections_in_bbox instead for map/spatial queries with geometry). ' + DATA_QUALITY_NOTE,
+    'List individual installation records matching filters (place, capacity, confidence, sources, year, ' +
+    'orientation…), with a quality_summary of the returned sample. For aggregates use get_detection_stats; ' +
+    'for a map area use get_detections_in_bbox; around a point use get_detections_near. ' + DATA_QUALITY_NOTE,
   inputSchema: SearchDetectionsSchema,
   handler: async (args: z.infer<typeof SearchDetectionsSchema>) => {
     try {
       const params: [string, string][] = [
-        [
-          'select',
-          'id,surface,kwp,tilt,azimuth,first_seen,last_seen,n_vintages,sources,frpv_proba,dpt,insee,rnb_id',
-        ],
+        ['select', DETAIL_SELECT],
         ['limit', String(args.limit)],
         ...buildDetectionFilterParams(args),
       ]
+      if (args.order_by) params.push(['order', ORDER[args.order_by]])
       const rows = (await callRest('detections', params)) as QualityRow[]
       return textContent({ results: rows, quality_summary: computeQualitySummary(rows) })
     } catch (err) {
@@ -576,44 +611,28 @@ mcp.tool('search_detections', {
   },
 })
 
-const AggregateSchema = z.object({
+const AggregateSchema = z.strictObject({
   ...DetectionFilterFields,
-  max_rows: z
-    .number()
-    .int()
-    .positive()
-    .max(20000)
-    .optional()
-    .default(5000)
-    .describe(
-      'Cap on the number of matching detection rows fetched to compute the capacity sum. If the ' +
-        'true match count exceeds this, total_kwp is a partial lower bound and `truncated` is true ' +
-        '— increase max_rows or narrow the filters (e.g. add dpt or insee) for an exact total.',
-    ),
+  max_rows: z.number().int().positive().max(20000).optional().default(5000)
+    .describe('Cap on the rows fetched to sum capacity; if exceeded, total_kwp is a lower bound (truncated = true).'),
 })
 
 mcp.tool('aggregate_detection_capacity', {
   description:
-    'Compute the total estimated installed capacity (kWp) and count of detections matching a set ' +
-    'of filters — département, commune, capacity range, and cross-validation across sources ' +
-    '(cross_validated) or imagery vintages (min_vintages) — plus a quality_summary for the summed ' +
-    'sample. Unlike get_department_capacity_stats, which is a fixed pre-computed département-wide ' +
-    'aggregate with no other filters, this tool sums a live filtered subset, up to max_rows ' +
-    'detections. Example: "installed capacity in Gironde confirmed by at least two sources" -> ' +
-    'dpt="33", cross_validated=true. ' + DATA_QUALITY_NOTE,
+    'Total estimated capacity (kWp) and count of records matching any combination of filters, including ' +
+    'those get_detection_stats does not support (tilt, azimuth, surface, RNB match, canopy…), plus a ' +
+    'quality_summary. Sums up to max_rows rows: prefer get_detection_stats when its filters suffice (exact, ' +
+    'no cap). ' + DATA_QUALITY_NOTE,
   inputSchema: AggregateSchema,
   handler: async (args: z.infer<typeof AggregateSchema>) => {
     try {
       const params: [string, string][] = [
-        ['select', 'kwp,sources,n_vintages,frpv_proba'],
+        ['select', 'kwp,n_sources,validated,confidence'],
         ...buildDetectionFilterParams(args),
       ]
       const { rows, totalCount } = await callRestWithCount('detections', params, args.max_rows - 1)
-      const typedRows = rows as Array<QualityRow & { kwp?: number }>
-      const total_kwp = typedRows.reduce(
-        (sum, r) => sum + (typeof r.kwp === 'number' ? r.kwp : 0),
-        0,
-      )
+      const typed = rows as QualityRow[]
+      const total_kwp = typed.reduce((s, r) => s + (typeof r.kwp === 'number' ? r.kwp : 0), 0)
       const truncated = totalCount !== null && totalCount > rows.length
       return textContent({
         matched_count: totalCount ?? rows.length,
@@ -621,10 +640,10 @@ mcp.tool('aggregate_detection_capacity', {
         total_kwp: Math.round(total_kwp * 100) / 100,
         truncated,
         note: truncated
-          ? `Only the first ${rows.length} of ${totalCount} matching detections were summed; ` +
-            'total_kwp is a lower bound. Increase max_rows or narrow the filters for an exact total.'
+          ? `Only the first ${rows.length} of ${totalCount} matching records were summed; total_kwp is a lower ` +
+            'bound. Narrow the filters or use get_detection_stats.'
           : undefined,
-        quality_summary: computeQualitySummary(typedRows),
+        quality_summary: computeQualitySummary(typed),
       })
     } catch (err) {
       return errorContent(err)
@@ -632,47 +651,70 @@ mcp.tool('aggregate_detection_capacity', {
   },
 })
 
-const BboxSchema = z.object({
+const BboxSchema = z.strictObject({
   min_lon: z.number(),
   min_lat: z.number(),
   max_lon: z.number(),
   max_lat: z.number(),
-  max_count: z
-    .number()
-    .int()
-    .positive()
-    .max(500)
-    .optional()
-    .default(100)
-    .describe(
-      'Maximum number of detections to return (max 500 here; the underlying API defaults to ' +
-        '2000, capped lower to keep responses manageable for an LLM).',
-    ),
+  max_count: z.number().int().positive().max(500).optional().default(100)
+    .describe('Maximum number of records to return (max 500).'),
 })
 
 mcp.tool('get_detections_in_bbox', {
   description:
-    'Get rooftop-PV detections within a geographic bounding box (WGS84 lon/lat), including ' +
-    'footprint geometry. Intended for map-style spatial queries over a small area. ' +
-    DATA_QUALITY_NOTE,
+    'Installation records with their footprint geometry within a bounding box (WGS84 lon/lat), default view. ' +
+    'For a small map area. ' + DATA_QUALITY_NOTE,
   inputSchema: BboxSchema,
   handler: async (args: z.infer<typeof BboxSchema>) => {
     try {
-      const rows = await callRpc('get_detections_bbox', {
-        min_lon: args.min_lon,
-        min_lat: args.min_lat,
-        max_lon: args.max_lon,
-        max_lat: args.max_lat,
-        max_count: args.max_count,
-      })
-      return textContent(rows)
+      return textContent(await callRpc('get_detections_bbox', { ...args }))
     } catch (err) {
       return errorContent(err)
     }
   },
 })
 
-const CommunityActivitySchema = z.object({
+const NearSchema = z.strictObject({
+  lat: z.number().min(41).max(52).describe('Latitude (WGS84).'),
+  lon: z.number().min(-6).max(10).describe('Longitude (WGS84).'),
+  radius_m: z.number().positive().max(5000).optional().default(100).describe('Search radius in metres (max 5000).'),
+  max_count: z.number().int().positive().max(200).optional().default(20).describe('Maximum number of records.'),
+})
+
+mcp.tool('get_detections_near', {
+  description:
+    'Installations closest to a point (e.g. an address the user geocoded), with their distance in metres, ' +
+    'nearest first. Answers "is there PV on this building / around here?". A missing record does not prove ' +
+    'there are no panels. ' + DATA_QUALITY_NOTE,
+  inputSchema: NearSchema,
+  handler: async (args: z.infer<typeof NearSchema>) => {
+    try {
+      return textContent(await callRpc('get_detections_near', { ...args }))
+    } catch (err) {
+      return errorContent(err)
+    }
+  },
+})
+
+const RnbSchema = z.strictObject({
+  rnb_ids: z.array(z.string()).min(1).max(1000).describe('RNB building identifiers, e.g. ["AD64KPV8D6Y7"].'),
+})
+
+mcp.tool('get_detections_by_rnb', {
+  description:
+    'Installations on given buildings of the national building register (RNB ids, https://rnb.beta.gouv.fr). ' +
+    '95% of the records are linked to an RNB building. ' + DATA_QUALITY_NOTE,
+  inputSchema: RnbSchema,
+  handler: async (args: z.infer<typeof RnbSchema>) => {
+    try {
+      return textContent(await callRpc('get_detections_by_rnb', { rnb_ids: args.rnb_ids }))
+    } catch (err) {
+      return errorContent(err)
+    }
+  },
+})
+
+const CommunityActivitySchema = z.strictObject({
   recent_limit: z
     .number()
     .int()
@@ -856,65 +898,49 @@ mcp.tool('get_community_activity_in_area', {
   },
 })
 
+
 // --- Counting helpers & overview tools --------------------------------------
 
 // Exact match count via PostgREST `Prefer: count=exact`, fetching a single row only.
 async function countDetections(filters: [string, string][]): Promise<number | null> {
-  const { totalCount } = await callRestWithCount('detections', [['select', 'id'], ...filters], 0)
+  const { totalCount } = await callRestWithCount('detections', [['select', 'array_id'], ...filters], 0)
   return totalCount
 }
 
-function pct(part: number | null, whole: number | null): number | null {
-  if (part === null || whole === null || whole === 0) return null
-  return Math.round((part / whole) * 1000) / 10
-}
+const DEFAULT_VIEW: [string, string] = ['validated', 'not.is.false']
 
-type FilterArgs = Parameters<typeof buildDetectionFilterParams>[0]
-
-const CountSchema = z.object({
+const CountSchema = z.strictObject({
   ...DetectionFilterFields,
-  breakdown_rnb_id: z
-    .boolean()
-    .optional()
-    .default(false)
-    .describe(
-      'If true, also return how many of the matching detections do / do not have an rnb_id ' +
-        '(ignores has_rnb_id for this breakdown).',
-    ),
+  breakdown_rnb_id: z.boolean().optional().default(false)
+    .describe('If true, also return how many matching records do / do not have an rnb_id.'),
 })
 
 mcp.tool('count_detections', {
   description:
-    'Count detections matching a set of filters, exactly, without downloading rows (fast, no row ' +
-    'cap). Use this for "how many ..." questions, e.g. "how many installations have an RNB id?" ' +
-    '-> has_rnb_id=true; "how many are identified by 2+ sources?" -> quality_filter=true; ' +
-    '"how many come from OpenStreetMap?" -> sources_include=[2]. Returns the matching count, the ' +
-    'unfiltered registry total and the percentage. Counts are DETECTED systems, not an inventory. ' +
-    DATA_QUALITY_NOTE,
+    'Exact count of records matching any combination of filters, without downloading rows. Use it for ' +
+    '"how many …" questions, e.g. "how many installations have an RNB id?" -> has_rnb_id=true; "how many ' +
+    'are seen by 2+ sources?" -> quality_filter=true; "how many are confirmed by a DPE?" -> ' +
+    'sources_include=["dpe"]. Returns the count, the default-view total and the percentage. Fast for a ' +
+    'département; national counts take a few seconds. ' + DATA_QUALITY_NOTE,
   inputSchema: CountSchema,
   handler: async (args: z.infer<typeof CountSchema>) => {
     try {
-      const filters = buildDetectionFilterParams(args as FilterArgs)
-      const { has_rnb_id: _ignored, ...withoutRnb } = args as FilterArgs & { breakdown_rnb_id?: boolean }
-      const baseFilters = buildDetectionFilterParams(withoutRnb as FilterArgs)
-      const [matched, registryTotal, withRnb, withoutRnbCount] = await Promise.all([
+      const filters = buildDetectionFilterParams(args)
+      const { has_rnb_id: _ignored, ...withoutRnb } = args
+      const baseFilters = buildDetectionFilterParams(withoutRnb)
+      const [matched, total, withRnb, withoutRnbCount] = await Promise.all([
         countDetections(filters),
-        countDetections([]),
+        countDetections([DEFAULT_VIEW]),
         args.breakdown_rnb_id ? countDetections([...baseFilters, ['rnb_id', 'not.is.null']]) : null,
         args.breakdown_rnb_id ? countDetections([...baseFilters, ['rnb_id', 'is.null']]) : null,
       ])
       return textContent({
         matched_count: matched,
-        registry_total_count: registryTotal,
-        pct_of_registry: pct(matched, registryTotal),
+        default_view_total: total,
+        pct_of_default_view: pct(matched, total),
         ...(args.breakdown_rnb_id
-          ? {
-              rnb_id_breakdown: {
-                with_rnb_id: withRnb,
-                without_rnb_id: withoutRnbCount,
-                pct_with_rnb_id: pct(withRnb, (withRnb ?? 0) + (withoutRnbCount ?? 0)),
-              },
-            }
+          ? { rnb_id_breakdown: { with_rnb_id: withRnb, without_rnb_id: withoutRnbCount,
+              pct_with_rnb_id: pct(withRnb, (withRnb ?? 0) + (withoutRnbCount ?? 0)) } }
           : {}),
         filters_applied: filters.map(([k, v]) => `${k}=${v}`),
       })
@@ -924,38 +950,35 @@ mcp.tool('count_detections', {
   },
 })
 
-const SourceBreakdownSchema = z.object({
+const SourceBreakdownSchema = z.strictObject({
   dpt: z.string().optional().describe('French département code, e.g. "33". Omit for all of France.'),
 })
 
 mcp.tool('get_source_breakdown', {
   description:
-    'Break down detections by source code (0=DPVM pipeline, 1=FRPV reference, 2=OSM, 3=manual ' +
-    'correction, 4=recall sample), for one département or all of France, with human-readable ' +
-    'labels. A detection can carry several sources, so per-source counts overlap and do not add ' +
-    'up to the total. Also returns how many detections are identified by 2+ sources (the ' +
-    'meaning of quality_filter). ' + DATA_QUALITY_NOTE,
+    'Records and capacity per source (DeepPVMapper, FRPV, OSM, DPE, PV Check, expert check, manual ' +
+    'correction, recall campaign), for a département or France, with how many are seen by 2+ sources. A ' +
+    'record can carry several sources, so per-source figures overlap. ' + DATA_QUALITY_NOTE,
   inputSchema: SourceBreakdownSchema,
   handler: async (args: z.infer<typeof SourceBreakdownSchema>) => {
     try {
-      const base: [string, string][] = args.dpt ? [['dpt', `eq.${args.dpt}`]] : []
-      const codes = Object.keys(SOURCE_LABELS)
-      const [total, multi, ...perSource] = await Promise.all([
-        countDetections(base),
-        countDetections([...base, ['sources', 'like.*,*']]),
-        ...codes.map((c) => countDetections([...base, ['sources', `like.*${c}*`]])),
+      const dept_codes = args.dpt ? [args.dpt] : null
+      const [bySource, totals, multi] = await Promise.all([
+        callRpc('detection_stats', { group_by: 'source', dept_codes }) as Promise<Array<Record<string, unknown>>>,
+        callRpc('detection_stats', { dept_codes }) as Promise<Array<Record<string, number>>>,
+        countDetections([DEFAULT_VIEW, ['n_sources', 'gte.2'], ...(args.dpt ? [['dpt', `eq.${args.dpt}`] as [string, string]] : [])]),
       ])
+      const total = totals[0]?.n ?? null
       return textContent({
         scope: args.dpt ? `département ${args.dpt}` : 'France (all départements)',
-        total_detections: total,
-        identified_by_2plus_sources: { count: multi, pct: pct(multi, total) },
-        by_source: codes.map((c, i) => ({
-          code: c,
-          label: SOURCE_LABELS[c],
-          count: perSource[i],
-          pct_of_total: pct(perSource[i], total),
-        })),
-        note: 'Per-source counts overlap: a detection with sources "0,1" is counted under both 0 and 1.',
+        total_records: total,
+        seen_by_2plus_sources: { count: multi, pct: pct(multi, total) },
+        by_source: bySource.map((r) => {
+          const s = SOURCE_CATALOG.find((x) => x.key === r.key)
+          return { source: r.key, code: s?.code ?? null, name: s?.name ?? null, records: r.n, mwp: r.mwp,
+            pct_of_records: pct(r.n as number, total), mean_confidence: r.mean_confidence }
+        }),
+        note: 'Per-source figures overlap: a record in ["dpvm","frpv"] is counted under both.',
       })
     } catch (err) {
       return errorContent(err)
@@ -963,42 +986,35 @@ mcp.tool('get_source_breakdown', {
   },
 })
 
-const DetectionDetailsSchema = z.object({
-  id: z.number().int().describe('Registry identifier of the detection (the `id` field).'),
+const DetectionDetailsSchema = z.strictObject({
+  id: z.union([z.string(), z.number()])
+    .describe('Identifier of the installation (`array_id`, e.g. "gen_e83959b47748ed78" or "296309.0").'),
 })
 
 mcp.tool('get_detection_details', {
   description:
-    'Get the full record of one detection by id: technical characteristics (surface, kwp, tilt, ' +
-    'azimuth — model estimates), imagery years, sources decoded into plain labels, frpv_proba, ' +
-    'false-positive flag, rnb_id and location codes, plus simple confidence signals. ' + DATA_QUALITY_NOTE,
+    'Full record of one installation by array_id, removed ones included: characteristics (surface, kWp, ' +
+    'tilt, azimuth — estimates — and how tilt was obtained), first_seen and how it was dated, sources with ' +
+    'their names, validation status, confidence, PV Check score, RNB building, location and footprint. ' +
+    'Ids of release 2026.07 that were split or merged have new ids (see id_table.parquet in the release). ' +
+    DATA_QUALITY_NOTE,
   inputSchema: DetectionDetailsSchema,
   handler: async (args: z.infer<typeof DetectionDetailsSchema>) => {
     try {
-      const rows = (await callRest('detections', [
-        [
-          'select',
-          'id,surface,kwp,tilt,azimuth,first_seen,last_seen,n_vintages,sources,frpv_proba,' +
-            'false_positive,false_positive_source,insee,dpt,rnb_id',
-        ],
-        ['id', `eq.${args.id}`],
-        ['limit', '1'],
-      ])) as Array<Record<string, unknown>>
-      if (rows.length === 0) return textContent({ found: false, id: args.id })
-      const r = rows[0]
-      const decoded = decodeSources(r.sources)
+      const id = String(args.id)
+      const feats = (await callRpc('get_detection', { array_ids: [id] })) as Array<{
+        geometry: unknown; properties: Record<string, unknown>
+      }>
+      if (feats.length === 0) return textContent({ found: false, id })
+      const p = feats[0].properties
       return textContent({
         found: true,
-        ...r,
-        sources_decoded: decoded,
-        confidence_signals: {
-          n_sources: decoded.length,
-          identified_by_2plus_sources: decoded.length >= 2,
-          detected_in_2plus_vintages: typeof r.n_vintages === 'number' && r.n_vintages >= 2,
-          has_rnb_id: r.rnb_id !== null && r.rnb_id !== undefined,
-          flagged_false_positive: r.false_positive === true,
-        },
-        note: 'kwp, surface, tilt, azimuth and frpv_proba are model estimates. A null false_positive is not a confirmation.',
+        ...p,
+        status: p.validated === true ? 'validated' : p.validated === false ? 'removed (not in the default view)' : 'not reviewed',
+        sources_decoded: decodeSourceNames(p.sources_list),
+        geometry: feats[0].geometry,
+        map: `https://deeppvmapper.fr/content/data.html?insee=${p.insee}`,
+        note: 'kwp, surface, tilt and azimuth are estimates; confidence is the probability that it is real PV.',
       })
     } catch (err) {
       return errorContent(err)
@@ -1006,45 +1022,40 @@ mcp.tool('get_detection_details', {
   },
 })
 
-const DepartmentProfileSchema = z.object({
+const DepartmentProfileSchema = z.strictObject({
   dpt: z.string().describe('French département code, e.g. "33".'),
 })
 
 mcp.tool('get_department_profile', {
   description:
-    'One-call profile of a département: installed capacity and national rank, yearly trend ' +
-    '(by first-seen imagery year), source mix, share identified by 2+ sources, and share matched ' +
-    'to an RNB building id. Cross-references the pre-computed department statistics with live ' +
-    'counts. ' + DATA_QUALITY_NOTE,
+    'One-call profile of a département: capacity and national rank, totals with validated share, mean ' +
+    'confidence and expected real installations, deployment curve by first_seen year, source mix, capacity ' +
+    'classes and confidence bands. ' + DATA_QUALITY_NOTE,
   inputSchema: DepartmentProfileSchema,
   handler: async (args: z.infer<typeof DepartmentProfileSchema>) => {
     try {
-      const base: [string, string][] = [['dpt', `eq.${args.dpt}`]]
-      const codes = Object.keys(SOURCE_LABELS)
-      const [capacity, yearly, total, multi, withRnb, ...perSource] = await Promise.all([
+      const dept_codes = [args.dpt]
+      const [capacity, totals, curve, bySource, byClass, byBand, withRnb] = await Promise.all([
         callRpc('dept_capacity_stats', {}) as Promise<Array<Record<string, unknown>>>,
-        callRpc('dept_yearly_stats', {}) as Promise<Array<Record<string, unknown>>>,
-        countDetections(base),
-        countDetections([...base, ['sources', 'like.*,*']]),
-        countDetections([...base, ['rnb_id', 'not.is.null']]),
-        ...codes.map((c) => countDetections([...base, ['sources', `like.*${c}*`]])),
+        callRpc('detection_stats', { dept_codes }),
+        callRpc('yearly_cumulative', { dept_codes }),
+        callRpc('detection_stats', { group_by: 'source', dept_codes }),
+        callRpc('detection_stats', { group_by: 'power_class', dept_codes }),
+        callRpc('detection_stats', { group_by: 'confidence_band', dept_codes }),
+        countDetections([DEFAULT_VIEW, ['dpt', `eq.${args.dpt}`], ['rnb_id', 'not.is.null']]),
       ])
+      const t = (totals as Array<Record<string, number>>)[0]
       return textContent({
         dpt: args.dpt,
         capacity_and_rank: capacity.find((r) => r.dpt === args.dpt) ?? null,
-        yearly_stats: yearly.filter((r) => r.dpt === args.dpt),
-        live_counts: {
-          total_detections: total,
-          identified_by_2plus_sources: { count: multi, pct: pct(multi, total) },
-          with_rnb_id: { count: withRnb, pct: pct(withRnb, total) },
-          by_source: codes.map((c, i) => ({
-            code: c,
-            label: SOURCE_LABELS[c],
-            count: perSource[i],
-            pct_of_total: pct(perSource[i], total),
-          })),
-        },
-        note: 'Yearly figures reflect first-seen imagery year, not commissioning date. Per-source counts overlap.',
+        totals: t,
+        with_rnb_id: { count: withRnb, pct: pct(withRnb, t?.n ?? null) },
+        deployment_curve: curve,
+        by_source: bySource,
+        by_power_class: byClass,
+        by_confidence_band: byBand,
+        note: 'first_seen years are IGN imagery vintages (or DPE dates), not commissioning dates. Per-source ' +
+          'figures overlap.',
       })
     } catch (err) {
       return errorContent(err)
@@ -1052,48 +1063,42 @@ mcp.tool('get_department_profile', {
   },
 })
 
-const FieldCoverageSchema = z.object({
+const FieldCoverageSchema = z.strictObject({
   dpt: z.string().optional().describe('French département code. Omit for all of France.'),
 })
 
 mcp.tool('get_field_coverage', {
   description:
-    'Completeness report: for each optional field of the registry (rnb_id, frpv_proba, ' +
-    'false_positive, false_positive_source), how many detections have it filled in and what ' +
-    'percentage. Answers "how many installations have an RNB id / an FRPV comparison / a ' +
-    'false-positive flag?" in one call, for France or one département. For a single filtered count ' +
-    'use count_detections instead. Null means "not available/recorded", never "0" or "confirmed ok". ' +
-    DATA_QUALITY_NOTE,
+    'Completeness report: for each optional field (rnb_id, first_seen, frpv_proba, pvcheck_score, tilt from ' +
+    'LiDAR, validated), how many records have it and what percentage, for France or a département. Null ' +
+    'means "not available", never 0. ' + DATA_QUALITY_NOTE,
   inputSchema: FieldCoverageSchema,
   handler: async (args: z.infer<typeof FieldCoverageSchema>) => {
     try {
-      const base: [string, string][] = args.dpt ? [['dpt', `eq.${args.dpt}`]] : []
+      const base: [string, string][] = [DEFAULT_VIEW, ...(args.dpt ? [['dpt', `eq.${args.dpt}`] as [string, string]] : [])]
       const nn = (f: string): [string, string][] => [...base, [f, 'not.is.null']]
-      const [total, rnb, frpv, fp, fpSrc, fpTrue] = await Promise.all([
+      const [total, rnb, fs, frpv, pvc, lidar, val] = await Promise.all([
         countDetections(base),
         countDetections(nn('rnb_id')),
+        countDetections(nn('first_seen')),
         countDetections(nn('frpv_proba')),
-        countDetections(nn('false_positive')),
-        countDetections(nn('false_positive_source')),
-        countDetections([...base, ['false_positive', 'eq.true']]),
+        countDetections(nn('pvcheck_score')),
+        countDetections([...base, ['tilt_method', 'eq.lidar']]),
+        countDetections([...base, ['validated', 'is.true']]),
       ])
-      const row = (field: string, n: number | null, meaning: string) => ({
-        field,
-        filled: n,
-        missing: n === null || total === null ? null : total - n,
-        pct_filled: pct(n, total),
-        meaning,
-      })
+      const row = (field: string, n: number | null, meaning: string) =>
+        ({ field, filled: n, missing: n === null || total === null ? null : total - n, pct_filled: pct(n, total), meaning })
       return textContent({
         scope: args.dpt ? `département ${args.dpt}` : 'France (all départements)',
-        total_detections: total,
+        total_records: total,
         fields: [
-          row('rnb_id', rnb, 'Matched to a building in the national building repository (RNB).'),
-          row('frpv_proba', frpv, 'An FRPV reference comparison was available (null = none, not probability 0).'),
-          row('false_positive', fp, 'A false-positive status is recorded (null = nothing recorded, not "confirmed true").'),
-          row('false_positive_source', fpSrc, 'The origin of the false-positive flag is recorded.'),
+          row('rnb_id', rnb, 'Matched to a building of the national register (RNB).'),
+          row('first_seen', fs, 'Dated (first year seen); null = could not be dated.'),
+          row('frpv_proba', frpv, 'FRPV model probability available (null = not in FRPV, not 0).'),
+          row('pvcheck_score', pvc, 'Voted on in PV Check.'),
+          row('tilt_method = lidar', lidar, 'Tilt and azimuth measured from IGN LiDAR HD (otherwise estimated).'),
+          row('validated = true', val, 'Validated by a human or an energy certificate (confidence 1).'),
         ],
-        flagged_false_positive: { count: fpTrue, pct: pct(fpTrue, total) },
       })
     } catch (err) {
       return errorContent(err)
@@ -1106,87 +1111,68 @@ const DEFAULT_BINS: Record<string, number[]> = {
   surface: [0, 20, 40, 60, 100, 250, 1000],
   tilt: [0, 10, 20, 30, 40, 50, 90],
   azimuth: [0, 45, 90, 135, 180, 225, 270, 315, 360],
-  n_vintages: [1, 2, 3, 4, 5],
-  first_seen: [],
-  last_seen: [],
+  confidence: [0, 0.2, 0.5, 0.9, 1],
 }
 
-const FieldDistributionSchema = z.object({
-  field: z
-    .enum(['kwp', 'surface', 'tilt', 'azimuth', 'n_vintages', 'first_seen', 'last_seen'])
-    .describe('Numeric field to describe.'),
-  dpt: z.string().optional().describe('French département code. Omit for all of France.'),
-  bin_edges: z
-    .array(z.number())
-    .min(2)
-    .max(25)
-    .optional()
-    .describe(
-      'Custom ascending bin edges; each bin is [edge_i, edge_i+1) and the last is closed. ' +
-        'Ignored for first_seen / last_seen, which are counted per year (use min_year / max_year).',
-    ),
-  min_year: z.number().int().optional().describe('For first_seen / last_seen: first year to count.'),
-  max_year: z.number().int().optional().describe('For first_seen / last_seen: last year to count.'),
-  quality_filter: z
-    .boolean()
-    .optional()
-    .default(false)
-    .describe('If true, restrict to detections identified by 2+ sources.'),
+const FieldDistributionSchema = z.strictObject({
+  field: z.enum(['kwp', 'surface', 'tilt', 'azimuth', 'confidence', 'first_seen']).describe('Field to describe.'),
+  dpt: z.string().optional().describe('French département code. Omit for all of France (slower).'),
+  bin_edges: z.array(z.number()).min(2).max(25).optional()
+    .describe('Custom ascending bin edges; each bin is [edge_i, edge_i+1), the last one closed. Ignored for first_seen.'),
+  quality_filter: z.boolean().optional().default(false).describe('If true, only records seen by 2+ sources.'),
+  min_confidence: z.number().min(0).max(1).optional().describe('Only records with confidence >= this.'),
 })
 
 mcp.tool('get_field_distribution', {
   description:
-    'Histogram of a numeric field (kwp, surface, tilt, azimuth, n_vintages, first_seen, ' +
-    'last_seen) with exact counts per bin, for France or one département. Answers "how are ' +
-    'installations distributed by size / tilt / orientation / year?". kwp, surface, tilt and ' +
-    'azimuth are model estimates. first_seen/last_seen are imagery years, not installation dates. ' +
-    DATA_QUALITY_NOTE,
+    'Histogram of a field (kwp, surface, tilt, azimuth, confidence, first_seen) with exact counts per bin, ' +
+    'for France or a département. kwp, surface, tilt and azimuth are estimates; first_seen is counted per ' +
+    'year. ' + DATA_QUALITY_NOTE,
   inputSchema: FieldDistributionSchema,
   handler: async (args: z.infer<typeof FieldDistributionSchema>) => {
     try {
-      const base: [string, string][] = []
+      const base: [string, string][] = [DEFAULT_VIEW]
       if (args.dpt) base.push(['dpt', `eq.${args.dpt}`])
-      if (args.quality_filter) base.push(['sources', 'like.*,*'])
+      if (args.quality_filter) base.push(['n_sources', 'gte.2'])
+      if (args.min_confidence !== undefined) base.push(['confidence', `gte.${args.min_confidence - 1e-9}`])
 
-      if (args.field === 'first_seen' || args.field === 'last_seen') {
-        const from = args.min_year ?? 2010
-        const to = args.max_year ?? new Date().getFullYear()
-        if (to - from > 40) throw new Error('min_year/max_year span is limited to 40 years.')
-        const years = Array.from({ length: to - from + 1 }, (_, i) => from + i)
-        const counts = await Promise.all(years.map((y) => countDetections([...base, [args.field, `eq.${y}`]])))
-        const total = await countDetections(base)
+      if (args.field === 'first_seen') {
+        const rows = (await callRpc('detection_stats', {
+          group_by: 'first_seen', dept_codes: args.dpt ? [args.dpt] : null,
+          confidence_min: args.min_confidence ?? null,
+        })) as Array<Record<string, unknown>>
+        const total = rows.reduce((s, r) => s + (r.n as number), 0)
         return textContent({
-          field: args.field,
+          field: 'first_seen',
           scope: args.dpt ? `département ${args.dpt}` : 'France',
-          total_detections: total,
-          per_year: years.map((y, i) => ({ year: y, count: counts[i], pct: pct(counts[i], total) })),
-          note: 'Imagery years, not installation or commissioning dates.',
+          per_year: rows.map((r) => ({ year: r.key, count: r.n, mwp: r.mwp, pct: pct(r.n as number, total) })),
+          note: 'Years are IGN vintages (or DPE dates), not commissioning dates; key null = not dated. ' +
+            (args.quality_filter ? 'quality_filter is not applied to first_seen.' : ''),
         })
       }
 
       const edges = args.bin_edges ?? DEFAULT_BINS[args.field]
+      const eps = args.field === 'confidence' ? 1e-9 : 0
       const bins = edges.slice(0, -1).map((lo, i) => ({ lo, hi: edges[i + 1], last: i === edges.length - 2 }))
       const [total, ...counts] = await Promise.all([
         countDetections(base),
-        ...bins.map((b) =>
-          countDetections([
-            ...base,
-            [args.field, `gte.${b.lo}`],
-            [args.field, `${b.last ? 'lte' : 'lt'}.${b.hi}`],
-          ]),
-        ),
+        ...bins.map((b) => countDetections([
+          ...base,
+          [args.field, `gte.${b.lo - eps}`],
+          [args.field, `${b.last ? 'lte' : 'lt'}.${b.last ? b.hi + eps : b.hi - eps}`],
+        ])),
       ])
       const binned = counts.reduce<number>((s, c) => s + (c ?? 0), 0)
       return textContent({
         field: args.field,
         scope: args.dpt ? `département ${args.dpt}` : 'France',
-        total_detections: total,
+        total_records: total,
         bins: bins.map((b, i) => ({
           range: `${b.lo} to ${b.hi}${b.last ? ' (inclusive)' : ' (exclusive)'}`,
           count: counts[i],
           pct: pct(counts[i], total),
         })),
-        outside_bins: total === null ? null : total - binned,
+        outside_bins_or_null: total === null ? null : total - binned,
       })
     } catch (err) {
       return errorContent(err)
@@ -1196,47 +1182,52 @@ mcp.tool('get_field_distribution', {
 
 mcp.tool('get_field_reference', {
   description:
-    'Field-by-field documentation of a detection record: type, unit, nullability, whether it is ' +
-    'observed or a model estimate, how to read it, and which tool filters or reports it. Call this ' +
-    'when the user asks what a field means or how reliable it is.',
-  inputSchema: z.object({}),
+    'Field-by-field documentation of an installation record: type, unit, whether it is observed or estimated, ' +
+    'how to read it, and which tool filters or reports it. Call it when the user asks what a field means.',
+  inputSchema: z.strictObject({}),
   handler: () =>
     textContent({
+      release: RELEASE,
       fields: {
-        id: { type: 'integer', kind: 'structural', meaning: 'Registry identifier. Quote it when reporting an issue about a detection.', tools: ['get_detection_details'] },
-        geom: { type: 'geometry (EPSG:4326)', kind: 'structural', meaning: 'Footprint of the detected PV array (not necessarily of the building). Polygon or multipolygon.', tools: ['get_detections_in_bbox'] },
-        surface: { type: 'float, m²', kind: 'model estimate', meaning: 'Estimated area of the PV array.', filters: ['min_surface', 'max_surface'], tools: ['get_field_distribution'] },
-        kwp: { type: 'float, kWp', kind: 'model estimate', meaning: 'Estimated installed DC capacity. Do not use as a precise per-site figure.', filters: ['min_kwp', 'max_kwp'], tools: ['aggregate_detection_capacity', 'get_field_distribution'] },
-        tilt: { type: 'integer, degrees', kind: 'model estimate', meaning: 'Panel tilt from horizontal.', filters: ['min_tilt', 'max_tilt'], tools: ['get_field_distribution'] },
-        azimuth: { type: 'integer, degrees', kind: 'model estimate', meaning: 'Orientation clockwise from true north (180 = south).', filters: ['min_azimuth', 'max_azimuth'], tools: ['get_field_distribution'] },
-        first_seen: { type: 'integer, year', kind: 'observed (imagery)', meaning: 'Earliest imagery year in which it was detected. NOT an installation or commissioning date.', filters: ['min_first_seen', 'max_first_seen'], tools: ['get_department_yearly_stats', 'get_field_distribution'] },
-        last_seen: { type: 'integer, year', kind: 'observed (imagery)', meaning: 'Most recent imagery year in which it was detected.', filters: ['min_last_seen', 'max_last_seen'], tools: ['get_field_distribution'] },
-        n_vintages: { type: 'integer', kind: 'observed (imagery)', meaning: 'Number of distinct imagery years detecting it. 2+ = persistent, less likely a one-off artifact.', filters: ['min_vintages', 'max_vintages'], tools: ['get_field_distribution'] },
-        sources: { type: 'comma-separated codes', kind: 'provenance', meaning: '0=DPVM pipeline, 1=FRPV, 2=OSM, 3=manual correction, 4=recall sample. Several codes = identified by several sources.', filters: ['quality_filter (2+ sources)', 'sources_include'], tools: ['get_source_breakdown', 'count_detections'] },
-        frpv_proba: { type: 'float [0,1], nullable', kind: 'model estimate', meaning: 'Probability tied to an FRPV reference match. Null = no comparison available, not 0. Contract-recommended threshold: >= 0.1.', filters: ['min_frpv_proba', 'has_frpv_proba'], tools: ['get_field_coverage'] },
-        false_positive: { type: 'boolean, nullable', kind: 'flag', meaning: 'Flagged as a false positive. Null = no status recorded, NOT a confirmed true positive.', filters: ['false_positive_status'], tools: ['get_field_coverage'] },
-        false_positive_source: { type: 'string, nullable', kind: 'flag', meaning: 'Where the false-positive flag came from.', tools: ['get_field_coverage'] },
-        insee: { type: 'string', kind: 'structural', meaning: 'INSEE commune code.', filters: ['insee'] },
-        dpt: { type: 'string', kind: 'structural', meaning: 'Département code.', filters: ['dpt'] },
-        rnb_id: { type: 'string, nullable', kind: 'structural', meaning: 'Matching building id in the national building repository (RNB), when available.', filters: ['has_rnb_id'], tools: ['count_detections', 'get_field_coverage', 'get_detection_details'] },
+        array_id: { type: 'string', meaning: 'Stable identifier of the installation (one per roof plane). Quote it when reporting an issue. Ids of 2026.07 that were split or merged changed: see id_table.parquet in the release.', tools: ['get_detection_details'] },
+        geometry: { type: 'MultiPolygon, EPSG:4326', meaning: 'Footprint of the PV array (not of the building).', tools: ['get_detections_in_bbox', 'get_detection_details'] },
+        insee: { type: 'string', meaning: 'INSEE commune code.', filters: ['insee'] },
+        dpt: { type: 'string', meaning: 'Département code.', filters: ['dpt'] },
+        rnb_id: { type: 'string, nullable', meaning: 'Building of the national register (RNB) the installation sits on.', filters: ['has_rnb_id'], tools: ['get_detections_by_rnb'] },
+        surface: { type: 'float, m²', kind: 'estimate', meaning: 'Area of the PV array.', filters: ['min_surface', 'max_surface'] },
+        kwp: { type: 'float, kWp', kind: 'estimate', meaning: 'Estimated installed DC capacity.', filters: ['min_kwp', 'max_kwp'] },
+        tilt: { type: 'float, degrees', kind: 'estimate', meaning: 'Panel tilt from horizontal.', filters: ['min_tilt', 'max_tilt'] },
+        azimuth: { type: 'float, degrees', kind: 'estimate', meaning: 'Orientation clockwise from north (180 = south); null for flat arrays.', filters: ['min_azimuth', 'max_azimuth'] },
+        tilt_method: { type: 'string', meaning: 'How tilt was obtained: lidar (IGN LiDAR HD), correl (photogrammetric surface model), or a median fallback.' },
+        on_building: { type: 'boolean', meaning: 'On a building (BD TOPO, else RNB).', filters: ['on_building'] },
+        is_canopy: { type: 'boolean', meaning: 'Car-park (or other) canopy; one record per car park or cluster.', filters: ['is_canopy'] },
+        sources_list: { type: 'string[]', meaning: 'Sources containing the installation: ' + SOURCE_KEYS.join(', ') + '.', filters: ['sources_include', 'quality_filter'], tools: ['get_source_breakdown', 'get_source_reference'] },
+        sources: { type: 'string', meaning: 'Same as sources_list, as codes ("0,1,8"), kept for compatibility.' },
+        n_sources: { type: 'integer', meaning: 'Number of sources; 2+ = 95% measured precision.', filters: ['quality_filter'] },
+        frpv_proba: { type: 'float [0,1], nullable', kind: 'estimate', meaning: 'FRPV model probability; null = not in FRPV.', filters: ['min_frpv_proba'] },
+        validated: { type: 'boolean, nullable', meaning: 'true = confirmed (human, PV Check, expert, DPE); false = removed (ground plant, false positive, duplicate — excluded from the default view); null = not reviewed.', filters: ['validated_only', 'include_removed'] },
+        confidence: { type: 'float [0,1], 2 decimals', kind: 'calibrated estimate', meaning: 'Probability that the record is real PV: 1 validated, 0 removed, otherwise a calibrated model score.', filters: ['min_confidence'], tools: ['get_detection_stats (expected_true)'] },
+        pvcheck_score: { type: 'float [-1,1], nullable', meaning: 'PV Check vote balance: (confirm − reject) / (votes + 1).' },
+        first_seen: { type: 'integer year, nullable', meaning: 'First year the installation is seen (IGN imagery vintage since 2005, or a DPE certificate). Installed between the previous vintage and this one. Not a commissioning date.', filters: ['min_first_seen', 'max_first_seen'], tools: ['get_capacity_curve'] },
+        date_comment: { type: 'string', meaning: 'How first_seen was obtained: dated, inconsistent, present_at_floor (already on the oldest image), anchor_absent, insufficient; + ",dpe" / ",manual".' },
+        power_class: { type: 'string', meaning: 'P1 0–9 kWp, P2 9–36, P3 36–100, P4 100–250, P5 > 250.', filters: ['power_class'] },
+        centroid_lon: { type: 'float', meaning: 'Longitude of the footprint centroid (WGS84).' },
+        centroid_lat: { type: 'float', meaning: 'Latitude of the footprint centroid (WGS84).' },
       },
-      note: 'quality_filter (this server) = identified by 2 or more sources. It is separate from the contract-recommended frpv_proba >= 0.1 threshold, available as min_frpv_proba.',
+      default_view: 'Every tool returns validated is not false unless include_removed = true.',
     }),
 })
 
-const SourceReferenceSchema = z.object({
-  source: z
-    .string()
-    .optional()
-    .describe('A source name, alias or code (e.g. "frpv", "OpenStreetMap", "kasmi", "3"). Omit to list all.'),
+const SourceReferenceSchema = z.strictObject({
+  source: z.string().optional()
+    .describe('A source name, alias or code (e.g. "frpv", "OpenStreetMap", "dpe", "3"). Omit to list all.'),
 })
 
 mcp.tool('get_source_reference', {
   description:
-    'Explain the data sources behind the registry\'s `sources` field: for each source, its code, ' +
-    'short key, name, accepted aliases, and where the data comes from (with references: code, ' +
-    'thesis, papers). Use it for questions like "what is FRPV?", "where does the OSM data come ' +
-    'from?", "what is a manual correction?". ' + SOURCES_MEANING,
+    'Explain the sources behind the `sources_list` field: for each source, its key, code, name, aliases and ' +
+    'where the data comes from. Use it for questions like "what is FRPV?", "what is PV Check?", "what does ' +
+    'DPE mean here?". ' + SOURCES_MEANING,
   inputSchema: SourceReferenceSchema,
   handler: (args: z.infer<typeof SourceReferenceSchema>) => {
     try {
@@ -1250,73 +1241,78 @@ mcp.tool('get_source_reference', {
 
 mcp.tool('get_started', {
   description:
-    'START HERE. Call this first when the user is new, asks what this server can do, or asks ' +
-    'a vague question about DeepPVMapper. Returns a plain-language introduction, example ' +
-    'questions, which tool answers which kind of question, a glossary and the main caveats. ' +
-    'Reply to the user in their own language.',
-  inputSchema: z.object({}),
+    'START HERE. Call this first when the user is new, asks what this server can do, or asks a vague question ' +
+    'about DeepPVMapper / OpenPVMapper. Returns a plain-language introduction, example questions, which tool ' +
+    'answers which kind of question, a glossary and the main caveats. Reply to the user in their own language.',
+  inputSchema: z.strictObject({}),
   handler: () =>
     textContent({
       what_this_is:
-        'DeepPVMapper / OpenPVMapper is an open registry of rooftop photovoltaic (solar panel) ' +
-        'installations detected from aerial imagery across metropolitan France. Each detection ' +
-        'has a location, an estimated surface and capacity (kWp), orientation, the imagery years ' +
-        'it was seen in, and which sources identified it.',
+        `OpenPVMapper (release ${RELEASE}) is an open database of photovoltaic installations on buildings and ` +
+        'car-park canopies in mainland France: 1.33 million installations, 13.7 GWp, merged from eight sources ' +
+        '(DeepPVMapper detections on IGN aerial imagery, OpenStreetMap, FRPV, energy performance certificates, ' +
+        'PV Check community votes, expert checks, manual corrections, annotation campaigns). Each installation ' +
+        'has a footprint, an estimated capacity, tilt and orientation, the first year it is seen, its building, ' +
+        'its sources and a confidence score.',
       important_caveats: [
-        'It is a detection dataset, not a complete inventory: estimated recall is ~0.6, so many real installations are missing. No detection does not mean no panels.',
-        'surface, kwp, tilt and azimuth are model estimates, not measurements.',
-        'first_seen / last_seen are imagery years, not installation or commissioning dates.',
+        'Not an exhaustive inventory: some installations are missing. No record does not mean no panels.',
+        'Measured precision: 77% of records (87% of capacity); 95% for records seen by 2+ sources. Use min_confidence or the expected_* figures to account for false records.',
+        'kwp, surface, tilt and azimuth are estimates, not measurements.',
+        'first_seen is the first imagery year (or DPE date) on which the installation is visible, not a commissioning date.',
         'Not suitable on its own for site-specific commercial, regulatory or financial decisions.',
       ],
       example_questions: [
-        'What is the installed PV capacity in Gironde (33)?',
-        'Which 10 départements have the most installed capacity?',
-        'How has PV deployment grown in Hérault over the years?',
-        'How many detections are confirmed by 2 or more sources?',
-        'How many installations have an RNB building id? (and how complete is each field?)',
-        'How are installations distributed by size, tilt or orientation?',
-        'How many detections have been flagged as false positives?',
-        'How many detections come from OpenStreetMap in the Nord?',
-        'Show me the details of detection 12345.',
+        'What is the installed rooftop PV capacity in Gironde (33)?',
+        'Which 10 départements have the most capacity?',
+        'How has PV grown in Hérault since 2010? (cumulative curve)',
+        'Capacity per commune in the Rhône, only confident records (>= 0.9)?',
+        'How many installations are confirmed by an energy certificate (DPE)?',
+        'Is there PV on the building at 48.8566, 2.3522?',
+        'Show me the large installations (> 250 kWp) first seen in 2023 in Nord.',
+        'How reliable is this data for my use case?',
         'Give me a profile of département 31.',
-        'What has the community flagged in this area that is not yet in the registry?',
       ],
       which_tool_for_what: {
         'Where do I start / what can you do?': 'get_started',
+        'Which release / headline figures / licence': 'get_release_info',
         'How much can I trust this data?': 'get_data_quality_reference',
-        'Capacity or system count per département (pre-computed)': 'get_department_capacity_stats',
-        'Growth over time per département': 'get_department_yearly_stats',
+        'How much / how many, with filters, by commune / year / class / source': 'get_detection_stats',
+        'Deployment curve over time (cumulative)': 'get_capacity_curve',
+        'Capacity ranking of départements': 'get_department_capacity_stats',
         'One-call overview of a département': 'get_department_profile',
-        'How many ... (exact counts with filters)': 'count_detections',
-        'Which sources identified the data': 'get_source_breakdown',
-        'What is FRPV / OSM / DPVM / a manual correction, and where does it come from?': 'get_source_reference',
-        'How complete is each optional field (rnb_id, frpv_proba, false_positive)': 'get_field_coverage',
-        'Distribution by size / tilt / azimuth / year / vintages': 'get_field_distribution',
+        'Exact counts with filters get_detection_stats lacks (tilt, RNB, canopy…)': 'count_detections / aggregate_detection_capacity',
+        'Which sources contain the data': 'get_source_breakdown / get_source_reference',
+        'Completeness of each field': 'get_field_coverage',
+        'Distribution by size / tilt / orientation / confidence / year': 'get_field_distribution',
         'What does this field mean?': 'get_field_reference',
-        'Total kWp for a filtered subset': 'aggregate_detection_capacity',
-        'List individual detections': 'search_detections',
-        'Everything about one detection': 'get_detection_details',
-        'Detections in a map area': 'get_detections_in_bbox',
+        'List installations': 'search_detections',
+        'Installations around a point / on a building': 'get_detections_near / get_detections_by_rnb',
+        'Installations in a map area, with footprints': 'get_detections_in_bbox',
+        'Everything about one installation': 'get_detection_details',
         'Pending, unverified community edits': 'get_community_activity / get_community_activity_in_area',
       },
       glossary: {
         kWp: 'Kilowatt-peak: nominal DC capacity of a PV installation.',
         'département / dpt': 'French administrative area, identified by a code such as "33" (Gironde) or "2A".',
         INSEE: 'Official code identifying a French commune.',
-        'imagery vintage': 'A year of aerial imagery. n_vintages = number of distinct years the installation was detected in.',
-        sources: SOURCES_MEANING + ' Names: DeepPVMapper/DPVM (0), FRPV/Thébault et al. (1), OpenStreetMap/OSM (2), manual correction (3), recall sample (4). See get_source_reference for where each comes from.',
-        'quality_filter': 'In this server: keep only detections identified by 2 or more sources.',
-        frpv_proba: 'Model probability tied to a match with the FRPV reference dataset; null means no comparison was available (not 0).',
-        rnb_id: 'Identifier of the matching building in the French national building repository (RNB), when available.',
+        confidence: 'Probability that a record is real PV (1 = validated).',
+        'default view': 'All records except removed ones (validated = false).',
+        'imagery vintage': 'A campaign of IGN aerial images of a département (every ~3 years).',
+        DPE: 'Diagnostic de performance énergétique: energy performance certificate, some of which declare PV.',
+        RNB: 'Référentiel National des Bâtiments: national building register, with a stable id per building.',
+        sources: SOURCES_MEANING,
       },
       license_and_attribution:
-        'Data: CC BY 4.0, commercial use allowed with attribution "DeepPVMapper — Gabriel Kasmi" (https://deeppvmapper.fr). ' +
-        'Please do not use the data to identify or target individuals or households. ' +
-        'For country-scale processing use the bulk releases (Zenodo, Hugging Face) rather than this live API.',
+        'ODbL 1.0 (since release 2027.01): attribution "OpenPVMapper — DeepPVMapper (https://deeppvmapper.fr), ' +
+        '© OpenStreetMap contributors", and share-alike for derived databases. Please do not use the data to ' +
+        'identify or target individuals or households. For national-scale processing, download the release ' +
+        '(national, regional or departmental files) rather than querying this API.',
       links: {
         website: 'https://deeppvmapper.fr',
-        zenodo: 'https://zenodo.org/records/19188878',
+        documentation: 'https://deeppvmapper.fr/content/data-documentation.html',
+        changelog: 'https://deeppvmapper.fr/content/changelog.html',
         huggingface: 'https://huggingface.co/datasets/gabrielkasmi/openpvmapper',
+        zenodo: 'https://doi.org/10.5281/zenodo.18630257',
         discussions: 'https://github.com/gabrielkasmi/deeppvmapper/discussions/19',
       },
     }),
