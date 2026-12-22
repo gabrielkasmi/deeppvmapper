@@ -28,7 +28,8 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind    : ee-maaamet          # per sheet, the newest flight of the year or before
+    kind    : custom               # per sheet, the newest flight of the year or before
+    module  : ee/source.py
     product : ortofoto_eesti_rgb
     index   : https://geoportaal.maaruum.ee/docs/Avaandmed/epk10_eng.zip
     listing : https://geoportaal.maaruum.ee/index.php?lang_id=1&plugin_act=otsing&kaardiruut={sheet}&andmetyyp={product}&page_id=610

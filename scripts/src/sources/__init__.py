@@ -5,26 +5,48 @@ Imagery sources: download the orthophoto tiles of a zone to a local folder
 region profile. Each source is a catalogue listing the tiles of the zone;
 fetch.fetch_all gets them, kept as the source delivers them (see fetch.py).
 
-  ign-bdortho  IGN BD ORTHO archive of a French department (ign.py)
+Generic kinds (in this package):
   files        one downloadable file per tile, found by a catalogue: grid,
                listing, index or stac (files.py)
   service      a WMS or WCS cut into a grid of tiles (service.py)
   zip-index    tiles inside a large zip, read remotely or downloaded once (zips.py)
-  ee-maaamet   Estonian 5 km map sheets, the file name read per sheet (ee.py)
-  vlaanderen   Flemish mosaics, ordered per map sheet (vlaanderen.py)
   none         tiles already in source_images_dir
+
+Country-specific kinds (profile-local modules):
+  custom       a module at regions/{profile}/source.py implementing
+               tiles(spec, zone) -> [Tile, ...]; see docs/adding-a-country.md
+               Used by countries whose access pattern fits no generic kind
+               (e.g. Estonia's per-sheet listing, Flanders' order API,
+               France's 7z archives).
 """
 
+import importlib.util
 import os
 
-from . import ee, files, service, vlaanderen, zips
+from . import files, service, zips
 from .fetch import fetch_all
 from .zone import Zone
 
 ZONE_BUFFER_M = 500     # the zone polygons are generalized (NUTS 1:1M): keep the border tiles
-CATALOGS = {'files': files.tiles, 'service': service.tiles, 'zip-index': zips.tiles,
-            'ee-maaamet': ee.tiles, 'vlaanderen': vlaanderen.tiles}
-DEFAULT_WORKERS = {'service': 4, 'vlaanderen': 2}
+CATALOGS = {'files': files.tiles, 'service': service.tiles, 'zip-index': zips.tiles}
+DEFAULT_WORKERS = {'service': 4}
+
+# Directory of the region profiles (regions/), set by region.py at load time.
+REGIONS_DIR = None
+
+
+def _load_custom_module(module_path):
+    """Load a custom source module from regions/{module_path}."""
+    if REGIONS_DIR is None:
+        raise RuntimeError('REGIONS_DIR not set: cannot load custom source modules')
+    path = os.path.join(REGIONS_DIR, module_path)
+    if not os.path.isfile(path):
+        raise RuntimeError('custom source module not found: {}'.format(path))
+    spec = importlib.util.spec_from_file_location('custom_source_{}'.format(
+        os.path.basename(module_path).replace('.py', '')), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def download(region, zone, year, output_dir, bbox=None):
@@ -32,14 +54,27 @@ def download(region, zone, year, output_dir, bbox=None):
     spec = region.download or {'kind': 'none'}
     kind = spec.get('kind', 'none')
     os.makedirs(output_dir, exist_ok=True)
-    if kind == 'ign-bdortho':
-        from .ign import download_and_extract_bdortho
-        return download_and_extract_bdortho(zone, year, output_dir)
+
     if kind == 'none':
         raise RuntimeError("region {}: no imagery download (imagery.download.kind 'none'): put the tiles "
                            "in source_images_dir".format(region.name))
+
+    if kind == 'custom':
+        mod = _load_custom_module(spec['module'])
+        # Two entry points: download(zone, year, output_dir, spec) for sources
+        # that manage their own loop (e.g. one archive per zone), or
+        # tiles(spec, zone) -> [Tile, ...] for the shared fetch_all loop.
+        if hasattr(mod, 'download'):
+            return mod.download(zone, year, output_dir, spec)
+        import shapely
+        geom = shapely.box(*bbox) if bbox else region.zone_geometry(zone, buffer_m=ZONE_BUFFER_M)
+        z = Zone(str(zone), int(year), geom, region.crs, output_dir, region.downloads_dir)
+        fetch_all(mod.tiles(spec, z), z, spec.get('workers', 2))
+        return
+
     if kind not in CATALOGS:
-        raise ValueError('unknown imagery source {!r} ({})'.format(kind, ', '.join(['ign-bdortho', *CATALOGS, 'none'])))
+        raise ValueError('unknown imagery source {!r} ({}, custom, none)'.format(
+            kind, ', '.join(CATALOGS)))
     import shapely
     geom = shapely.box(*bbox) if bbox else region.zone_geometry(zone, buffer_m=ZONE_BUFFER_M)
     z = Zone(str(zone), int(year), geom, region.crs, output_dir, region.downloads_dir)

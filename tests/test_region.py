@@ -333,7 +333,8 @@ def test_ee_profile_imputes_the_tilt():
     r = region.load_region({'region': 'ee'})
     assert r.dsm_primary == 'lod2' and r.dsm_fallback is None and r.default_tilt == 20.0
     assert r.dsm_lod2['layer'] == 'hooned_lod2' and r.dsm_date_column == 'lod2_date'
-    assert r.download['kind'] == 'ee-maaamet' and '{sheet}' in r.download['listing']
+    assert r.download['kind'] == 'custom' and r.download['module'] == 'ee/source.py'
+    assert '{sheet}' in r.download['listing']
 
 
 def _gable(x0=0.0, y0=0.0, w=10.0, d=8.0, h=3.0, z0=50.0, eave=4.0):

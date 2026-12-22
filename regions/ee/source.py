@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Imagery source 'ee-maaamet' (region ee): the Estonian orthophoto of Maa- ja
-Ruumiamet, 5 x 5 km map sheets of the 1:10 000 Basic Map (L-EST97,
+Custom imagery source for Estonia (region ee): the Estonian orthophoto of
+Maa- ja Ruumiamet, 5 x 5 km map sheets of the 1:10 000 Basic Map (L-EST97,
 EPSG:3301), one zipped GeoTIFF (YCbCr JPEG, 20 cm, 16 cm in towns) per sheet
 and flight.
 
@@ -10,16 +10,22 @@ and cannot be built: it is read from the listing page of each sheet. Sheets
 are flown every two to four years: per sheet, the newest flight of the year
 or before (sources.zone.newest).
 
-spec: index (zip of the 5 km sheet index, field NR, downloaded once),
-listing and file (URL templates, {sheet} {product} {file}), product, workers.
+Profile spec (imagery.download):
+    kind: custom
+    module: ee/source.py
+    index: <zip of the 5 km sheet index, field NR, downloaded once>
+    listing: <URL template, {sheet} {product}>
+    file: <URL template, {sheet} {product} {file}>
+    product: <product name>
+    workers: <int>
 """
 
 import re
 from concurrent.futures import ThreadPoolExecutor
 
 import net
-from .fetch import Tile, stem
-from .zone import newest
+from sources.fetch import Tile, stem
+from sources.zone import newest
 
 
 def flights(names, sheet):

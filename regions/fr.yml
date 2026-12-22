@@ -31,7 +31,8 @@ imagery :
   tile_index : ign-dalles
   bands      : [1, 2, 3]          # R, G, B (1-based)
   download :
-    kind : ign-bdortho            # download_images.py <dpt> <year>
+    kind   : custom               # BD ORTHO archive of the department (7z)
+    module : fr/source.py
 
 dsm :
   primary     : fr-lidar          # pypvroof service, with the split into roof planes

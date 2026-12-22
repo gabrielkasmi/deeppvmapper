@@ -28,7 +28,8 @@ imagery :
   tile_index : raster-folder
   bands      : [1, 2, 3]
   download :
-    kind     : vlaanderen         # download.vlaanderen.be orders, the 1:10 000 sheets as tiles
+    kind     : custom             # download.vlaanderen.be orders, the 1:10 000 sheets as tiles
+    module   : be-vlg/source.py
     api      : https://download.vlaanderen.be/bff/v1
     products :                    # Orthofotomozaïek, middenschalig, winteropnamen, kleur, {year}, Vlaanderen
       2026 : 11098

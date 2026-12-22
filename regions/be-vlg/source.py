@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Imagery source 'vlaanderen' (region be-vlg): the orthophoto mosaics of
+Custom imagery source for Flanders (region be-vlg): the orthophoto mosaics of
 Digitaal Vlaanderen, served by its download application
 (download.vlaanderen.be), open data.
 
@@ -12,9 +12,13 @@ Files are not linked directly: an order is created (anonymous, open data),
 then downloaded. The 1:10 000 sheets of the zone are the tiles, kept as
 delivered; the sheet zips are deleted at the end.
 
-spec: api (.../bff/v1), products ({year: product id}), index ({product, file,
-layer}: the NGI sheet cut, shapefile, layer of the 1:10 000 sheets, field
-CODE '22/1N', downloaded once), workers.
+Profile spec (imagery.download):
+    kind: custom
+    module: be-vlg/source.py
+    api: <...>/bff/v1
+    products: {year: product id}
+    index: {product, file, layer}  # NGI sheet cut, shapefile, 1:10 000 layer
+    workers: <int>
 """
 
 import os
@@ -24,7 +28,7 @@ import time
 import zipfile
 
 import net
-from .fetch import Tile, extract
+from sources.fetch import Tile, extract
 
 
 def fetch(api, product, file_id, path, poll_s=5, timeout_s=3600):

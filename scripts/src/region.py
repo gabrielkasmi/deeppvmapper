@@ -180,6 +180,10 @@ class Region:
 
 def load_region(configuration):
     """Region of a run: configuration['region'] (name or path), default 'fr'."""
+    # Make REGIONS_DIR available to sources/ for loading custom modules
+    import sources
+    sources.REGIONS_DIR = REGIONS_DIR
+
     name = configuration.get('region') or 'fr'
     path = profile_path(str(name))
     if not os.path.isfile(path):

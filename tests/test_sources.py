@@ -17,9 +17,23 @@ from shapely.geometry import box
 import net
 import region
 import sources
-from sources import ee, files, service, vlaanderen, zips
+from sources import files, service, zips
 from sources.fetch import Tile, fetch_all, url_name
 from sources.zone import Zone, newest
+
+# Load custom source modules from regions/
+import importlib.util
+import os as _os
+
+def _load_custom(name):
+    path = _os.path.join(region.REGIONS_DIR, name, 'source.py')
+    spec = importlib.util.spec_from_file_location('custom_{}'.format(name), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+ee = _load_custom('ee')
+vlaanderen = _load_custom('be-vlg')
 
 
 def _tif(path, crs, bounds, size=4, bands=3, **kw):

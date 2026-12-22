@@ -1,19 +1,21 @@
 # -*- coding: utf-8 -*-
 """
-Imagery source 'ign-bdortho' (region fr): download and extract the IGN BD ORTHO (RVB, 20 cm, JP2, Lambert 93) of one
-department and year, into ./D{dept}_{year}.
+Custom imagery source for France (region fr): IGN BD ORTHO archive of a
+French department (RVB, 20 cm, JP2, Lambert 93).
 
 The archive name is looked up in the Geoplateforme catalogue of the
 department (RVB, 20 cm, JP2, Lambert 93, the requested year; edition 2-0
-preferred over 1-0), so it does not depend on a hand-built name; if the
-catalogue cannot be read, the usual names are tried
-(BDORTHO_{2-0|1-0}_RVB-0M20_JP2-E080_LAMB93_D{dept}_{year}-01-01).
+preferred over 1-0). The archive is published either as a single .7z (small
+departments) or split into .7z.001, .7z.002, ...
 
-The archive is published either as a single .7z (small departments) or split
-into .7z.001, .7z.002, ... The list of files is read from the resource page,
-so both layouts are handled; if that page cannot be read, the split parts are
-probed one by one (historical behaviour), then the single .7z.
+This module uses the `download()` entry point (not `tiles()`) because the
+BD ORTHO archive is a single 7z per department, not one file per tile.
+
+Profile spec (imagery.download):
+    kind: custom
+    module: fr/source.py
 """
+
 import re
 import subprocess
 import time
@@ -57,7 +59,6 @@ def candidate_names(dept, year):
         years = sorted({n.rsplit("_", 1)[1][:4] for n in names})
         raise RuntimeError(f"No BD ORTHO RVB 20 cm Lambert 93 for D{dept}_{year} "
                            f"(available years: {', '.join(years) or 'none'})")
-    # newest edition first (2-0 before 1-0)
     return sorted(match, key=lambda n: n.split("_")[1], reverse=True)
 
 
@@ -73,7 +74,7 @@ def list_archive_files(name):
             if e.code == 404:
                 return []
             err = e
-        except Exception as e:  # network error: retry
+        except Exception as e:
             err = e
         time.sleep(2 * (attempt + 1))
     print(f"  File list unreadable ({err}), probing the parts")
@@ -81,8 +82,6 @@ def list_archive_files(name):
 
 
 def wget(url, output_dir):
-    # dot:giga = one plain line per 32 MB with %, speed and ETA: readable in
-    # a log file (the default bar redraws a single line with \r)
     return subprocess.run(["wget", "--progress=dot:giga", "-P", str(output_dir), "-c", url],
                           check=False).returncode == 0
 
@@ -109,29 +108,30 @@ def download_probed(name, output_dir):
 
 
 def extract(archive, output_dir):
-    """
-    7z x. On some mounted volumes (e.g. RunPod /workspace, files owned by
-    nobody) 7z cannot restore file times/permissions after writing each file
-    and exits with an error although the data is extracted: such
-    "Cannot set file attribute" errors are reported and ignored, any other
-    error still fails.
-    """
+    """7z x. On some mounted volumes 7z cannot restore file times/permissions
+    after writing each file and exits with an error although the data is
+    extracted: such 'Cannot set file attribute' errors are reported and ignored."""
     r = subprocess.run(["7z", "x", str(archive), f"-o{output_dir}", "-y"],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     if r.returncode == 0:
         return
     errors = [l for l in r.stdout.splitlines() if l.lstrip().startswith("ERROR")]
     if errors and all("Cannot set file attribute" in l for l in errors):
-        print(f"  {len(errors)} file attributes not applied (volume), data extracted",
-              flush=True)
+        print(f"  {len(errors)} file attributes not applied (volume), data extracted", flush=True)
         return
     print(r.stdout[-4000:], flush=True)
     raise RuntimeError(f"Extraction failed (7z exit code {r.returncode})")
 
 
-def download_and_extract_bdortho(dept: str, year: str, output_dir=None):
+def download(zone, year, output_dir, spec=None):
+    """Download and extract the BD ORTHO archive of a department.
+
+    This is the entry point for custom modules that manage their own download
+    loop (one archive per zone, not one file per tile).
+    """
+    dept = str(zone)
     output_dir = Path(output_dir or f"D{dept}_{year}")
-    output_dir.mkdir(exist_ok=True)
+    output_dir.mkdir(exist_ok=True, parents=True)
 
     name = None
     for candidate in candidate_names(dept, year):
