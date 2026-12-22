@@ -240,18 +240,6 @@ class Characterizer:
 
     # ------------------------------------------------------------------
 
-    def _measure_lod2(self, gdf):
-        """Tilt and azimuth from the roof faces of LOD2 building models (lod2.py)."""
-        import lod2
-        spec = self.region.dsm_lod2 or {}
-        if not spec.get('url'):
-            raise ValueError("dsm.primary 'lod2' needs dsm.lod2.url in the region profile")
-        path = lod2.local_path(spec['url'], self.region.downloads_dir)
-        x0, y0, x1, y1 = gdf.total_bounds
-        faces = lod2.load_faces(path, spec.get('layer'), (x0 - 50, y0 - 50, x1 + 50, y1 + 50), spec.get('date'))
-        print('LOD2: {} roof faces.'.format(len(faces)), flush=True)
-        return lod2.measure(gdf, faces, self.enable_split, self.date_col)
-
     def characterize(self, gdf):
         """
         One row per installation (roof plane), with tilt, azimuth, surface,
@@ -270,10 +258,7 @@ class Characterizer:
         print('LiDAR characterization of {} polygons (service={}, split={}, {} threads)...'.format(
             len(gdf), self.dsm_service, self.enable_split, self.dsm_workers))
         with TIMINGS.stage('aggregation/lidar'):
-            if self.dsm_service == 'lod2':
-                lidar = self._measure_lod2(gdf)
-            else:
-                lidar = measure(gdf, self.dsm_service, self.enable_split, self.dsm_workers, self.dsm_retries)
+            lidar = measure(gdf, self.dsm_service, self.enable_split, self.dsm_workers, self.dsm_retries)
         lidar = self._cap_tilt(lidar)
 
         correl = None

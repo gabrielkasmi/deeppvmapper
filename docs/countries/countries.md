@@ -81,7 +81,7 @@ Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 | France | `fr-lidar`: IGN LiDAR HD MNS, 0.5 m | partial (still being published) | `fr-correl`: MNS Correl (from the BD ORTHO), whole polygon | `meta_date_fin_acquisition` | tilt imputed (median of the run) |
 | Switzerland | `ch-swisssurface3d`: swissSURFACE3D Raster, 0.5 m | whole country | none | `meta_datetime` (STAC item) | tilt imputed (median of the run) |
 | Netherlands | `nl-ahn`: AHN DSM (PDOK WCS), 0.5 m | whole country | none | none | tilt imputed (median of the run) |
-| Estonia | `lod2`: LOD2 building models (from the national LiDAR), roof faces under each polygon, in DeepPVMapper (`lod2.py`) | whole country (buildings in the models) | none | `lod2_date` (`als_aasta`) | `default_tilt`: 20° |
+| Estonia | `ee-lod2` (pypvroof `LOD2Service`): LOD2 building models (from the national LiDAR), roof faces under each polygon | whole country (buildings in the models) | none | `meta_date` (`als_aasta`) | `default_tilt`: 20° |
 | Wallonia | none | — | none | none | `default_tilt`: 30° |
 | Spain | none | — | none | none | `default_tilt`: 20° |
 | Flanders | `be-flanders`: DHMV II DSM (WCS), 1 m, 2013-2015 | whole region | none | none | tilt imputed (median of the run) |

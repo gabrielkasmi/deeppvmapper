@@ -8,11 +8,14 @@
 # in some rural sheets); sheets flown every two to four years. Checked on
 # 2026-12-20.
 #
-# Estonia is not covered by pypvroof: the tilt and azimuth come from the
-# LOD2 building models (see dsm).
+# Surface model: pypvroof service `ee-lod2` — the LOD2 3D building models of
+# Maa- ja Ruumiamet (reconstructed from the national airborne LiDAR and the
+# ETAK footprints, open data). The roof faces give tilt and azimuth directly;
+# the LiDAR year (als_aasta) is the measurement date. The dataset (~360 MB
+# FileGDB) is downloaded once by pypvroof into its cache folder.
 
 name        : ee
-description : Estonia, Maa- ja Ruumiamet orthophoto (20 cm), ETAK (WFS) + OSM, LOD2 roofs
+description : Estonia, Maa- ja Ruumiamet orthophoto (20 cm), ETAK (WFS) + OSM, LOD2 roofs (pypvroof ee-lod2)
 
 crs : 3301                        # Estonian Coordinate System of 1997 (L-EST97)
 
@@ -35,20 +38,13 @@ imagery :
     listing : https://geoportaal.maaruum.ee/index.php?lang_id=1&plugin_act=otsing&kaardiruut={sheet}&andmetyyp={product}&page_id=610
     file    : https://geoportaal.maaruum.ee/index.php?lang_id=1&plugin_act=otsing&kaardiruut={sheet}&andmetyyp={product}&dl=1&f={file}&page_id=610
 
-# Surface model: not a pypvroof service (Estonia is not covered). The LOD2
-# building models of Maa- ja Ruumiamet (whole country, reconstructed from the
-# airborne LiDAR and the ETAK footprints, open data) give the tilt and azimuth
-# of the roof faces under each polygon (scripts/src/lod2.py); the LiDAR year
-# (als_aasta) is the measurement date. 360 MB FileGDB, downloaded once.
+# Surface model: pypvroof service `ee-lod2` (LOD2 3D building models).
+# The service config (url, layer, date_column) lives in pypvroof's catalogue.
 dsm :
-  primary      : lod2
+  primary      : ee-lod2
   fallback     : none
-  date_column  : lod2_date
+  date_column  : meta_date         # pypvroof LOD2 output column (LiDAR year)
   default_tilt : 20               # deg, polygons on no LOD2 roof (newer buildings): rough, see the LOD2 slopes
-  lod2 :
-    url   : https://geoportaal.maaruum.ee/index.php?lang_id=2&plugin_act=otsing&andmetyyp=hooned_lod2&dl=1&f=hooned_lod2-eesti-gdb.zip&page_id=837
-    layer : hooned_lod2
-    date  : als_aasta
 
 osm :
   extract : europe/estonia

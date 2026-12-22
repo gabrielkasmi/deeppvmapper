@@ -111,7 +111,7 @@ A role without a source is skipped (no building check, for instance).
   pypvroof first (usually one catalogue entry, see its CONTRIBUTING), then use
   its name here.
 - Another source of roof planes (Estonia: LOD2 building models): handled in
-  DeepPVMapper (`scripts/src/lod2.py`), as `dsm.primary: lod2`.
+  pypvroof (`LOD2Service`), as `dsm.primary: ee-lod2`.
 - Nothing: `primary: none` and a `default_tilt` (or `null`: median of the run).
 
 ## 3. Test

@@ -159,7 +159,7 @@ post-processing switches (`building_filter`, `solar_farm_filter`,
 
 Keys that only exist in the profile (country-specific, never in `config.yml`):
 `zone` (label, normalize, polygons), `imagery` (gsd, bands, download),
-`osm.extract`, `layers` (the reference layer sources per role), `dsm.lod2`,
+`osm.extract`, `layers` (the reference layer sources per role), `dsm.date_column`,
 `dsm.date_column`.
 
 ### Zones
