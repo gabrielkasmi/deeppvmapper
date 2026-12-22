@@ -1,5 +1,12 @@
 # Characterization chain and post-processing
 
+> **Note**: the detailed examples below (BD TOPO, LiDAR HD, départements) are
+> from the **France profile** (`fr`). The mechanisms are generic — each region
+> profile defines its own surface models (`dsm.primary`/`dsm.fallback`) and
+> reference layers (`layers.buildings`, `layers.parkings`, `layers.solar_farms`,
+> `layers.rooftop_plants`). See [Country equivalences](countries/countries.md)
+> for per-country sources.
+
 What happens to the polygons of `arrays_{tag}.geojson` once they are
 segmented: every polygon gets a tilt, an azimuth (unless flat), a surface and
 a kWp, then the installations are filtered on their kWp and on what they

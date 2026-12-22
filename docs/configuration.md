@@ -1,17 +1,33 @@
 # Configuration
 
-All settings are in `config.yml` (commented). `run.sh` rewrites the paths
-(`source_images_dir`, `temp_dir`, `outputs_dir`) for each département; the
-other values are used as they are.
+All settings are in `config.yml` (commented). `run.py` rewrites the paths
+(`source_images_dir`, `temp_dir`, `outputs_dir`) for each zone; the other
+values are used as they are.
+
+## Configuration precedence
+
+Settings are resolved in three levels (highest priority first):
+
+1. **`config.yml`** — run-specific settings
+2. **Region profile** (`regions/{name}.yml`) — country defaults
+3. **Built-in defaults** — hardcoded fallbacks
+
+Keys that can be set in both `config.yml` and the profile (config.yml wins):
+`crs`, `dsm_service` / `dsm.primary`, `dsm_fallback_service` / `dsm.fallback`,
+`default_tilt`, `tile_index`, `downloads_dir`.
+
+See [Running outside France](countries/country-agnostic.md#configuration-precedence)
+for details.
 
 ## Paths and models
 
 | key | default | meaning |
 |---|---|---|
-| `region` | `fr` | region profile (`regions/{name}.yml` or a path): CRS, imagery, surface models, reference layers; see [Outside France](country-agnostic.md) |
-| `source_images_dir` | (set by run.sh) | folder with the tiles (France: JP2 tiles and `dalles.shp`) |
+| `region` | `fr` | region profile (`regions/{name}.yml` or a path): CRS, imagery, surface models, reference layers; see [Countries](countries/index.md) |
+| `source_images_dir` | (set by run.py) | folder with the tiles |
 | `temp_dir` | `temp` | intermediate files; deleted on success, kept on crash |
 | `outputs_dir` | `data` | final outputs |
+| `downloads_dir` | `downloads` | national datasets kept across zones |
 | `hf_repo` / `hf_subfolder` | `gabrielkasmi/bdappv-models` / `deeppvmapper` | weights on Hugging Face |
 | `hf_revision` | `51db261…` | pinned commit of the weights |
 | `local_model` / `model_dir` | False / – | read `{model_dir}/{name}.pth` instead |
@@ -48,25 +64,27 @@ other values are used as they are.
 
 ## Characterization
 
+Defaults below are overridden by the region profile (`dsm.primary`, `dsm.fallback`, `default_tilt`).
+
 | key | default | meaning |
 |---|---|---|
-| `dsm_service` | `fr-lidar` | pypvroof surface model (LiDAR HD MNS) |
-| `dsm_fallback_service` | `fr-correl` | surface model for the polygons with no LiDAR estimate; `none` |
+| `dsm_service` | (profile `dsm.primary`) | pypvroof surface model service name; `none` = no surface model; `auto` = from pypvroof catalogue |
+| `dsm_fallback_service` | (profile `dsm.fallback`) | surface model for polygons with no primary estimate; `none` |
 | `dsm_workers` | 8 | concurrent surface-model queries |
 | `dsm_retries` | 1 | passes again over the polygons that met a service error |
-| `enable_split` | True | one row per roof plane (LiDAR only) |
+| `enable_split` | True | one row per roof plane |
 | `split_rules` | True | keep or merge back the split planes by category; False = every plane a row |
 | `split_opposite_deg` / `split_same_deg` | 150 / 30 | azimuth gaps of the `opposite` (kept) and `same` (merged) pairs |
-| `split_max_planes` | 16 | plane cap of pypvroof: category `max` |
-| `fallback_min_area` | 4.0 | min projected area (m²) to query the Correl |
-| `max_lidar_tilt` | 60.0 | LiDAR / Correl tilts above it are not kept (`too_steep`); null = no cap |
+| `split_max_planes` | 16 | plane cap: category `max` |
+| `fallback_min_area` | 4.0 | min projected area (m²) to query the fallback surface model |
+| `max_lidar_tilt` | 60.0 | tilts above it are not kept (`too_steep`); null = no cap |
 | `tilt_fallback` | `dpt_size_median` | imputed tilt; `none` leaves tilt, surface and kWp empty |
-| `fallback_min_group` | 30 | min LiDAR tilts per size class |
+| `fallback_min_group` | 30 | min measured tilts per size class |
 | `azimuth_fallback` | `bbox` | imputed azimuth; `none` |
 | `bbox_min_elongation` | 1.3 | min long / short side for a bbox azimuth |
 | `capacity_method` | `linear` | `linear`: kWp = `kwp_per_m2` × surface; `clustered`: pypvroof's clustered regression |
 | `ic_clusters` | 4 | surface classes of `clustered` |
-| `kwp_per_m2` | 0.1319 | kWp per m² of panel surface (slope through the origin on BDAPPV, see [post-processing](postprocessing.md)) |
+| `kwp_per_m2` | 0.1319 | kWp per m² of panel surface (slope through the origin on BDAPPV) |
 
 ## Post-processing
 
@@ -74,11 +92,11 @@ other values are used as they are.
 |---|---|---|
 | `kwp_min` | 1.0 | rows with kWp ≤ this are dropped |
 | `kwp_max` | null | upper bound; null = none |
-| `max_split_filter` | `drop` | polygons at the plane cap: dropped, unless on a building, a car park or in a BD TOPO rooftop plant (then flagged `review`); `flag` keeps them all, flagged |
-| `solar_farm_filter` | `drop` | BD TOPO ground-mounted / floating PV plants: `drop` / `flag` / `off` |
-| `building_filter` | `drop` | keep the rows on a building or car park: `drop` / `flag` / `off` |
-| `parking_check` | True | also check the car parks, OSM and BD TOPO (carports) |
-| `lidar_outdated_check` | True | rows whose BD TOPO building was created after the LiDAR: characterized again with the Correl (`updated`) |
+| `max_split_filter` | `drop` | polygons at the plane cap: dropped, unless on a building, a car park or in a rooftop plant (then flagged `review`); `flag` keeps them all, flagged |
+| `solar_farm_filter` | `drop` | ground-mounted / floating PV plants (region's `solar_farms` layers): `drop` / `flag` / `off` |
+| `building_filter` | `drop` | keep the rows on a building or car park (region's `buildings` / `parkings` layers): `drop` / `flag` / `off` |
+| `parking_check` | True | also check the car parks (carports) |
+| `lidar_outdated_check` | True | rows whose building was created after the surface model: characterized again (`updated`) |
 | `bulk_date_share` | 0.005 | days with more than this share of the buildings created (database loads) are ignored |
 | `carport_merge` | True | merge the carports of a car park into one MultiPolygon row |
 | `building_buffer_m` | 1.0 | margin around buildings and car parks (m) |
@@ -90,7 +108,7 @@ See [Characterization and post-processing](postprocessing.md).
 
 | option | meaning |
 |---|---|
-| `--dpt` | département: `26`, `026`, `2A` |
+| `--zone` (or `--dpt`) | zone code (department, NUTS-3, FIPS...): `13`, `CH013`, `36081` |
 | `--year` | image year, in the output names (default: from the image folder name) |
 | `--max-tiles N` | first N tiles only (test) |
 | `--count N` | tiles per classification batch (default all) |

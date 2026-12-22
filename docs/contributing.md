@@ -37,7 +37,7 @@ comment there before starting, so that the scope is agreed.
 The pipeline runs outside France through country profiles. A national
 service that moved or broke, a newer source, or a new country: open an issue
 or a pull request. The steps, and what to plug where:
-[Adding a country](adding-a-country.md).
+[Adding a country](countries/adding-a-country.md).
 
 ## Contribute code
 

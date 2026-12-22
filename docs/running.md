@@ -2,100 +2,64 @@
 
 ## Hardware
 
-- NVIDIA GPU with **24 GB** (tested: RTX PRO 4000 Blackwell). Peak ~23 GB:
-  ~14 GB for the JP2 decoding of the next tile + ~8 GB for classification
-  (batch 512, fp16). With less: `decoder: cpu` and / or a lower `cls_batch_size`.
-- CPU / RAM: tested with 48 vCPU and 125 GB RAM; the thread pools follow the
-  CPU quota of the container (`runtime.py`).
-- Disk: the images of a département take ~15–30 GB extracted (D013: 24 GB),
-  plus about as much for the 7z archives during the extraction. `run.sh`
-  prefetches the next département while the current one runs, so plan
-  **~100 GB** for `WORKSPACE` (images + outputs) and ~30 GB for `TEMP_DIR`
-  (~4 GB per département). Images and temp are deleted after success.
-  On RunPod, mount a volume on `/workspace`: without one, `/workspace` is on
-  the container disk and a 50 GB disk fills up.
-- Network access to Hugging Face, the IGN Géoplateforme and Geofabrik.
+- NVIDIA GPU with **24 GB** VRAM recommended (tested: RTX PRO 4000 Blackwell). Peak ~23 GB: tile decoding + classification (batch 512, fp16). With less: `decoder: cpu` and/or lower `cls_batch_size` in `config.yml`.
+- CPU / RAM: thread pools follow the container's CPU quota (`runtime.py`).
+- Disk: varies by country and zone size. Imagery tiles are deleted after success (unless `KEEP_DATA=1`). Plan space for images + outputs + temp.
+- Network access to Hugging Face (model weights), the region's imagery source, surface model service, and reference layer services.
 
 ## Docker (recommended)
 
 ```bash
+# France
 docker run --gpus all -v /path/to/workspace:/workspace \
-  -e DEPTS="013:2026 007:2026" ghcr.io/gabrielkasmi/deeppvmapper:latest
+  -e DEPTS="013:2026" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
+
+# Other country
+docker run --gpus all -v /path/to/workspace:/workspace \
+  -e REGION=ch -e DEPTS="CH013:2023" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 ```
 
-With `DEPTS`, the container runs `run.sh`: for each département, download
-(BD ORTHO, and in the background the OSM extract of the region) → `main.py` →
-delete the images and the temp folder on success. Without `DEPTS` it stays idle (open a
-shell, `tmux`, run by hand).
+With `DEPTS` set, the container runs `run.py`: for each zone, download imagery → `main.py` → delete images and temp on success. Without `DEPTS` it stays idle (open a shell, `tmux`, run by hand).
 
-| variable | meaning |
+| Variable | Meaning |
 |---|---|
-| `DEPTS` | `dpt:year` pairs, 3-character codes (`013:2026`, `02A:2024`) |
-| `MAX_TILES` | first N tiles of each département (test); keeps the images, turns `PROFILE` on |
-| `PROFILE=1` | write `timings_{tag}.json` |
-| `KEEP_DATA=1` | never delete the images |
-| `STEPS=3` | step 3 only, from the arrays in `OUTPUT_DIR` (see [below](#step-3-only-recharacterization-cpu)) |
-| `TEMP_DIR` | working dir (default `/root/dpvm-temp`, one sub-folder per département and year) |
-| `OUTPUT_DIR` | outputs (default `/workspace/output`) |
-| `PUBLIC_KEY` | starts sshd with this key. Set it in the RunPod template: the account keys are not always injected, and without it sshd is not started ("Connection refused" on the exposed port) |
-
-Layout: images in `/workspace/images/D{dpt}_{year}`, outputs and
-`pipeline_log.txt` in `/workspace/output`. Keep `TEMP_DIR` off the network
-volume.
+| `DEPTS` | `zone:year` pairs, space or comma separated |
+| `REGION` | Region profile (`regions/{name}.yml` or a path), default `fr` |
+| `BBOX` | `lon_min,lat_min,lon_max,lat_max` instead of the zone polygon |
+| `MAX_TILES` | First N tiles of each zone (test); keeps images, turns `PROFILE` on |
+| `PROFILE=1` | Write `timings_{tag}.json` |
+| `KEEP_DATA=1` | Never delete the images |
+| `STEPS=3` | Characterization + post-processing only, from existing `arrays_{tag}.geojson` |
+| `TEMP_DIR` | Working dir (one sub-folder per zone and year) |
+| `OUTPUT_DIR` | Outputs directory |
+| `DOWNLOADS_DIR` | National datasets kept across zones (e.g. swissTLM3D, LOD2) |
+| `PUBLIC_KEY` | Starts sshd with this key (RunPod) |
 
 ## From source
 
 ```bash
-python main.py --dpt 13 --year 2026            # whole département, resumes if interrupted
-python main.py --dpt 13 --max-tiles 10 --profile
-python main.py --dpt 13 --clean                # discard previous progress
-DEPTS="013:2026" WORKSPACE="$PWD/workspace" ./run.sh
+# Direct pipeline call (tiles already on disk)
+python main.py --zone 13 --year 2026            # whole zone, resumes if interrupted
+python main.py --zone 13 --max-tiles 10 --profile
+python main.py --zone 13 --clean                # discard previous progress
+
+# Multi-zone runner (downloads + pipeline + cleanup)
+DEPTS="013:2026" REGION=fr WORKSPACE="$PWD/workspace" python run.py
+DEPTS="CH013:2023" REGION=ch WORKSPACE="$PWD/workspace" python run.py
 ```
+
+See [Running outside France](countries/country-agnostic.md) for the full list of supported regions and examples.
 
 ## Step 3 only (recharacterization, CPU)
 
-To recharacterize existing detections without the GPU or the images: put
-the `arrays_{d}_{yyyy}.geojson` in `OUTPUT_DIR` and run with `STEPS=3`.
-Stages 1 and 2 are switched off, no image is downloaded, a department whose
-`characteristics_{d}_{yyyy}.csv` exists is skipped, one without arrays is
-logged as FAIL.
+To recharacterize existing detections without the GPU or the images: put the `arrays_{tag}.geojson` in `OUTPUT_DIR` and run with `STEPS=3`. Stages 1 and 2 are switched off, no image is downloaded, a zone whose `characteristics_{tag}.csv` exists is skipped.
 
 ```bash
-docker run -d --name rerun -v /data/rerun:/workspace \
-  -e STEPS=3 -e DEPTS="$(cat /data/rerun/DEPTS.txt)" \
-  -e OUTPUT_DIR=/workspace/arrays -e TEMP_DIR=/workspace/temp \
-  -e LOG_FILE=/workspace/pipeline_log.txt \
-  ghcr.io/gabrielkasmi/deeppvmapper:latest
-```
-
-On RunPod, the Step-3 pod can also run the image itself (no `docker run`
-inside a pod): set the same variables in the pod, or export them over SSH
-and start `run.sh` in `tmux`. RunPod's SSH proxy (`…@ssh.runpod.io`) does
-not allow `scp`: send the arrays with `runpodctl send` / `receive`.
-
-### Without the image (generic pod)
-
-The code needs Python ≤ 3.12 (numpy < 2, scipy < 1.14) and the GDAL bindings,
-even for step 3 (`main.py` imports every stage). On a pod with another
-Python and no GDAL (e.g. Ubuntu 20.04, Python 3.13):
-
-```bash
-cd /workspace
-curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
-MAMBA_ROOT_PREFIX=/workspace/mamba ./bin/micromamba create -y -p /workspace/env \
-  -c conda-forge python=3.12 gdal "numpy<2" "scipy<1.14"
-export PATH=/workspace/env/bin:$PATH
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-git clone https://github.com/gabrielkasmi/deeppvmapper
-cd deeppvmapper && pip install -r requirements.txt
-# torch loads the system libgcc_s, too old for conda's GDAL (GCC_12.0.0 not found):
-export LD_PRELOAD="/workspace/env/lib/libgcc_s.so.1 /workspace/env/lib/libstdc++.so.6"
-python -c "import torch; from osgeo import gdal; print('ok')"
-STEPS=3 DEPTS="..." OUTPUT_DIR=... TEMP_DIR=/root/dpvm-temp bash run.sh
+STEPS=3 DEPTS="013:2026" OUTPUT_DIR=/data/arrays TEMP_DIR=/root/dpvm-temp python run.py
 ```
 
 ## Resuming
 
 - Classification state is saved after every tile (`temp/raw_detection_results.json`).
 - On a crash, `temp_dir` and the images are kept: rerun the same command.
-- `run.sh` logs `OK` / `FAIL` per département in `pipeline_log.txt` and moves on.
+- `run.py` logs `OK` / `FAIL` per zone in `pipeline_log.txt` and moves on.

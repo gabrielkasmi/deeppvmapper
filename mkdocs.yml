@@ -39,13 +39,16 @@ markdown_extensions:
       permalink: true
 nav:
   - Overview: index.md
-  - Inputs and models: inputs.md
+  - Architecture: architecture.md
   - Pipeline steps: pipeline.md
+  - Inputs and models: inputs.md
   - Outputs: outputs.md
   - Characterization and post-processing: postprocessing.md
   - Configuration: configuration.md
   - Running: running.md
-  - Outside France: country-agnostic.md
-  - Country equivalences: countries.md
-  - Adding a country: adding-a-country.md
+  - Countries:
+    - countries/index.md
+    - Running outside France: countries/country-agnostic.md
+    - Country equivalences: countries/countries.md
+    - Adding a country: countries/adding-a-country.md
   - Contributing: contributing.md

@@ -1,7 +1,7 @@
 # Outputs
 
-Written to `outputs_dir`, with `tag` = `{dpt}_{year}` (e.g. `13_2026`; the
-département without leading zero).
+Written to `outputs_dir`, with `tag` = `{zone}_{year}` (e.g. `13_2026`,
+`CH013_2023`).
 
 | file | content | CRS |
 |---|---|---|
@@ -44,10 +44,10 @@ départements is also left downstream.
 | `lidar_status` | | outcome of the LiDAR estimate: `ok`, `flat`, `too_few_points`, `fit_failed`, `multimodal`, `no_coverage`, `service_error`, `too_steep` (above `max_lidar_tilt`), `updated` (LiDAR older than the building, characterized again) ([meaning](postprocessing.md#1-lidar-hd)) |
 | `correl_status` | | outcome of the Correl estimate (same values); empty when the Correl was not queried |
 | `lidar_date` | | end of the LiDAR acquisition of the tile; LiDAR rows only |
-| `on_building` | | on a BD TOPO building: True / False / empty (check failed or off) |
-| `on_parking` | | on a car park, OSM or BD TOPO: True / False / empty (both sources failed, or check off) |
+| `on_building` | | on a building (region's `buildings` layers): True / False / empty (check failed or off) |
+| `on_parking` | | on a car park (region's `parkings` layers): True / False / empty (all sources failed, or check off) |
 | `is_carport` | | solar carport: on a car park and not on a building (the rule of the carport merge); empty when `on_parking` is empty |
-| `in_solar_farm` | | in a BD TOPO ground-mounted / floating PV plant: False, or empty (check off or failed); True rows are dropped unless `solar_farm_filter: flag` |
+| `in_solar_farm` | | in a ground-mounted / floating PV plant (region's `solar_farms` layers): False, or empty (check off or failed); True rows are dropped unless `solar_farm_filter: flag` |
 | `review` | | True when the row should come first in the manual review: an ambiguous split merged back (2 planes of no clear pattern, 3+ planes), or a polygon at the plane cap kept on a roof. Tilts imputed after a `too_steep` or `updated` LiDAR are not flagged: `tilt_method` gives them |
 
 With the default `building_filter: drop`, every row has `on_building` or
