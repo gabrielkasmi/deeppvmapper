@@ -108,7 +108,9 @@ seg_model      : 'model_bdappv_seg'
 #                        catalogue service covering the zone; 'none' = no DSM
 # dsm_fallback_service : 'fr-correl' (IGN MNS Correl) | 'none'; empty = the
 #                        region's dsm.fallback
-# dsm_workers          : concurrent DSM queries (mind the Geoplateforme rate limits)
+# dsm_workers          : concurrent DSM queries (mind the rate limits).
+#                         Overrides the profile's dsm.workers when set here.
+#                         Default: the profile's value, else 8.
 # dsm_retries          : passes again over the polygons that met a service error
 # enable_split         : split a polygon that covers several roof planes (LiDAR
 #                        only); each plane becomes its own installation

@@ -209,7 +209,7 @@ class Characterizer:
         self.correl_service  = region.dsm_fallback or 'none'
         self.date_col        = region.dsm_date_column or 'meta_date_fin_acquisition'
         self.default_tilt    = region.default_tilt
-        self.dsm_workers     = int(configuration.get('dsm_workers', 8))
+        self.dsm_workers     = region.dsm_workers or 8
         self.dsm_retries     = int(configuration.get('dsm_retries', 1))
         self.enable_split    = bool(configuration.get('enable_split', True))
         self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))

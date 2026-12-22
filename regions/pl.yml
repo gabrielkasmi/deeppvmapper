@@ -46,11 +46,14 @@ imagery :
 # DSM_PL-EVRF2007-NH), pypvroof 'pl' (>= 0.4.1, read as ESRI ASCII grid: the
 # image/tiff of this WCS is a rendered 8-bit picture). ~50 s a request whatever
 # its size: pypvroof >= 0.4.2 reads 500 m blocks shared by the polygons.
+# The server accepts 32 concurrent requests: workers 32 (default 8 would
+# underutilize it 4×). Requires pypvroof >= 0.5.1 for the block-cache fix.
 dsm :
   primary      : pl
   fallback     : none
   date_column  : null
   default_tilt : null             # no LiDAR value: tilt imputed (median of the run)
+  workers      : 32               # GUGiK WCS accepts 32 concurrent requests
 
 osm :
   extract : europe/poland
