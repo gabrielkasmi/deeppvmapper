@@ -130,6 +130,38 @@ Adding a country means adding a profile, as long as its imagery comes through
 an access mode the pipeline has (below). A new protocol means new code, added
 when a country needs it.
 
+### Configuration precedence
+
+Settings are resolved in three levels, from highest to lowest priority:
+
+1. **`config.yml`** — the run configuration. Any key set here wins over the
+   profile. This is where you override a profile default for a specific run
+   (e.g. `dsm_service: none` to skip the surface model, `region: ch` to
+   select a profile, `crs: 32631` to force a working CRS).
+2. **Region profile** (`regions/{name}.yml`) — the country defaults. Used
+   when `config.yml` does not set the key. This is where the country's normal
+   configuration lives (its CRS, imagery source, surface models, layers).
+3. **Built-in defaults** — hardcoded fallbacks in the code (e.g.
+   `dsm_workers: 8`, `kwp_min: 1.0`, `building_filter: drop`). Used when
+   neither `config.yml` nor the profile set the key.
+
+Keys that exist in both `config.yml` and the profile and are resolved with
+this precedence: `crs`, `dsm_service` / `dsm.primary`, `dsm_fallback_service`
+/ `dsm.fallback`, `default_tilt`, `tile_index`, `downloads_dir`.
+
+Keys that only exist in `config.yml` (run-specific, never in a profile):
+model weights (`hf_repo`, `hf_revision`, `local_model`), batch sizes
+(`cls_batch_size`, `seg_batch_size`), thresholds (`cls_threshold`,
+`seg_threshold`), hardware (`device`, `amp`, `decoder`, `decode_workers`),
+post-processing switches (`building_filter`, `solar_farm_filter`,
+`kwp_min`, `kwp_max`, `split_rules`, `carport_merge`...), paths
+(`source_images_dir`, `temp_dir`, `outputs_dir`).
+
+Keys that only exist in the profile (country-specific, never in `config.yml`):
+`zone` (label, normalize, polygons), `imagery` (gsd, bands, download),
+`osm.extract`, `layers` (the reference layer sources per role), `dsm.lod2`,
+`dsm.date_column`.
+
 ### Zones
 
 The zone is the unit of a run and of its outputs.

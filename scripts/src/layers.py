@@ -37,13 +37,18 @@ Kinds (one entry of a role in the region profile):
         service (layers_catastro.py)
 """
 
+import io
+import json
+import os
 import random
 import threading
 import time
+import zipfile
 
 import numpy as np
 import requests
 import shapely
+from pyproj import CRS, Transformer
 from shapely.geometry import shape
 
 from net import USER_AGENT
@@ -114,9 +119,7 @@ class VectorLayer:
 
 def _gml_page(content):
     """A GML GetFeature response as a GeoJSON-like page ({'features': [...]}), read with GDAL."""
-    import io
-    import json
-    import pyogrio
+    import pyogrio  # heavy: only needed for GML output_format
     if b'ExceptionReport' in content[:2000]:
         raise ValueError(content[:500].decode('utf-8', 'replace'))
     if b':member>' not in content and b'featureMember' not in content:
@@ -129,7 +132,6 @@ def _gml_page(content):
 
 def _north_first(epsg):
     """True when the CRS lists northing (or latitude) first, as EPSG:3301 or EPSG:4326."""
-    from pyproj import CRS
     axes = CRS.from_epsg(int(epsg)).axis_info
     return bool(axes) and axes[0].direction.lower() in ('north', 'south')
 
@@ -149,7 +151,6 @@ class WFSLayer(VectorLayer):
         self.output_format = spec.get('output_format', 'application/json')
         self.timeout, self.retries, self.backoff = timeout, retries, backoff
         if self.srs != self.crs:
-            from pyproj import Transformer
             self._to_srs = Transformer.from_crs(self.crs, self.srs, always_xy=True)
             self._from_srs = Transformer.from_crs(self.srs, self.crs, always_xy=True)
         props = [self.geometry_field] + [f for f in (self.id_field, self.date_field) if f] + list(self.where) \
@@ -286,14 +287,14 @@ class OSMLayer(_IndexedLayer):
     def __init__(self, spec, crs, role='layer', index=0, extract=None, zone=None,
                  cache_dir=None, filters=None, downloads_dir=None):
         super().__init__(spec, crs, role, index)
-        import osm
+        import osm  # local: circular import (osm.py -> region.py -> layers.py)
         self.extract, self.zone, self.cache_dir, self.downloads_dir = extract, zone, cache_dir, downloads_dir
         self.key = osm.filter_key(spec)
         self.filters = dict(filters or {}, **{self.key: spec})
         self.label = '{} (OSM {})'.format(role, spec.get('tags'))
 
     def _load(self):
-        import osm
+        import osm  # local: circular import
         if not self.cache_dir:
             raise LayerServiceError('no cache folder for the OSM extract')
         geoms = osm.layer_geometries(self.extract, self.zone, self.cache_dir, self.filters,
@@ -318,8 +319,7 @@ class DownloadLayer(VectorLayer):
 
     def _local_path(self):
         """Path of the dataset on disk: the file, or its member in the zip (default: a .gpkg, else a .shp)."""
-        import os
-        import net
+        import net  # local: avoid circular import at module load
         if self._path:
             return self._path
         try:
@@ -336,12 +336,11 @@ class DownloadLayer(VectorLayer):
         return self._path
 
     def fetch(self, bbox, session=None):
-        import pyogrio
+        import pyogrio  # heavy: only needed for 'download' layer kind
         try:
             path = self._local_path()
             if self._rename is None:
                 info = pyogrio.read_info(path, layer=self.layer)
-                from pyproj import CRS, Transformer
                 fcrs = CRS.from_user_input(info['crs'])
                 self._to_file = (None if fcrs.to_epsg() == self.crs else
                                  Transformer.from_crs(self.crs, fcrs, always_xy=True))
@@ -379,13 +378,12 @@ def build(spec, crs, osm_extract=None, zone=None, cache_dir=None, role='layer', 
     if kind == 'arcgis':
         return ArcGISLayer(spec, crs, role, index)
     if kind == 'osm':
-        import os
         return OSMLayer(spec, crs, role, index, extract=osm_extract, zone=zone,
                         cache_dir=os.path.join(cache_dir, 'osm') if cache_dir else None,
                         filters=osm_filters, downloads_dir=downloads_dir)
     if kind == 'download':
         return DownloadLayer(spec, crs, role, index, downloads_dir=downloads_dir)
     if kind == 'catastro-atom':
-        from layers_catastro import CatastroLayer
+        from layers_catastro import CatastroLayer  # local: optional (Spain only)
         return CatastroLayer(spec, crs, role, index, downloads_dir=downloads_dir)
     raise ValueError('unknown layer kind {!r} (wfs, arcgis, osm, download, catastro-atom)'.format(kind))
