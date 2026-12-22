@@ -50,7 +50,7 @@ Start from the closest existing profile (see [Country equivalences](countries.md
 | a STAC API with the tiles as assets | `kind: files`, `catalog: stac` | `ch` |
 | a WMS or a WCS only | `kind: service`, `protocol: wms` or `wcs` | `es`, `be-bru` |
 | big zips holding the tiles (with an index, or georeferenced tiles) | `kind: zip-index` (`whole: true` if the server has no range requests) | `us-nyc`, `be-wal` |
-| something else | a new catalogue | `ee-maaamet`, `vlaanderen` |
+| something else (order API, per-sheet listing, national archive...) | `kind: custom`, `module: {name}/source.py` | `fr`, `ee`, `be-vlg` |
 
 Most countries are a profile only, without code (`de-mv`, `de-nw`, `pl`,
 `be-wal`). Tiles are kept as delivered (4-band tiles keep their bands, the
@@ -59,14 +59,32 @@ pipeline reads `bands`); tiles in another CRS are reprojected to `crs`
 
 A **new imagery campaign** of a supported source is a new entry of the
 profile, not code: a year in `urls` (`grid`, `zip-index`), `coverages`
-(`wcs`) or `products` (`vlaanderen`); the `index` and `listing` catalogues
+(`wcs`) or `products` (custom modules); the `index` and `listing` catalogues
 find the newest flights by themselves.
 
-For **another protocol**, write a catalogue in `scripts/src/sources/`: a
-`tiles(spec, zone)` returning the `Tile`s of the zone (a URL each, or a
-`get(work_dir)` that writes the raw file), add it to `CATALOGS` in
-`sources/__init__.py`, and a test. The fetch loop, the resume and the CRS
-check are shared (`sources/fetch.py`). Keep it to what the country needs.
+For **another protocol** that fits no generic kind, write a **custom source
+module** at `regions/{name}/source.py`. It implements one of two entry
+points:
+
+- `tiles(spec, zone) -> [Tile, ...]` — returns the tiles of the zone; the
+  shared fetch loop (`sources/fetch.py`) downloads them (resume, CRS check,
+  reprojection included). Use this when each tile is a separate file/URL.
+- `download(zone, year, output_dir, spec)` — manages the whole download
+  itself. Use this when the source delivers one archive per zone (e.g. the
+  French BD ORTHO 7z).
+
+The profile references it:
+```yaml
+imagery:
+  download:
+    kind: custom
+    module: {name}/source.py
+    # ... any spec your module needs, passed as the `spec` argument
+```
+
+See `regions/ee/source.py` (per-sheet listing), `regions/be-vlg/source.py`
+(order API + zip extraction) or `regions/fr/source.py` (7z archive) for
+examples. Add a test in `tests/test_sources.py`.
 
 ### Reference layers
 

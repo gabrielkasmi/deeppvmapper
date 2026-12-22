@@ -5,7 +5,7 @@
 # Gratis Hergebruik), 15 cm since 2022 (25 cm before), Flanders and Brussels,
 # yearly. Delivered by the download application per NGI 1:50 000 sheet: one
 # zip (up to ~4.3 GB) of JPEG 2000 per 1:10 000 sheet (8 x 5 km), in Lambert
-# 2008, kept as tiles as delivered (sources/vlaanderen.py). The WCS of the same mosaic (geo.api.vlaanderen.be/OMW/wcs)
+# 2008, kept as tiles as delivered (regions/be-vlg/source.py). The WCS of the same mosaic (geo.api.vlaanderen.be/OMW/wcs)
 # returns uncompressed TIFF and small extents only. Checked on 2026-12-21.
 #
 # Surface model: DHMV II DSM (2013-2015, 1 m), pypvroof service be-flanders:
