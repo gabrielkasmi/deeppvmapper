@@ -61,7 +61,8 @@ header_html: |2-
                     0 removed, a calibrated model estimate otherwise), which orders the next PV Check campaigns.</li>
                     <li><strong>Characterisation</strong>: tilt from LiDAR HD where available, with
                     <code>tilt_method</code> and <code>azimuth_method</code>; <code>on_building</code>,
-                    <code>is_canopy</code>; link to the national building register (<code>rnb_id</code>, 95% of rows).</li>
+                    <code>is_canopy</code>; link to the national building register (<code>rnb_id</code>, 95% of rows).
+                    <a href="javascript:void(0);" data-modal-target="modal-recar" class="recar-link">Click here for more details on the re-characterization &rarr;</a></li>
                     <li><strong>Companion tables</strong>: <code>id_table.parquet</code> maps 2026.07 identifiers to
                     2027.01 ones (same, split, merged, new, deleted); <code>dpe_dates.parquet</code> gives the DPE date
                     of the installations confirmed by a certificate.</li>
@@ -104,6 +105,53 @@ header_html: |2-
                     <a class="btn" href="https://huggingface.co/datasets/gabrielkasmi/openpvmapper" target="_blank">Hugging Face &rarr;</a>
                 </div>
             </article>
+
+            <!-- Re-characterization modal (2027.01), opened by the link in the
+                 Added > Characterisation bullet. Generic [data-modal-target]
+                 handling in script.js, .modal-overlay/.modal-box from style.css. -->
+            <div class="modal-overlay" id="modal-recar">
+                <div class="modal-box wide">
+                    <button type="button" class="modal-close" aria-label="Close">&times;</button>
+                    <h3>Re-characterization in practice (2026.07 &rarr; 2027.01)</h3>
+                    <p>Every installation matched 1-1 between the two releases (1,078,193 arrays, through
+                    <code>id_table</code>) was re-measured on the IGN LiDAR HD surface model with
+                    <a href="https://github.com/gabrielkasmi/pypvroof" target="_blank">pypvroof</a>.</p>
+                    <figure style="margin: 18px 0; text-align: center;">
+                        <img src="../static/images/assets/recar-board.webp" alt="Before/after board of the 2027.01 re-characterization: median tilt maps across France (lookup table vs LiDAR HD), azimuth rose with corrected azimuths highlighted, and capacity histograms before and after re-estimation" style="max-width: 100%; width: 100%; border-radius: 8px;">
+                    </figure>
+                    <table class="cmp-table">
+                        <thead>
+                            <tr><th>Matched arrays (1-1)</th><th>2026.07</th><th>2027.01</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>Median panel tilt</td><td>28&deg;</td><td>19.3&deg;</td></tr>
+                            <tr><td>Arrays measured flat (&lt; 5&deg;)</td><td>&ndash;</td><td>7.9%</td></tr>
+                            <tr><td>Facing north (&plusmn;45&deg;)</td><td>31%</td><td>5%</td></tr>
+                            <tr><td>Azimuths reversed (corrected by ~180&deg;)</td><td>36%</td><td>corrected</td></tr>
+                            <tr><td>Median capacity</td><td>3.04 kWp</td><td>2.69 kWp (&times;0.88)</td></tr>
+                            <tr><td>Total capacity of matched arrays</td><td>7.65 GWp</td><td>7.63 GWp</td></tr>
+                        </tbody>
+                    </table>
+                    <p style="color:#6c757d; font-size:0.9rem; margin-bottom:0;">The old azimuths carried a
+                    180&deg; ambiguity inherited from the shape of the outline; they are converted to the compass
+                    frame (0 = north) in the comparison. The total capacity of matched arrays barely moves:
+                    re-characterization redistributes capacity across installations, it does not inflate the
+                    total.</p>
+                </div>
+            </div>
+            <script>
+                // Re-parent the modal to <body> on load: position:fixed inside
+                // the page's nested containers is unreliable (an ancestor with
+                // transform/filter makes it behave like position:absolute, so
+                // the popup would show at its DOM position instead of the
+                // viewport). Direct child of body, it is always centered.
+                (function () {
+                    var m = document.getElementById('modal-recar');
+                    if (m && m.parentElement !== document.body) {
+                        document.body.appendChild(m);
+                    }
+                })();
+            </script>
 
             <!-- ============ 2026.07 ============ -->
             <article class="release" id="v2026-07">
