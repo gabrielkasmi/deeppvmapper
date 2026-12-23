@@ -55,7 +55,7 @@ The pipeline input is the orthophoto tiles, downloaded by `run.py` from the regi
 | `us-ma` | USA (Massachusetts) | MassGIS 15 cm | none (imputed) | tested |
 | `us-ct` | USA (Connecticut) | CT ECO 7.5 cm | CT ECO 2023 LiDAR | tested |
 
-The models were trained on French BD ORTHO (20 cm); outside France they run zero-shot. Details: [Country equivalences](docs/countries.md).
+The models were trained on French BD ORTHO (20 cm); outside France they run zero-shot. Details: [Country equivalences](docs/countries/countries.md).
 
 ---
 
@@ -88,7 +88,7 @@ docker run --gpus all -v /path/to/workspace:/workspace \
 | `KEEP_DATA=1` | Never delete downloaded tiles |
 | `DOWNLOADS_DIR` | National datasets kept across zones (e.g. swissTLM3D, LOD2) |
 
-Full reference: [Running outside France](docs/country-agnostic.md).
+Full reference: [Running outside France](docs/countries/country-agnostic.md).
 
 ---
 
@@ -96,12 +96,12 @@ Full reference: [Running outside France](docs/country-agnostic.md).
 
 A country is a **profile** (`regions/{name}.yml`) — no code change needed when its imagery fits a generic access mode (`files`, `service`, `zip-index`). For unique access patterns, a **custom module** (`regions/{name}/source.py`).
 
-1. Check the [sources checklist](docs/adding-a-country.md#1-check-the-sources) (imagery, zones, reference layers, surface model)
+1. Check the [sources checklist](docs/countries/adding-a-country.md#1-check-the-sources) (imagery, zones, reference layers, surface model)
 2. Write the profile, starting from the closest existing one
 3. Test on a few tiles, then full zones
 4. Document and open a PR
 
-Full guide: **[Adding a country](docs/adding-a-country.md)**. PRs welcome.
+Full guide: **[Adding a country](docs/countries/adding-a-country.md)**. PRs welcome.
 
 ---
 
@@ -147,7 +147,8 @@ scripts/
     sources/                 Generic imagery download (files, service, zip-index)
     buildings.py             Overlap checks against reference layers
     ...
-docs/                        Documentation (country-agnostic.md, adding-a-country.md, countries.md)
+docs/                        Documentation
+  countries/                 Multi-country docs (country-agnostic.md, adding-a-country.md, countries.md)
 tests/                       Test suite (121 tests)
 ```
 
@@ -174,4 +175,4 @@ Contributions welcome: **new countries** (profiles), **code** (performance, sour
 
 ## License
 
-Code: [MIT](LICENSE). Data produced by the pipeline: [ODbL](https://opendatacommons.org/licenses/odbl/). Source data licences vary by country — see each profile and [Country equivalences](docs/countries.md).
+Code: [MIT](LICENSE). Data produced by the pipeline: [ODbL](https://opendatacommons.org/licenses/odbl/). Source data licences vary by country — see each profile and [Country equivalences](docs/countries/countries.md).
