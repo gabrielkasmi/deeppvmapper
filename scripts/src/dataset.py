@@ -7,10 +7,24 @@ from torch.utils.data import Dataset
 from PIL import Image
 import torchvision
 
+import imagery
+
+
+def extract_patch(tile_arr, x_offset, y_offset, patch_size):
+    """The (3, patch_size, patch_size) uint8 patch of a tile at
+    (x_offset, y_offset), zero-padded at the tile edges. Single definition,
+    shared by InMemoryTileDataset and detection.py (which saves the positives)."""
+    patch = tile_arr[:, y_offset:y_offset + patch_size, x_offset:x_offset + patch_size].copy()
+    ph = patch_size - patch.shape[1]
+    pw = patch_size - patch.shape[2]
+    if ph > 0 or pw > 0:
+        patch = np.pad(patch, [(0, 0), (0, ph), (0, pw)])
+    return patch
+
 
 class BDPVDatasetNoLabels(Dataset):
     """
-    Generic label-free dataset for classification and segmentation inference.
+    Label-free dataset for segmentation inference.
     Reads GeoTIFF thumbnails from a directory.
     """
 
@@ -29,11 +43,6 @@ class BDPVDatasetNoLabels(Dataset):
         if self.transform:
             image = self.transform(image)
         return image, name
-
-
-# Aliases for backward compatibility
-BDPVClassificationNoLabels = BDPVDatasetNoLabels
-BDPVSegmentationNoLabels   = BDPVDatasetNoLabels
 
 
 class InMemoryTileDataset(Dataset):
@@ -56,32 +65,22 @@ class InMemoryTileDataset(Dataset):
     """
 
     def __init__(self, tile_arr, patch_meta, patch_size, geotransform, transform=None):
-        self.tile_arr   = tile_arr
-        self.patch_meta = patch_meta
-        self.patch_size = patch_size
-        ulx, xres, _, uly, _, yres = geotransform
-        self.ulx, self.xres = ulx, xres
-        self.uly, self.yres = uly, yres
-        self.transform = transform
+        self.tile_arr      = tile_arr
+        self.patch_meta    = patch_meta
+        self.patch_size    = patch_size
+        self.geotransform  = geotransform
+        self.transform     = transform
 
     def __len__(self):
         return len(self.patch_meta)
 
     def __getitem__(self, idx):
         xOffset, yOffset, xNN, yNN = self.patch_meta[idx]
-        patch = self.tile_arr[:, yOffset:yOffset + self.patch_size,
-                               xOffset:xOffset + self.patch_size].copy()
+        patch = extract_patch(self.tile_arr, xOffset, yOffset, self.patch_size)
 
-        # Pad edge patches to full patch_size
-        ph = self.patch_size - patch.shape[1]
-        pw = self.patch_size - patch.shape[2]
-        if ph > 0 or pw > 0:
-            patch = np.pad(patch, [(0, 0), (0, ph), (0, pw)])
-
-        # Name encodes geo-centre, identical to legacy save_geotiff naming
-        x_geo = self.ulx + xNN * self.xres
-        y_geo = self.uly + yNN * self.yres
-        name  = f"{x_geo}-{y_geo}.tif"
+        # Name encodes the geo-centre, identical to save_geotiff naming
+        x_geo, y_geo = imagery.px_to_geo(self.geotransform, xNN, yNN)
+        name = '{}-{}.tif'.format(float(x_geo), float(y_geo))
 
         image = torch.from_numpy(np.ascontiguousarray(patch))
         if self.transform:

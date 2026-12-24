@@ -12,7 +12,6 @@ import sys
 sys.path.append('../src')
 
 import os
-import glob
 import json
 import shutil
 
@@ -22,11 +21,6 @@ import torch.nn as nn
 import torchvision
 import tqdm
 from torch.utils.data import DataLoader
-
-try:
-    from osgeo import gdal
-except ImportError:
-    import gdal
 
 import dataset
 import tiles_processing
@@ -41,7 +35,6 @@ class Segmentation:
         self.temp_dir          = configuration.get('temp_dir')
         self.configuration = configuration   # HF repo / revision of the weights
         self.outputs_dir       = configuration.get('outputs_dir')
-        self.source_images_dir = configuration.get('source_images_dir')
         self.device            = configuration.get('device')
         self.batch_size        = configuration.get('seg_batch_size')
         self.threshold         = configuration.get('seg_threshold')
@@ -90,7 +83,7 @@ class Segmentation:
         ])
 
         dataset_dir  = os.path.join(self.temp_dir, 'segmentation')
-        data_source  = dataset.BDPVSegmentationNoLabels(dataset_dir, transform=transforms)
+        data_source  = dataset.BDPVDatasetNoLabels(dataset_dir, transform=transforms)
         # Thumbnails are read + converted by PIL on the CPU: spread that over
         # worker processes (bounded by the container's real CPU quota) so the
         # GPU is not waiting on a single-threaded loader. Order is preserved.

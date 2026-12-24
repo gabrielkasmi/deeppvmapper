@@ -8,6 +8,8 @@ import os
 import shapely
 from pyproj import Transformer
 
+import imagery
+
 
 # ---------------------------------------------------------------------------
 # Polygon aggregation  (vectorised with cv2.fillPoly — replaces pixel loop)
@@ -24,7 +26,7 @@ def aggregate_polygons(arrays, grid):
     grid   : (geotransform, width, height) of the parent tile at the target
              GSD (imagery.TileIndex.grid)
     """
-    (ulx, xres, _, uly, _, yres), width, height = grid
+    gt, width, height = grid
 
     mask = np.zeros((height, width), dtype=np.uint8)
 
@@ -40,11 +42,9 @@ def aggregate_polygons(arrays, grid):
     for contour in contours:
         if contour.shape[0] < 3:
             continue
-        px   = contour.squeeze(1)
-        lamb = np.empty(px.shape, dtype=np.float64)
-        lamb[:, 0] = px[:, 0] * xres + ulx
-        lamb[:, 1] = px[:, 1] * yres + uly
-        outputs.append({'PX': px.tolist(), 'LAMB93': lamb.tolist()})
+        px = contour.squeeze(1)
+        xs, ys = imagery.px_to_geo(gt, px[:, 0], px[:, 1])
+        outputs.append({'PX': px.tolist(), 'LAMB93': np.column_stack([xs, ys]).tolist()})
 
     return outputs
 
@@ -126,22 +126,23 @@ def merge_across_tiles(merged, tol=0.3):
 # GeoJSON export
 # ---------------------------------------------------------------------------
 
-def convert_polygon_coordinates(merged_coordinates, epsg=2154):
+def convert_polygon_coordinates(merged_coordinates, epsg):
     """Working CRS (epsg) → WGS84 for all polygons."""
     transformer = Transformer.from_crs(int(epsg), 4326, always_xy=True)
     converted   = {}
     for tile in merged_coordinates:
         converted[tile] = {}
         for inst, item in merged_coordinates[tile].items():
-            coords_in  = np.array(item['LAMB93'])
-            coords_out = np.empty(coords_in.shape)
-            for i, c in enumerate(transformer.itransform(coords_in)):
-                coords_out[i] = c
-            converted[tile][inst] = coords_out
+            coords_in = np.asarray(item['LAMB93'], dtype=float).reshape(-1, 2)
+            if not len(coords_in):
+                converted[tile][inst] = coords_in
+                continue
+            xs, ys = transformer.transform(coords_in[:, 0], coords_in[:, 1])
+            converted[tile][inst] = np.column_stack([xs, ys])
     return converted
 
 
-def export_to_geojson(merged_coordinates, tag, directory, epsg=2154):
+def export_to_geojson(merged_coordinates, tag, directory, epsg):
     """Exports merged polygon dict as arrays_{tag}.geojson (tag = '{dpt}_{year}'), in WGS 84."""
     converted = convert_polygon_coordinates(merged_coordinates, epsg)
     features  = []

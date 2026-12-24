@@ -355,7 +355,7 @@ the same total (5,605 vs 5,607 kWp in the Calvados).
 Parameters: [Configuration › Characterization](configuration.md#characterization) and
 [Post-processing](configuration.md#post-processing).
 
-Code: `scripts/pipeline_components/aggregation.py` (`measure`, `combine`,
-`Aggregation.characterize`, `Aggregation.postprocess`),
-`scripts/src/splits.py`, `scripts/src/carports.py`, `scripts/src/fallback.py`, `scripts/src/buildings.py`,
-`scripts/src/osm.py`.
+Code: `scripts/pipeline_components/characterization.py` (`measure`, `combine`,
+`Characterizer`), `scripts/pipeline_components/postprocessing.py`
+(`PostProcessor`), `scripts/src/splits.py`, `scripts/src/carports.py`,
+`scripts/src/fallback.py`, `scripts/src/buildings.py`, `scripts/src/osm.py`.

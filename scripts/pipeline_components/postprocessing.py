@@ -17,29 +17,17 @@ The entry point is the PostProcessor class:
     df = postprocessor.postprocess(df, context)
 """
 
-import os
 import sys
 
 sys.path.append('../src')
 
 import geopandas as gpd
-import numpy as np
 import pandas as pd
 
 import buildings
 import carports
-import fallback
+import config
 from timing import TIMINGS
-
-from characterization import ESTIMATED, TOO_STEEP, UPDATED
-
-
-def _choice(configuration, key, default, allowed):
-    value = configuration.get(key)
-    value = default if value is None else value
-    if value not in allowed:
-        raise ValueError('{} must be one of {}, got {!r}'.format(key, allowed, value))
-    return value
 
 
 class PostProcessor:
@@ -57,9 +45,7 @@ class PostProcessor:
         self.temp_dir      = configuration.get('temp_dir')
         self.dpt           = configuration.get('output_tag') or ''
 
-        self.kwp_min = float(configuration.get('kwp_min', 1.0))
-        kwp_max = configuration.get('kwp_max')
-        self.kwp_max = None if kwp_max in (None, '', 'none') else float(kwp_max)
+        self.kwp_min, self.kwp_max = config.kwp_window(configuration)
 
         mode = configuration.get('building_filter', None)
         if mode is None:   # legacy key: filter_building True/False
@@ -70,31 +56,20 @@ class PostProcessor:
         self.building_buffer  = float(configuration.get('building_buffer_m', 1.0))
         self.building_overlap = float(configuration.get('building_min_overlap', 0.5))
         self.parking_check    = bool(configuration.get('parking_check', True))
-        self.solar_farm_mode  = _choice(configuration, 'solar_farm_filter', 'drop', ('drop', 'flag', 'off'))
+        self.solar_farm_mode  = config.choice(configuration, 'solar_farm_filter', 'drop', ('drop', 'flag', 'off'))
 
         self.lidar_outdated_check = bool(configuration.get('lidar_outdated_check', True))
         self.bulk_date_share = float(configuration.get('bulk_date_share', 0.005))
 
         self.split_rules      = bool(configuration.get('split_rules', True))
-        self.split_params     = dict(
-            max_planes=int(configuration.get('split_max_planes', 16)),
-            opposite_deg=float(configuration.get('split_opposite_deg', 150.0)),
-            same_deg=float(configuration.get('split_same_deg', 30.0)))
-        self.max_split_mode   = _choice(configuration, 'max_split_filter', 'drop', ('drop', 'flag'))
+        self.split_params     = config.split_params(configuration)
+        self.max_split_mode   = config.choice(configuration, 'max_split_filter', 'drop', ('drop', 'flag'))
         self.carport_merge    = bool(configuration.get('carport_merge', True))
 
         self._park_geoms      = []
         self._rooftop_ids     = set()
 
     # ------------------------------------------------------------------
-
-    def _kwp_kept(self, kwp):
-        """True where kWp is in the window ]kwp_min, kwp_max[ or unknown."""
-        kwp = pd.Series(kwp, dtype=float)
-        ok = kwp > self.kwp_min
-        if self.kwp_max is not None:
-            ok &= kwp < self.kwp_max
-        return (kwp.isna() | ok).values
 
     def _by_tile(self, df):
         by_tile = {}
@@ -110,7 +85,7 @@ class PostProcessor:
         """kWp window, then solar farms, then buildings / car parks (each row on its own)."""
         n0 = len(df)
         known = df['kWp'].notna()
-        df = df[self._kwp_kept(df['kWp'])].copy()
+        df = df[config.kwp_kept(df['kWp'], self.kwp_min, self.kwp_max)].copy()
         print('kWp window ]{}, {}[: {} / {} installations kept ({} without kWp, kept).'.format(
             self.kwp_min, self.kwp_max if self.kwp_max is not None else 'inf',
             len(df), n0, int((~known).sum())))

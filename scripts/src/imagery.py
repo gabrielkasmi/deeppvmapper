@@ -41,6 +41,20 @@ def footprint(geotransform, width, height):
     return shapely.box(min(xs), min(ys), max(xs), max(ys))
 
 
+def px_to_geo(geotransform, xs, ys):
+    """Pixel coordinates -> working CRS coordinates (GDAL geotransform).
+    Scalars or arrays. Single definition, shared by the tile helpers
+    (tiles_processing.py, data_handlers.py, dataset.py)."""
+    ulx, xres, _, uly, _, yres = geotransform
+    return np.asarray(xs, dtype=float) * xres + ulx, np.asarray(ys, dtype=float) * yres + uly
+
+
+def geo_to_px(geotransform, xs, ys):
+    """Working CRS coordinates -> pixel coordinates (inverse of px_to_geo)."""
+    ulx, xres, _, uly, _, yres = geotransform
+    return (np.asarray(xs, dtype=float) - ulx) / xres, (np.asarray(ys, dtype=float) - uly) / yres
+
+
 # ---------------------------------------------------------------------------
 # GDAL access
 # ---------------------------------------------------------------------------

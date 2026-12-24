@@ -134,7 +134,7 @@ def main():
         'count'         : args.count,
         'config'        : {k: configuration.get(k) for k in (
             'cls_batch_size', 'seg_batch_size', 'decoder', 'decode_workers', 'amp',
-            'region', 'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'hf_revision', 'local_model', 'model_dir',
+            'region', 'decode_stagger_s', 'patch_size', 'device', 'temp_dir', 'hf_revision',
             'dsm_service', 'dsm_fallback_service', 'dsm_workers', 'dsm_retries', 'enable_split',
             'fallback_min_area', 'capacity_method', 'kwp_per_m2', 'ic_clusters', 'kwp_min', 'kwp_max',
             'building_filter', 'filter_building', 'parking_check', 'solar_farm_filter',

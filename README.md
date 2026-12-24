@@ -149,7 +149,7 @@ scripts/
     ...
 docs/                        Documentation
   countries/                 Multi-country docs (country-agnostic.md, adding-a-country.md, countries.md)
-tests/                       Test suite (121 tests)
+tests/                       Test suite (python -m pytest tests, no GPU, no network)
 ```
 
 ---

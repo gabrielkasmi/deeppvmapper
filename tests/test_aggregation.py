@@ -12,6 +12,7 @@ import pytest
 from shapely.geometry import box
 
 import aggregation
+import buildings
 import characterization
 import postprocessing
 from characterization import Characterizer
@@ -226,7 +227,7 @@ def test_max_split_kept_on_building_car_park_or_rooftop_plant(characterized, che
     checks['off_building'] |= {iid[1], iid[2], iid[4]}      # 3 stays on a building
     checks['parking'] |= {iid[4]}                           # carport
     rooftop = {iid[2]}
-    monkeypatch.setattr(aggregation.buildings, 'flag_in_rooftop_plant',
+    monkeypatch.setattr(buildings, 'flag_in_rooftop_plant',
                         lambda by_tile, cache_dir, **kw: (
                             {k: k in rooftop for e in by_tile.values() for k, _ in e},
                             {'tiles_failed': []}))
@@ -254,8 +255,8 @@ def checks(monkeypatch):
                 flags[k] = None if k in state['unknown_building'] else k not in state['off_building']
         return flags, {'tiles_failed': []}
 
-    monkeypatch.setattr(aggregation.buildings, 'flag_in_solar_farm', farms)
-    monkeypatch.setattr(aggregation.buildings, 'flag_on_building', blds)
+    monkeypatch.setattr(buildings, 'flag_in_solar_farm', farms)
+    monkeypatch.setattr(buildings, 'flag_on_building', blds)
     monkeypatch.setattr(PostProcessor, '_on_parking',
                         lambda self, df: [k in state['parking'] for k in df['installation_id']])
     return state
@@ -342,7 +343,7 @@ class FakeLayer:
 
     def fetch(self, bbox, session=None):
         if self.fail:
-            raise aggregation.buildings.LayerServiceError('down')
+            raise buildings.LayerServiceError('down')
         return [(g, {'id': None, 'date': None}) for g in self.geoms]
 
 
@@ -421,7 +422,7 @@ def dated_checks(checks, monkeypatch):
             stats['bulk_days'] = state['bulk']
         return flags, stats
 
-    monkeypatch.setattr(aggregation.buildings, 'flag_on_building', blds)
+    monkeypatch.setattr(buildings, 'flag_on_building', blds)
     return state
 
 

@@ -22,7 +22,6 @@ variable interface:
   DOWNLOADS_DIR=/workspace/downloads  national datasets kept across zones
   TEMP_DIR=/root/dpvm-temp    one sub-folder per zone and year
   OUTPUT_DIR=/workspace/output
-  MODEL_DIR=/path/to/models   legacy local weights
   WORKSPACE=/workspace        base directory for images and outputs
   CODE_DIR=/opt/deeppvmapper  code directory (default: script directory)
   CONFIG_FILE=/path/config.yml
@@ -81,7 +80,6 @@ OUTPUT_DIR = os.environ.get('OUTPUT_DIR', '')
 REGION = os.environ.get('REGION', '')
 DOWNLOADS_DIR = os.environ.get('DOWNLOADS_DIR', '')
 BBOX = os.environ.get('BBOX', '')
-MODEL_DIR = os.environ.get('MODEL_DIR', '')
 PROGRESS_EVERY = int(os.environ.get('PROGRESS_EVERY', '30'))
 
 
@@ -151,9 +149,6 @@ def update_tiles_list(dept):
 def update_config(dept, year, use_tiles=False):
     """Update CONFIG_FILE for the given zone."""
     set_config_key('source_images_dir', str(IMAGES_BASE / f'D{dept}_{year}'))
-    if MODEL_DIR:
-        set_config_key('model_dir', MODEL_DIR)
-        set_config_bool('local_model', 'True')
     if TEMP_DIR:
         set_config_key('temp_dir', str(Path(TEMP_DIR) / f'D{dept}_{year}'))
     if OUTPUT_DIR:
@@ -208,6 +203,16 @@ def reuse_or_reset(dept, year):
             shutil.rmtree(temp)
 
 
+def _region_args(cmd):
+    """Append the --region / --downloads-dir args shared by the download and
+    OSM subprocesses."""
+    if REGION:
+        cmd += ['--region', REGION]
+    if DOWNLOADS_DIR:
+        cmd += ['--downloads-dir', DOWNLOADS_DIR]
+    return cmd
+
+
 # ---------------------------------------------------------------------------
 # Prefetch (background download of the next zone)
 # ---------------------------------------------------------------------------
@@ -241,12 +246,9 @@ class Prefetch:
         else:
             print(f'[PREFETCH] Images D{self.dept}_{self.year}...')
             cmd = [sys.executable, str(CODE_DIR / 'download_images.py'), self.dept, self.year]
-            if REGION:
-                cmd += ['--region', REGION]
             if BBOX:
                 cmd += [f'--bbox={BBOX}']
-            if DOWNLOADS_DIR:
-                cmd += ['--downloads-dir', DOWNLOADS_DIR]
+            cmd = _region_args(cmd)
             with open(self.img_log, 'w') as f:
                 self.img_process = subprocess.Popen(cmd, cwd=IMAGES_BASE,
                                                     stdout=f, stderr=subprocess.STDOUT)
@@ -254,12 +256,8 @@ class Prefetch:
         # OSM prefetch (best effort)
         if TEMP_DIR:
             osm_cache = Path(TEMP_DIR) / f'D{self.dept}_{self.year}' / 'osm'
-            cmd = [sys.executable, str(CODE_DIR / 'scripts' / 'src' / 'osm.py'), self.dept,
-                   '--cache', str(osm_cache)]
-            if REGION:
-                cmd += ['--region', REGION]
-            if DOWNLOADS_DIR:
-                cmd += ['--downloads-dir', DOWNLOADS_DIR]
+            cmd = _region_args([sys.executable, str(CODE_DIR / 'scripts' / 'src' / 'osm.py'),
+                                self.dept, '--cache', str(osm_cache)])
             with open(self.osm_log, 'w') as f:
                 self.osm_process = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT)
 
@@ -339,9 +337,6 @@ def parse_zones():
     return result
 
 
-parse_depts = parse_zones  # legacy name
-
-
 def load_run_region():
     """Region profile as main.py will see it: config.yml, with the env overrides
     (REGION, DOWNLOADS_DIR) that update_config writes into it. Single source for
@@ -356,18 +351,19 @@ def load_run_region():
     return load_region(configuration)
 
 
-def resolve_zone_year(zone, year):
+def resolve_zone_year(zone, year, region=None):
     """Resolve a 'latest'/missing year to the latest imagery year available.
 
     Explicit years are returned unchanged. The resolution happens here, before
     any folder or output naming, so the rest of the pipeline only ever sees a
     concrete year. Supported sources: STAC imagery catalogues (files.py); other
-    sources raise RuntimeError asking for an explicit year.
+    sources raise RuntimeError asking for an explicit year. `region` is the
+    preloaded region profile (loaded here when not given).
     """
     if year and year.lower() != 'latest':
         return year
     import sources
-    region = load_run_region()
+    region = region or load_run_region()
     bbox = tuple(float(v) for v in BBOX.split(',')) if BBOX else None
     resolved = sources.latest_imagery_year(region, zone, bbox)
     print(f'[RUN] {zone}: no year given -> latest imagery available = {resolved}', flush=True)
@@ -375,11 +371,12 @@ def resolve_zone_year(zone, year):
     return str(resolved)
 
 
-def output_tag(dept, year):
+def output_tag(dept, year, region=None):
     """Output file tag, computed exactly like main.py (region.output_tag +
     Region.normalize_zone, single definitions in scripts/src/region.py), so the
-    STEPS=3 skip checks below match the files main.py writes."""
-    region = load_run_region()
+    STEPS=3 skip checks below match the files main.py writes. `region` is the
+    preloaded region profile (loaded here when not given)."""
+    region = region or load_run_region()
     return _region_output_tag(region.normalize_zone(dept), year, None, region.name)
 
 
@@ -397,13 +394,21 @@ def run_pipeline(use_tiles=False):
     LOG_FILE.write_text(f'Pipeline started on {timestamp()}\n')
 
     depts = parse_zones()
+    # The region profile, loaded once: the year resolution and the output tags
+    # below share it (update_config only writes the per-zone directories, never
+    # the region name or downloads_dir, so loading it here is equivalent).
+    try:
+        region = load_run_region()
+    except Exception as e:
+        print(f'ERROR: cannot load the region profile: {e}', file=sys.stderr)
+        sys.exit(1)
     # Resolve 'latest'/missing years up front: folder and output names need a
     # concrete year before the first prefetch starts. A zone that cannot be
     # resolved is logged FAIL and skipped, the other zones still run.
     resolved = []
     for zone, year in depts:
         try:
-            resolved.append((zone, resolve_zone_year(zone, year)))
+            resolved.append((zone, resolve_zone_year(zone, year, region)))
         except Exception as e:
             print(f'[RUN] {zone}: cannot resolve the year: {e}', flush=True)
             log(f'FAIL D{zone} - cannot resolve latest year ({e}) - {timestamp()}')
@@ -434,7 +439,7 @@ def run_pipeline(use_tiles=False):
             next_prefetch = Prefetch(*next_pair)
             next_prefetch.start()
 
-        tag = output_tag(dept, year)
+        tag = output_tag(dept, year, region)
         out_dir = Path(get_config_key('outputs_dir') or 'data')
         if not out_dir.is_absolute():
             out_dir = CODE_DIR / out_dir

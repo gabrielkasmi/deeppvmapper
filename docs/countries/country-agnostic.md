@@ -147,10 +147,11 @@ Settings are resolved in three levels, from highest to lowest priority:
 
 Keys that exist in both `config.yml` and the profile and are resolved with
 this precedence: `crs`, `dsm_service` / `dsm.primary`, `dsm_fallback_service`
-/ `dsm.fallback`, `default_tilt`, `tile_index`, `downloads_dir`.
+/ `dsm.fallback`, `dsm_workers` / `dsm.workers`, `default_tilt`, `tile_index`,
+`downloads_dir`.
 
 Keys that only exist in `config.yml` (run-specific, never in a profile):
-model weights (`hf_repo`, `hf_revision`, `local_model`), batch sizes
+model weights (`hf_repo`, `hf_revision`), batch sizes
 (`cls_batch_size`, `seg_batch_size`), thresholds (`cls_threshold`,
 `seg_threshold`), hardware (`device`, `amp`, `decoder`, `decode_workers`),
 post-processing switches (`building_filter`, `solar_farm_filter`,

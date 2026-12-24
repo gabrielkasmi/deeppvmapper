@@ -39,7 +39,6 @@ class TilesTracker:
     """
 
     def __init__(self, configuration, dpt, force=False):
-        self.source_dir = configuration.get('source_images_dir')
         self.temp_dir   = configuration.get('temp_dir')
         self.dpt        = dpt
         self._target    = configuration.get('tiles_list')   # optional subset from config

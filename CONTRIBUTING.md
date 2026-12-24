@@ -33,7 +33,8 @@ Comment on the issue before starting, so that the scope is agreed.
 
 1. Pick an issue (`good first issue` is a good start) or open one to discuss your idea.
 2. Fork, branch, and set up as in the README (Docker image, or from source).
-3. Run the tests: `python -m pytest tests` (no GPU, no network). For a run on
+3. Run the tests: `pip install -r requirements-dev.txt` then
+   `python -m pytest tests` (no GPU, no network). For a run on
    real data, `--max-tiles 10` or `tiles_list` in `config.yml` keeps it short.
 4. Open a pull request that references the issue, with a line in `CHANGELOG.md`.
 

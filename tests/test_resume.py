@@ -9,17 +9,14 @@ No network: net.open_url is mocked; _held_open is mocked for the save tests
 """
 import json
 import os
-import sys
 
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'scripts', 'src'))
-sys.path.insert(0, os.path.join(ROOT, 'scripts', 'pipeline_components'))
+from conftest import FakeResponse
 
-import imagery  # noqa: E402
-import net  # noqa: E402
-import preprocessing  # noqa: E402
+import imagery
+import net
+import preprocessing
 
 
 # ---------------------------------------------------------------------------
@@ -107,27 +104,6 @@ def test_tracker_reconciliation_respects_target_subset(tmp_path, monkeypatch):
 # net.save: orphaned .part adoption (discriminator: held open by a local process)
 # ---------------------------------------------------------------------------
 
-class _Resp:
-    def __init__(self, chunks, status=200, total=None):
-        self.chunks = list(chunks)
-        self.status = status
-        self.headers = {} if total is None else {'Content-Length': str(total)}
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def read(self, n):
-        if not self.chunks:
-            return b''
-        c = self.chunks.pop(0)
-        if isinstance(c, Exception):
-            raise c
-        return c
-
-
 def test_save_adopts_orphaned_part(tmp_path, monkeypatch):
     monkeypatch.setattr(net, '_held_open', lambda p: False)   # dead process: nobody holds it
     target = tmp_path / 'big.zip'
@@ -137,7 +113,7 @@ def test_save_adopts_orphaned_part(tmp_path, monkeypatch):
 
     def fake_open_url(url, **kw):
         calls.append(kw.get('headers') or {})
-        return _Resp([b'ghij'], status=206)                   # Range honoured
+        return FakeResponse([b'ghij'], status=206)                   # Range honoured
 
     monkeypatch.setattr(net, 'open_url', fake_open_url)
     assert net.save('http://x/big.zip', str(target), attempts=2) == str(target)
@@ -154,7 +130,7 @@ def test_save_ignores_held_part(tmp_path, monkeypatch):
 
     def fake_open_url(url, **kw):
         calls.append(kw.get('headers') or {})
-        return _Resp([b'0123456789'], status=200)              # no Range support
+        return FakeResponse([b'0123456789'], status=200)              # no Range support
 
     monkeypatch.setattr(net, 'open_url', fake_open_url)
     assert net.save('http://x/big.zip', str(target), attempts=2) == str(target)
@@ -173,7 +149,7 @@ def test_save_adopts_same_pid_part(tmp_path, monkeypatch):
 
     def fake_open_url(url, **kw):
         calls.append(kw.get('headers') or {})
-        return _Resp([b'ghij'], status=206)
+        return FakeResponse([b'ghij'], status=206)
 
     monkeypatch.setattr(net, 'open_url', fake_open_url)
     assert net.save('http://x/big.zip', str(target), attempts=2) == str(target)
@@ -182,7 +158,6 @@ def test_save_adopts_same_pid_part(tmp_path, monkeypatch):
 
 
 def test_reuse_or_reset_preserves_work(tmp_path, monkeypatch):
-    sys.path.insert(0, ROOT)
     import run
     img = tmp_path / 'images' / 'D090_2024'
     (img / '_work' / 'zips').mkdir(parents=True)
@@ -196,7 +171,6 @@ def test_reuse_or_reset_preserves_work(tmp_path, monkeypatch):
 
 
 def test_reuse_or_reset_wipes_other_bbox(tmp_path, monkeypatch):
-    sys.path.insert(0, ROOT)
     import run
     img = tmp_path / 'images' / 'D090_2024'
     (img / '_work' / 'zips').mkdir(parents=True)
@@ -214,7 +188,6 @@ def test_reuse_or_reset_wipes_other_bbox(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_has_rasters_ignores_work(tmp_path):
-    sys.path.insert(0, ROOT)
     import run
     img = tmp_path / 'images' / 'D090_2024'
     (img / '_work' / 'raw').mkdir(parents=True)
@@ -252,14 +225,6 @@ def test_save_http_error_removes_adopted_part(tmp_path, monkeypatch):
         net.save('http://x/a.tif', str(target), attempts=1)
     assert not list(tmp_path.glob('a.tif.part*'))       # adopted .part dropped
     assert not target.exists()
-
-
-def test_save_404_returns_none(tmp_path, monkeypatch):
-    def fake_open_url(url, **kw):
-        raise net.HTTPError(url, 404, b'')
-
-    monkeypatch.setattr(net, 'open_url', fake_open_url)
-    assert net.save('http://x/a.tif', str(tmp_path / 'a.tif'), attempts=1) is None
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +266,6 @@ def test_tracker_limit_does_not_persist_subset(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_set_config_key_missing_raises(tmp_path, monkeypatch):
-    sys.path.insert(0, ROOT)
     import run
     cfg = tmp_path / 'config.yml'
     cfg.write_text("region : 'fr'\ntemp_dir : 'temp'\n")

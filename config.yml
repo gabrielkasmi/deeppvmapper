@@ -17,15 +17,12 @@ region : 'fr'
 
 source_images_dir :
 
-# Model weights ({cls_model}.pth / {seg_model}.pth):
-#   default            loaded from the Hugging Face Hub (hf_repo/hf_subfolder at
-#                      the pinned hf_revision), cached in the standard HF cache
-#   local_model: True  legacy: read from model_dir instead
+# Model weights ({cls_model}.pth / {seg_model}.pth), loaded from the
+# Hugging Face Hub (hf_repo/hf_subfolder at the pinned hf_revision), cached
+# in the standard HF cache.
 hf_repo      : 'gabrielkasmi/bdappv-models'
 hf_subfolder : 'deeppvmapper'
 hf_revision  : '51db26116fa258d71aa451638e8de1724901b948'   # commit of the production weights
-local_model  : False
-model_dir    :
 
 
 # downloads_dir : national reference datasets of the region's 'download'
@@ -109,8 +106,7 @@ seg_model      : 'model_bdappv_seg'
 # dsm_fallback_service : 'fr-correl' (IGN MNS Correl) | 'none'; empty = the
 #                        region's dsm.fallback
 # dsm_workers          : concurrent DSM queries (mind the rate limits).
-#                         Overrides the profile's dsm.workers when set here.
-#                         Default: the profile's value, else 8.
+#                         Empty = the region profile's dsm.workers, else 8.
 # dsm_retries          : passes again over the polygons that met a service error
 # enable_split         : split a polygon that covers several roof planes (LiDAR
 #                        only); each plane becomes its own installation
@@ -125,7 +121,7 @@ seg_model      : 'model_bdappv_seg'
 #                        BDAPPV installations bundled with pypvroof
 dsm_service          :                     # region default (fr: 'fr-lidar')
 dsm_fallback_service :                     # region default (fr: 'fr-correl')
-dsm_workers          : 8
+dsm_workers          :
 dsm_retries          : 1
 enable_split         : True
 fallback_min_area    : 4.0

@@ -31,12 +31,11 @@ import geojson
 import geopandas as gpd
 from shapely.geometry import shape
 
-import buildings  # noqa: F401  (re-exported for tests)
 from region import load_region
 from timing import TIMINGS
 
-from characterization import NO_SERVICE, Characterizer, _polygonal  # noqa: F401
-from export import COLUMNS, export  # noqa: F401
+from characterization import Characterizer, _polygonal
+from export import export
 from postprocessing import PostProcessor
 
 
@@ -52,7 +51,6 @@ class Aggregation:
     """
 
     def __init__(self, configuration, dpt):
-        self.temp_dir      = configuration.get('temp_dir')
         self.outputs_dir   = configuration.get('outputs_dir')
         self.dpt           = dpt
         self.output_tag    = configuration.get('output_tag') or dpt   # '{zone}_{year}'

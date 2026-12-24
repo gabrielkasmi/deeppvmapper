@@ -69,7 +69,7 @@ def category(tilt, azimuth, measured, max_planes=16, flat_deg=5.0, opposite_deg=
 
 def resolve(rows, polygons, max_planes=16, flat_deg=5.0, opposite_deg=150.0, same_deg=30.0):
     """
-    Apply the rules to the measured rows (output of aggregation.combine,
+    Apply the rules to the measured rows (output of characterization.combine,
     before imputation).
 
     rows     : GeoDataFrame, one row per plane (polygon_id, part, tilt,

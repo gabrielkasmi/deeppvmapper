@@ -43,7 +43,6 @@ import os
 import random
 import threading
 import time
-import zipfile
 
 import numpy as np
 import requests
@@ -194,11 +193,16 @@ class WFSLayer(VectorLayer):
             bbox = shapely.bounds(shapely.transform(
                 shapely.box(*bbox).segmentize(10.0),
                 lambda xy: np.column_stack(self._to_srs.transform(xy[:, 0], xy[:, 1]))))
+        # Local copy of the page size: a server cap detected below applies to
+        # this fetch only — the layer instance is shared between the threads
+        # of buildings.flag_overlap, mutating self.page_size would leak the
+        # cap into the other tiles' fetches.
+        page_size = self.page_size
         params = {
             'SERVICE': 'WFS', 'VERSION': '2.0.0', 'REQUEST': 'GetFeature',
             'TYPENAMES': self.typename, 'SRSNAME': 'EPSG:{}'.format(self.srs),
             'OUTPUTFORMAT': self.output_format, 'PROPERTYNAME': self.properties,
-            'COUNT': self.page_size,
+            'COUNT': page_size,
         }
         if self.sort_by:   # a stable order is required for consistent paging
             params['SORTBY'] = self.sort_by
@@ -220,7 +224,7 @@ class WFSLayer(VectorLayer):
                         g = shapely.transform(g, lambda xy: np.column_stack(
                             self._from_srs.transform(xy[:, 0], xy[:, 1])))
                     feats.append((g, f.get('properties') or {}))
-            if len(got) < self.page_size:
+            if len(got) < page_size:
                 # A short page is the last one, unless the server caps the page
                 # size below COUNT (PDOK: 1000): a round count is checked once
                 # against the next page, and the cap adopted if it has features.
@@ -230,9 +234,9 @@ class WFSLayer(VectorLayer):
                 if not page.get('features'):
                     return self._post(feats)
                 print('[{}] server caps pages at {} features (asked {}).'.format(
-                    self.label, len(got), self.page_size), flush=True)
-                self.page_size = len(got)
-            start += self.page_size
+                    self.label, len(got), page_size), flush=True)
+                page_size = len(got)
+            start += page_size
 
 
 class ArcGISLayer(WFSLayer):

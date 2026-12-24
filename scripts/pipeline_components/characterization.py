@@ -18,7 +18,6 @@ The entry point is the Characterizer class:
 LiDAR tilt reference for imputation).
 """
 
-import os
 import sys
 
 sys.path.append('../src')
@@ -28,6 +27,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
+import config
 import fallback
 import splits
 from timing import TIMINGS
@@ -66,14 +66,6 @@ def _polygonal(geom):
     if geom is None or geom.is_empty or geom.geom_type not in ('Polygon', 'MultiPolygon'):
         return None
     return geom
-
-
-def _choice(configuration, key, default, allowed):
-    value = configuration.get(key)
-    value = default if value is None else value
-    if value not in allowed:
-        raise ValueError('{} must be one of {}, got {!r}'.format(key, allowed, value))
-    return value
 
 
 def measure(polygons, service, split, workers, retries=1):
@@ -213,14 +205,14 @@ class Characterizer:
         self.dsm_retries     = int(configuration.get('dsm_retries', 1))
         self.enable_split    = bool(configuration.get('enable_split', True))
         self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))
-        self.capacity_method = _choice(configuration, 'capacity_method', 'linear',
-                                       ('linear', 'clustered'))
+        self.capacity_method = config.choice(configuration, 'capacity_method', 'linear',
+                                             ('linear', 'clustered'))
         self.kwp_per_m2      = float(configuration.get('kwp_per_m2', 0.1319))
         self.ic_clusters     = int(configuration.get('ic_clusters', 4))
 
-        self.tilt_fallback    = _choice(configuration, 'tilt_fallback', 'dpt_size_median',
-                                        ('none', 'dpt_size_median'))
-        self.azimuth_fallback = _choice(configuration, 'azimuth_fallback', 'bbox', ('none', 'bbox'))
+        self.tilt_fallback    = config.choice(configuration, 'tilt_fallback', 'dpt_size_median',
+                                              ('none', 'dpt_size_median'))
+        self.azimuth_fallback = config.choice(configuration, 'azimuth_fallback', 'bbox', ('none', 'bbox'))
         self.fallback_min_group  = int(configuration.get('fallback_min_group', 30))
         self.bbox_min_elongation = float(configuration.get('bbox_min_elongation', 1.3))
 
@@ -228,15 +220,10 @@ class Characterizer:
         self.max_lidar_tilt = None if max_tilt in (None, '', 'none') else float(max_tilt)
 
         self.split_rules      = bool(configuration.get('split_rules', True))
-        self.split_params     = dict(
-            max_planes=int(configuration.get('split_max_planes', 16)),
-            opposite_deg=float(configuration.get('split_opposite_deg', 150.0)),
-            same_deg=float(configuration.get('split_same_deg', 30.0)))
+        self.split_params     = config.split_params(configuration)
 
         # kWp window: needed by recharacterize_outdated for the re-filter
-        self.kwp_min = float(configuration.get('kwp_min', 1.0))
-        kwp_max = configuration.get('kwp_max')
-        self.kwp_max = None if kwp_max in (None, '', 'none') else float(kwp_max)
+        self.kwp_min, self.kwp_max = config.kwp_window(configuration)
 
     # ------------------------------------------------------------------
 
@@ -424,16 +411,8 @@ class Characterizer:
         new['kWp'] = self._kwp(new['surface'])
         self._lonlat(new)
         new['review'] = old.groupby('polygon_id')['review'].any().reindex(pids).fillna(False).values.astype(bool)
-        kept = self._kwp_kept(new['kWp'])
+        kept = config.kwp_kept(new['kWp'], self.kwp_min, self.kwp_max)
         print('Characterized again: {} with the Correl, {} imputed; {} dropped by the kWp window.'.format(
             int(ok.sum()), int((~ok).sum()), int((~kept).sum())))
         out = pd.concat([df[~df['polygon_id'].isin(pids)], new[kept][df.columns]], ignore_index=True)
         return gpd.GeoDataFrame(out, geometry='geometry', crs=df.crs)
-
-    def _kwp_kept(self, kwp):
-        """True where kWp is in the window ]kwp_min, kwp_max[ or unknown."""
-        kwp = pd.Series(kwp, dtype=float)
-        ok = kwp > self.kwp_min
-        if self.kwp_max is not None:
-            ok &= kwp < self.kwp_max
-        return (kwp.isna() | ok).values

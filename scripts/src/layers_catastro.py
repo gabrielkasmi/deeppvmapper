@@ -54,7 +54,8 @@ class CatastroLayer(VectorLayer):
         self.downloads_dir = downloads_dir
         self.label = '{} (Catastro)'.format(role)
         self._to_ll = Transformer.from_crs(self.crs, 4326, always_xy=True)
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()       # the feed listings (read once per province)
+        self._zip_locks = {}                # zip url -> Lock (one download of a zip at a time)
         self._provinces = None      # [(feed url, box)]
         self._munis = {}            # province feed -> [(zip url, box)]
         self._loaded = {}           # zip url -> (geoms, attrs, STRtree or None)
@@ -92,6 +93,29 @@ class CatastroLayer(VectorLayer):
         geoms = np.asarray([g for g, _ in feats], dtype=object)
         return geoms, [a for _, a in feats], shapely.STRtree(geoms) if len(geoms) else None
 
+    def _loaded_zip(self, url):
+        """(geoms, attrs, tree) of a municipality zip, downloaded once.
+
+        The download runs under the zip's OWN lock, not the global one: the
+        municipality zips are the big downloads (tens of MB), and holding the
+        global lock during them would serialize the workers of
+        buildings.flag_overlap. Different zips download in parallel; the same
+        zip is downloaded once (net.save would collide on the same .part name
+        from two threads of one process)."""
+        with self._lock:
+            lock = self._zip_locks.setdefault(url, threading.Lock())
+        with lock:
+            if url not in self._loaded:
+                try:
+                    self._loaded[url] = self._load(url)
+                except LayerServiceError:
+                    raise
+                except Exception as e:
+                    raise LayerServiceError(repr(e))
+                print('[{}] {}: {} buildings.'.format(self.label, os.path.basename(url),
+                                                             len(self._loaded[url][0])), flush=True)
+            return self._loaded[url]
+
     def fetch(self, bbox, session=None):
         q = shapely.box(*shapely.bounds(shapely.transform(
             shapely.box(*bbox), lambda xy: np.column_stack(self._to_ll.transform(xy[:, 0], xy[:, 1])))))
@@ -105,18 +129,13 @@ class CatastroLayer(VectorLayer):
                         if feed not in self._munis:
                             self._munis[feed] = entries(self._get(feed))
                         todo += [u for u, b in self._munis[feed] if b.intersects(q)]
-                for u in todo:
-                    if u not in self._loaded:
-                        self._loaded[u] = self._load(u)
-                        print('[{}] {}: {} buildings.'.format(self.label, os.path.basename(u),
-                                                             len(self._loaded[u][0])), flush=True)
             except LayerServiceError:
                 raise
             except Exception as e:
                 raise LayerServiceError(repr(e))
         out, box = [], shapely.box(*bbox)
         for u in todo:
-            geoms, attrs, tree = self._loaded[u]
+            geoms, attrs, tree = self._loaded_zip(u)
             if tree is not None:
                 out += [(geoms[i], attrs[i]) for i in sorted(tree.query(box, predicate='intersects'))]
         return out

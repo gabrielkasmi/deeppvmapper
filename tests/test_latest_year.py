@@ -4,17 +4,10 @@ No network: net.get_json is mocked (conftest also blocks raw sockets).
 
     python -m pytest -q tests/test_latest_year.py
 """
-import os
-import sys
-
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'scripts', 'src'))
-sys.path.insert(0, ROOT)
-
-import net  # noqa: E402
-from sources import files  # noqa: E402
+import net
+from sources import files
 
 
 def _item(year, geom=None, key='datetime'):
@@ -131,15 +124,16 @@ def test_item_year_ranged_item():
     assert files._item_year({'properties': {'start_datetime': '2023-06-01T00:00:00Z'}}) == 2023
 
 
-def test_output_tag_single_source():
+def test_output_tag_single_source(tmp_path, monkeypatch):
     """B5: run.py and main.py compute the output tag from the same definitions
     (region.output_tag + Region.normalize_zone), so the STEPS=3 skip checks
     match the files main.py writes."""
     import run
-    import yaml
     from region import load_region, output_tag
-    configuration = yaml.safe_load(open(run.CONFIG_FILE)) or {}
-    region = load_region(configuration)
+    cfg = tmp_path / 'config.yml'
+    cfg.write_text("region : 'fr'\n")
+    monkeypatch.setattr(run, 'CONFIG_FILE', cfg)
+    region = load_region({'region': 'fr'})
     expected = output_tag(region.normalize_zone('090'), '2024', None, region.name)
     assert run.output_tag('090', '2024') == expected
-    assert expected.startswith(region.name + '_')
+    assert expected == 'fr_90_2024'

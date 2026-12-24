@@ -30,7 +30,6 @@ for details.
 | `downloads_dir` | `downloads` | national datasets kept across zones |
 | `hf_repo` / `hf_subfolder` | `gabrielkasmi/bdappv-models` / `deeppvmapper` | weights on Hugging Face |
 | `hf_revision` | `51db261…` | pinned commit of the weights |
-| `local_model` / `model_dir` | False / – | read `{model_dir}/{name}.pth` instead |
 
 ## Run control
 
@@ -70,7 +69,7 @@ Defaults below are overridden by the region profile (`dsm.primary`, `dsm.fallbac
 |---|---|---|
 | `dsm_service` | (profile `dsm.primary`) | pypvroof surface model service name; `none` = no surface model; `auto` = from pypvroof catalogue |
 | `dsm_fallback_service` | (profile `dsm.fallback`) | surface model for polygons with no primary estimate; `none` |
-| `dsm_workers` | 8 | concurrent surface-model queries |
+| `dsm_workers` | (profile `dsm.workers`, else 8) | concurrent surface-model queries |
 | `dsm_retries` | 1 | passes again over the polygons that met a service error |
 | `enable_split` | True | one row per roof plane |
 | `split_rules` | True | keep or merge back the split planes by category; False = every plane a row |

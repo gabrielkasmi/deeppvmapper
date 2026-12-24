@@ -34,7 +34,7 @@ The download mechanism is set by `imagery.download.kind` in the profile:
 
 - Trained on **BDAPPV** ([dataset](https://huggingface.co/datasets/gabrielkasmi/bdappv)) — French BD ORTHO at 20 cm. Outside France, models run zero-shot.
 - Repository: [huggingface.co/gabrielkasmi/bdappv-models](https://huggingface.co/gabrielkasmi/bdappv-models), pinned to commit `51db261…` (`hf_revision`).
-- Loaded by `scripts/src/models.py`. Legacy mode: `local_model: True` + `model_dir`.
+- Loaded by `scripts/src/models.py` (Hugging Face Hub, cached).
 
 ## Surface models (pypvroof)
 

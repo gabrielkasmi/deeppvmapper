@@ -1,0 +1,4 @@
+# Development requirements (tests). The deployment image uses requirements.txt
+# only.
+-r requirements.txt
+pytest>=7.0

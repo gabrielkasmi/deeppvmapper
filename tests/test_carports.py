@@ -6,6 +6,7 @@ from shapely.geometry import box
 
 import carports
 import aggregation
+import buildings
 from postprocessing import PostProcessor
 
 
@@ -56,9 +57,9 @@ def test_postprocess_merges_carports(monkeypatch):
     df['tile_name'], df['kWp'] = 't0', 5.
     for c in ('on_building', 'on_parking', 'in_solar_farm', 'split_category'):
         df[c] = None
-    monkeypatch.setattr(aggregation.buildings, 'flag_in_solar_farm',
+    monkeypatch.setattr(buildings, 'flag_in_solar_farm',
                         lambda by_tile, cache_dir, **kw: ({k: False for e in by_tile.values() for k, _ in e}, {'tiles_failed': []}))
-    monkeypatch.setattr(aggregation.buildings, 'flag_on_building',
+    monkeypatch.setattr(buildings, 'flag_on_building',
                         lambda by_tile, cache_dir, **kw: ({k: k == 2 for e in by_tile.values() for k, _ in e}, {'tiles_failed': []}))
 
     def on_parking(self, d):

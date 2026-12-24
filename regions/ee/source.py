@@ -17,7 +17,8 @@ Profile spec (imagery.download):
     listing: <URL template, {sheet} {product}>
     file: <URL template, {sheet} {product} {file}>
     product: <product name>
-    workers: <int>
+    workers: <int>  # parallel listing fetches below (default 4); the fetch_all
+                    # loop parallelism is read by sources/__init__ (default 2)
 """
 
 import re

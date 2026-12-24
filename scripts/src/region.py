@@ -74,8 +74,9 @@ class Region:
         self.dsm_primary = _none(prim if prim is not None else dsm.get('primary'))
         self.dsm_fallback = _none(fall if fall is not None else dsm.get('fallback'))
         self.dsm_date_column = _none(dsm.get('date_column'))
-        # config.yml 'dsm_workers' wins over the profile's dsm.workers
-        dw = configuration.get('dsm_workers', dsm.get('workers'))
+        # config.yml 'dsm_workers' wins over the profile's dsm.workers when set
+        # (empty / absent = the profile's value)
+        dw = configuration.get('dsm_workers') or dsm.get('workers')
         self.dsm_workers = int(dw) if dw is not None else None
         dt = configuration.get('default_tilt', dsm.get('default_tilt'))
         self.default_tilt = None if _none(dt) is None else float(dt)

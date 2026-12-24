@@ -46,10 +46,6 @@ import shapely
 from layers import LayerServiceError
 
 
-class BuildingServiceError(RuntimeError):
-    pass
-
-
 def overlap_share(polygons, buildings, buffer_m, best=False):
     """
     Share of each polygon's area lying on the (buffered) buildings. With
@@ -121,7 +117,7 @@ def flag_overlap(polygons_by_tile, fetch, cache_dir, buffer_m=1.0, min_overlap=0
                 with open(cache + '.tmp', 'w') as f:
                     json.dump({'wkb': wkb, 'attrs': attrs} if with_attrs else wkb, f)
                 os.replace(cache + '.tmp', cache)
-        except (BuildingServiceError, LayerServiceError) as e:
+        except LayerServiceError as e:
             print('[{}] tile {}: service unavailable ({}), {} polygons left '
                   'unflagged'.format(label, tile, e, len(entries)), flush=True)
             return tile, [(k, None) for k, _ in entries], None, {}, []

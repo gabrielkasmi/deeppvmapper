@@ -31,7 +31,6 @@ import concurrent.futures
 import numpy as np
 import torch
 import tqdm
-import torchvision
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from torch.nn import functional as F
@@ -377,7 +376,7 @@ class Detection:
             model, device = self.initialization()
 
         # Import here to stay consistent with sys.path setup in main.py
-        from dataset       import InMemoryTileDataset
+        from dataset       import InMemoryTileDataset, extract_patch
         from tiles_processing import save_geotiff
 
         seg_dir  = os.path.join(self.temp_dir, 'segmentation')
@@ -459,13 +458,7 @@ class Detection:
                         orig_idx = indices[j]
                         xOffset, yOffset, xNN, yNN = patch_meta[orig_idx]
 
-                        patch = tile_arr[:, yOffset:yOffset + self.patch_size,
-                                          xOffset:xOffset + self.patch_size].copy()
-                        # Pad if at tile boundary
-                        ph = self.patch_size - patch.shape[1]
-                        pw = self.patch_size - patch.shape[2]
-                        if ph > 0 or pw > 0:
-                            patch = np.pad(patch, [(0, 0), (0, ph), (0, pw)])
+                        patch = extract_patch(tile_arr, xOffset, yOffset, self.patch_size)
 
                         t_save = time.perf_counter()
                         save_geotiff(

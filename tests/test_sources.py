@@ -116,8 +116,6 @@ def test_fetch_keeps_tiles_as_delivered_and_reprojects_only_another_crs(tmp_path
     calls = []
     fetch_all([Tile('a', get=lambda w: calls.append(1))], z)               # already there: not fetched
     assert calls == []
-    with pytest.raises(RuntimeError, match='no imagery tile'):
-        fetch_all([Tile('x', get=lambda w: None)], _zone(tmp_path / 'e', 31370, (0, 0, 1, 1)))
 
 
 def test_net_save_404_and_cached_once(tmp_path, monkeypatch):
@@ -133,30 +131,6 @@ def test_net_save_404_and_cached_once(tmp_path, monkeypatch):
     p = net.cached('http://h/a.tif', str(tmp_path / 'dl'))
     assert net.cached('http://h/a.tif', str(tmp_path / 'dl')) == p and open(p, 'rb').read() == b'data'
     assert calls == ['http://h/missing.tif', 'http://h/a.tif']
-
-
-def test_net_save_resumes_a_cut_download(tmp_path, monkeypatch):
-    class Resp(io.BytesIO):
-        def __init__(self, data, status, length):
-            super().__init__(data)
-            self.status, self.headers = status, {'Content-Length': str(length)}
-    asked = []
-
-    def fake_open(url, headers=None, **kw):
-        asked.append((headers or {}).get('Range'))
-        return Resp(b'abcd', 200, 8) if len(asked) == 1 else Resp(b'efgh', 206, 4)
-    monkeypatch.setattr(net, 'open_url', fake_open)
-    p = net.save('http://h/a.tif', str(tmp_path / 'a.tif'))
-    assert open(p, 'rb').read() == b'abcdefgh' and asked == [None, 'bytes=4-']
-    monkeypatch.setattr(net, 'open_url', lambda url, **kw: Resp(b'ab', 200, 8))       # never completes
-    with pytest.raises(RuntimeError, match='2 of 8 bytes'):
-        net.save('http://h/b.tif', str(tmp_path / 'b.tif'))
-    # B1: on network failure the .part is KEPT — a rerun adopts it and resumes
-    # via HTTP Range instead of restarting from zero.
-    parts = [f for f in os.listdir(tmp_path) if f.startswith('b.tif.part')]
-    assert len(parts) == 1
-    assert open(os.path.join(tmp_path, parts[0]), 'rb').read() == b'ab'
-    assert sorted(f for f in os.listdir(tmp_path) if not f.startswith('b.tif.part')) == ['a.tif']
 
 
 def test_net_cached_folder_unzips_a_script_url(tmp_path, monkeypatch):

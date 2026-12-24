@@ -4,13 +4,7 @@ partial or interrupted.
 
     python -m pytest -q tests/test_partial.py
 """
-import os
-import sys
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'scripts', 'src'))
-
-import partial  # noqa: E402
+import partial
 
 
 def test_mark_roundtrip(tmp_path):

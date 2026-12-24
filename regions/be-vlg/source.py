@@ -18,7 +18,8 @@ Profile spec (imagery.download):
     api: <...>/bff/v1
     products: {year: product id}
     index: {product, file, layer}  # NGI sheet cut, shapefile, 1:10 000 layer
-    workers: <int>
+    workers: <int>  # fetch_all parallelism, read by sources/__init__ (default 2);
+                    # the sheet zips are ordered one at a time per 1:50 000 sheet
 """
 
 import os

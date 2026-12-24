@@ -10,17 +10,15 @@ No network: net.open_url / net.save are mocked (conftest also blocks sockets).
 import http.client
 import io
 import os
-import sys
 import types
 import urllib.error
 
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'scripts', 'src'))
+from conftest import FakeResponse
 
-import net  # noqa: E402
-from sources import fetch  # noqa: E402
+import net
+from sources import fetch
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +47,8 @@ def test_circuit_success_closes():
     for _ in range(5):
         net.circuit_result(url, False)
     net.circuit_result(url, True)
-    net.circuit_check(url)   # does not raise
+    net.circuit_check(url)   # does not raise: the success closed the circuit
+    assert net._breakers['imagery.example.org'][0] == 0
 
 
 def test_circuit_ignores_http_answers_counts_network_errors(monkeypatch):
@@ -77,33 +76,6 @@ def test_circuit_ignores_http_answers_counts_network_errors(monkeypatch):
         net.circuit_check(url)
 
 
-class _FakeResponse:
-    """Context-manager response whose read() yields chunks, then maybe cuts."""
-
-    def __init__(self, chunks, status=200, total=None, content_range=None):
-        self.chunks = list(chunks)
-        self.status = status
-        self.headers = {}
-        if total is not None:
-            self.headers['Content-Length'] = str(total)
-        if content_range is not None:
-            self.headers['Content-Range'] = content_range
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def read(self, n):
-        if not self.chunks:
-            return b''
-        c = self.chunks.pop(0)
-        if isinstance(c, Exception):
-            raise c
-        return c
-
-
 def test_save_resumes_incomplete_read(tmp_path, monkeypatch):
     url = 'http://imagery.example.org/big.tif'
     calls = []
@@ -112,10 +84,10 @@ def test_save_resumes_incomplete_read(tmp_path, monkeypatch):
         calls.append(kw.get('headers') or {})
         if len(calls) == 1:
             # chunked cut after 3 bytes: IncompleteRead carrying the partial
-            return _FakeResponse([b'ab', http.client.IncompleteRead(b'c', 1)])
+            return FakeResponse([b'ab', http.client.IncompleteRead(b'c', 1)])
         # resume: the server honours the Range header
         assert 'Range' in calls[-1]
-        return _FakeResponse([b'defgh'], status=206)
+        return FakeResponse([b'defgh'], status=206)
 
     monkeypatch.setattr(net, 'open_url', fake_open_url)
     out = tmp_path / 'big.tif'
@@ -129,7 +101,7 @@ def test_save_persistent_cut_keeps_part(tmp_path, monkeypatch):
     url = 'http://imagery.example.org/big.tif'
 
     def fake_open_url(url, **kw):
-        return _FakeResponse([http.client.IncompleteRead(b'ab', 1)])
+        return FakeResponse([http.client.IncompleteRead(b'ab', 1)])
 
     monkeypatch.setattr(net, 'open_url', fake_open_url)
     with pytest.raises(RuntimeError, match='after 2 attempts'):
@@ -153,8 +125,8 @@ def test_save_resume_silent_cut_retried_with_content_range(tmp_path, monkeypatch
         calls.append(kw.get('headers') or {})
         if len(calls) == 1:
             # silent cut: only 2 of the 4 remaining bytes, then EOF without error
-            return _FakeResponse([b'gh', b''], status=206, content_range='bytes 6-9/10')
-        return _FakeResponse([b'ij'], status=206, content_range='bytes 8-9/10')
+            return FakeResponse([b'gh', b''], status=206, content_range='bytes 6-9/10')
+        return FakeResponse([b'ij'], status=206, content_range='bytes 8-9/10')
 
     monkeypatch.setattr(net, 'open_url', fake_open_url)
     assert net.save('http://x/big.tif', str(target), attempts=3) == str(target)
@@ -170,8 +142,8 @@ def test_save_keeps_custom_headers_across_attempts(tmp_path, monkeypatch):
     def fake_open_url(url, **kw):
         calls.append(kw.get('headers') or {})
         if len(calls) == 1:
-            return _FakeResponse([http.client.IncompleteRead(b'ab', 1)])   # cut: retry
-        return _FakeResponse([b'cd'], status=206)
+            return FakeResponse([http.client.IncompleteRead(b'ab', 1)])   # cut: retry
+        return FakeResponse([b'cd'], status=206)
 
     monkeypatch.setattr(net, 'open_url', fake_open_url)
     out = tmp_path / 'a.tif'
@@ -222,6 +194,25 @@ def _zone(tmp_path):
     return z
 
 
+def _fake_save(behavior):
+    """net.save fake. behavior(url) -> 'ok' (writes b'raw'), 'fail' (raises),
+    'void' (404: None) or 'part' (leaves a .part, then raises)."""
+    def save(url, path, **kw):
+        b = behavior(url)
+        if b == 'void':
+            return None
+        if b == 'part':
+            with open(path + '.part1', 'wb') as f:
+                f.write(b'partial')
+            raise RuntimeError('boom')
+        if b == 'fail':
+            raise RuntimeError('boom')
+        with open(path, 'wb') as f:
+            f.write(b'raw')
+        return path
+    return save
+
+
 def _fake_finish(raw, out, name, crs):
     dst = os.path.join(out, name + '.tif')
     with open(dst, 'wb') as f:
@@ -232,16 +223,8 @@ def _fake_finish(raw, out, name, crs):
 def test_fetch_all_tolerates_failed_tiles(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch, 'finish', _fake_finish)
 
-    def fake_save(url, path, **kw):
-        if 'bad' in url:
-            raise RuntimeError('boom')
-        if 'void' in url:
-            return None      # 404: no tile at the source
-        with open(path, 'wb') as f:
-            f.write(b'raw')
-        return path
-
-    monkeypatch.setattr(net, 'save', fake_save)
+    monkeypatch.setattr(net, 'save', _fake_save(
+        lambda u: 'fail' if 'bad' in u else 'void' if 'void' in u else 'ok'))
     tiles = [fetch.Tile('good', url='http://x/good.tif'),
              fetch.Tile('bad', url='http://x/bad.tif'),
              fetch.Tile('void', url='http://x/void.tif')]
@@ -258,16 +241,7 @@ def test_fetch_all_keeps_work_on_partial(tmp_path, monkeypatch):
     rerun can adopt and resume them."""
     monkeypatch.setattr(fetch, 'finish', _fake_finish)
 
-    def fake_save(url, path, **kw):
-        if 'bad' in url:
-            with open(path + '.part1', 'wb') as f:
-                f.write(b'partial')
-            raise RuntimeError('boom')
-        with open(path, 'wb') as f:
-            f.write(b'raw')
-        return path
-
-    monkeypatch.setattr(net, 'save', fake_save)
+    monkeypatch.setattr(net, 'save', _fake_save(lambda u: 'part' if 'bad' in u else 'ok'))
     tiles = [fetch.Tile('good', url='http://x/good.tif'),
              fetch.Tile('bad', url='http://x/bad.tif')]
     z = _zone(tmp_path)
@@ -281,10 +255,7 @@ def test_fetch_all_keeps_work_on_partial(tmp_path, monkeypatch):
 def test_fetch_all_no_tile_at_all_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch, 'finish', _fake_finish)
 
-    def fake_save(url, path, **kw):
-        raise RuntimeError('down')
-
-    monkeypatch.setattr(net, 'save', fake_save)
+    monkeypatch.setattr(net, 'save', _fake_save(lambda u: 'fail'))
     z = _zone(tmp_path)
     with pytest.raises(RuntimeError, match='no imagery tile'):
         fetch.fetch_all([fetch.Tile('a', url='http://x/a.tif')], z, workers=1)
@@ -293,12 +264,7 @@ def test_fetch_all_no_tile_at_all_raises(tmp_path, monkeypatch):
 def test_fetch_all_complete_no_error(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch, 'finish', _fake_finish)
 
-    def fake_save(url, path, **kw):
-        with open(path, 'wb') as f:
-            f.write(b'raw')
-        return path
-
-    monkeypatch.setattr(net, 'save', fake_save)
+    monkeypatch.setattr(net, 'save', _fake_save(lambda u: 'ok'))
     z = _zone(tmp_path)
     fetch.fetch_all([fetch.Tile('a', url='http://x/a.tif')], z, workers=1)   # no raise
     assert os.path.isfile(os.path.join(z.out, 'a.tif'))
