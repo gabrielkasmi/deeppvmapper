@@ -30,11 +30,6 @@ if [ "$#" -gt 0 ]; then
     exec "$@"
 fi
 
-# ZONES is the generic name; DEPTS is kept as a legacy alias.
-if [ -z "${ZONES:-}" ] && [ -n "${DEPTS:-}" ]; then
-    export ZONES="$DEPTS"
-fi
-
 if [ -n "${ZONES:-}" ]; then
     cd /opt/deeppvmapper && exec python3 run.py
 fi

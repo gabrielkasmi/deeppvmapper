@@ -23,7 +23,7 @@ With `ZONES` set, the container runs `run.py`: for each zone, download imagery â
 
 | Variable | Meaning |
 |---|---|
-| `ZONES` | `zone:year` pairs, space or comma separated; `zone:latest` (or `zone` alone) resolves the latest imagery year available (STAC sources). `DEPTS` is accepted as a legacy alias |
+| `ZONES` | `zone:year` pairs, space or comma separated; `zone:latest` (or `zone` alone) resolves the latest imagery year available (STAC sources) |
 | `REGION` | Region profile (`regions/{name}.yml` or a path), default `fr` |
 | `BBOX` | `lon_min,lat_min,lon_max,lat_max` instead of the zone polygon |
 | `MAX_TILES` | First N tiles of each zone (test); keeps images, turns `PROFILE` on |

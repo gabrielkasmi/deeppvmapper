@@ -99,15 +99,7 @@ def test_latest_imagery_year_dispatch(monkeypatch):
 def test_parse_zones(monkeypatch):
     import run
     monkeypatch.setenv('ZONES', 'CH061:latest 090:2023 EE008')
-    monkeypatch.delenv('DEPTS', raising=False)
     assert run.parse_zones() == [('CH061', 'latest'), ('090', '2023'), ('EE008', '')]
-
-
-def test_parse_zones_depts_legacy_alias(monkeypatch):
-    import run
-    monkeypatch.delenv('ZONES', raising=False)
-    monkeypatch.setenv('DEPTS', '013:2024')
-    assert run.parse_zones() == [('013', '2024')]
 
 
 def test_resolve_zone_year_explicit_passthrough():

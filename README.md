@@ -80,7 +80,7 @@ docker run --gpus all -v /path/to/workspace:/workspace \
 
 | Variable | Meaning |
 |---|---|
-| `ZONES` | `zone:year` pairs, space or comma separated; `zone:latest` (or `zone` alone) resolves the latest imagery year available (STAC sources). `DEPTS` is accepted as a legacy alias |
+| `ZONES` | `zone:year` pairs, space or comma separated; `zone:latest` (or `zone` alone) resolves the latest imagery year available (STAC sources) |
 | `REGION` | Region profile (`regions/{name}.yml`), default `fr` |
 | `BBOX` | `lon_min,lat_min,lon_max,lat_max` instead of the zone polygon |
 | `MAX_TILES` | Process only the first N tiles (test run) |

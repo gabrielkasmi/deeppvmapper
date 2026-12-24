@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Branch audit cleanup: dead code and the legacy `local_model`/`model_dir`
+  weights mode removed; config readers (`scripts/src/config.py`) and the
+  pixel<->CRS conversions (`imagery.px_to_geo`/`geo_to_px`) factorized;
+  `dsm_workers` in config.yml no longer overrides the region profile when
+  empty (pl.yml's `workers: 32` applies again); the legacy `DEPTS` env alias
+  is removed (`ZONES` only).
+
+### Fixed
+- `WFSLayer.fetch` no longer mutates `self.page_size` (race between the
+  `flag_overlap` threads); Catastro municipality zips download under per-zip
+  locks instead of the global one (no more serialized workers).
+
 ## [2.1.0] - 2026-12-12
 
 ### Added

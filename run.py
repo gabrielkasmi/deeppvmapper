@@ -11,7 +11,6 @@ variable interface:
                               "zone:latest" or "zone" without a year: the
                               latest imagery year available is resolved
                               before the run (STAC catalogues for now).
-                              DEPTS is accepted as a legacy alias of ZONES.
   MAX_TILES=10                test or profiling run: only the first N tiles
   PROFILE=1                   write per-stage timings (default: 1 when MAX_TILES set)
   KEEP_DATA=1                 never delete downloaded imagery (default: 1 when MAX_TILES set)
@@ -318,14 +317,12 @@ class Prefetch:
 # ---------------------------------------------------------------------------
 
 def parse_zones():
-    """Parse the ZONES env var (legacy alias: DEPTS) into (zone, year) tuples.
+    """Parse the ZONES env var into (zone, year) tuples.
 
     'zone:year' keeps the year as given; 'zone:latest' or 'zone' alone mark the
     year for resolution to the latest imagery available (resolve_zone_year).
     """
-    raw = os.environ.get('ZONES', '') or os.environ.get('DEPTS', '')
-    if os.environ.get('DEPTS') and not os.environ.get('ZONES'):
-        print('[RUN] DEPTS is a legacy alias of ZONES; prefer ZONES.', flush=True)
+    raw = os.environ.get('ZONES', '')
     pairs = raw.replace(',', ' ').split() if raw else ['02A:2024', '02B:2024']
     result = []
     for pair in pairs:

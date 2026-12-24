@@ -2,7 +2,7 @@
 #
 # Build:   docker build --platform linux/amd64 -t deeppvmapper:dev .
 # Run:     docker run --gpus all -v /path/to/workspace:/workspace \
-#              -e DEPTS="017:2024" deeppvmapper:dev
+#              -e ZONES="017:2024" deeppvmapper:dev
 #
 # Layout:
 #   /opt/deeppvmapper   code (this repo)                       -- in the image
