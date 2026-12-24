@@ -119,6 +119,63 @@ def stac(spec, zone):
     return [Tile(stem(url_name(h)), h, year=zone.year) for h in hrefs]
 
 
+def _item_year(item):
+    """Flight year of a STAC item: properties.datetime (ISO 8601), then
+    end_datetime/start_datetime (ranged items — the same items the datetime
+    query filter of stac() matches by intersection), then date/acquired."""
+    props = item.get('properties') or {}
+    for key in ('datetime', 'end_datetime', 'start_datetime', 'date', 'acquired'):
+        v = props.get(key)
+        if isinstance(v, str) and re.match(r'\d{4}', v):
+            return int(v[:4])
+    return None
+
+
+def stac_years(spec, geom):
+    """Sorted flight years of the collection items intersecting geom (lon/lat).
+
+    Same query as stac() but WITHOUT the datetime filter: every item of the
+    collection intersecting the zone, so the latest year available can be
+    resolved (run.py 'zone:latest'). Items without a geometry are kept, as in
+    stac()."""
+    q = {'bbox': ','.join(str(v) for v in geom.bounds), 'limit': 100}
+    url = '{}/collections/{}/items?{}'.format(spec['stac_url'].rstrip('/'), spec['collection'],
+                                              urllib.parse.urlencode(q))
+    years = set()
+    while url:
+        page = net.get_json(url)
+        for it in page.get('features', []):
+            if it.get('geometry') is not None:
+                from shapely.geometry import shape
+                if not shape(it['geometry']).intersects(geom):
+                    continue
+            y = _item_year(it)
+            if y is not None:
+                years.add(y)
+        url = next((l['href'] for l in page.get('links', []) if l.get('rel') == 'next'), None)
+    return sorted(years)
+
+
+def latest_year(spec, geom):
+    """Latest imagery year available for a zone geometry (lon/lat).
+
+    Supported catalogues: stac (items queried without a datetime filter, the
+    newest item year intersecting the zone wins). grid/listing/index bake the
+    year into URL templates or profile mappings ({year: ...}): resolving
+    'latest' there needs per-catalogue probing, tracked in the GitHub issue
+    'latest imagery year'. Raises RuntimeError when the catalogue does not
+    support it or when no item intersects the zone."""
+    catalog = spec.get('catalog')
+    if catalog == 'stac':
+        years = stac_years(spec, geom)
+        if not years:
+            raise RuntimeError('STAC collection {}: no item intersects the zone '
+                               '(no imagery available)'.format(spec['collection']))
+        return years[-1]
+    raise RuntimeError("imagery catalog {!r}: a 'latest' year is not supported yet; "
+                       "set the year explicitly (zone:year)".format(catalog))
+
+
 CATALOGS = {'grid': grid, 'listing': listing, 'index': index, 'stac': stac}
 
 

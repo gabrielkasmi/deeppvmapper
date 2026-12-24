@@ -12,7 +12,7 @@
 #     output/           outputs + pipeline_log.txt (+ timings_{dpt}_{year}.json
 #                       with PROFILE=1)
 #   The run config is the repo's config.yml (/opt/deeppvmapper/config.yml),
-#   edited in place by run.sh for each department.
+#   edited in place by run.py for each zone.
 #   /root/dpvm-temp     temp_dir, on the container's local disk: the decode
 #                       cache writes/reads ~2 GB per tile, keep it off a
 #                       network volume.
@@ -72,7 +72,7 @@ print('gdal', gdal.__version__, 'rasterio', rasterio.__version__, '(gdal', raste
 assert gdal.GetDriverByName('JP2OpenJPEG'), 'GDAL built without OpenJPEG'"
 
 COPY . .
-RUN chmod +x run.sh docker-entrypoint.sh
+RUN chmod +x docker-entrypoint.sh
 
 ENV CODE_DIR=/opt/deeppvmapper \
     WORKSPACE=/workspace \

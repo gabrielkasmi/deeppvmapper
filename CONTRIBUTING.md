@@ -7,7 +7,7 @@ bug: a crash, a département that fails, a strange output, a doc that does
 not match the code. Open an [issue](https://github.com/gabrielkasmi/deeppvmapper/issues)
 with, when you can:
 
-- what you ran (command, `DEPTS`, changes to `config.yml`) and the image tag or commit;
+- what you ran (command, `ZONES`, changes to `config.yml`) and the image tag or commit;
 - what happened (the end of `pipeline_log.txt` or the traceback) and what you expected;
 - your hardware (GPU, VRAM) for a performance or memory problem.
 

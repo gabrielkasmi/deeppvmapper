@@ -22,8 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import net
-
-RASTER_EXT = ('.tif', '.tiff', '.jp2')
+from imagery import RASTER_EXT   # single definition (scripts/src/imagery.py)
 
 
 @dataclass
@@ -132,21 +131,42 @@ def finish(raw, out, name, crs):
     return dst
 
 
+class PartialDownloadError(RuntimeError):
+    """Some tiles failed to download. The partial download is KEPT: the caller
+    marks it (.partial sidecar) and the zone can run on the available tiles.
+    errors: list of (tile name, url, error text)."""
+
+    def __init__(self, errors):
+        self.errors = list(errors)
+        super().__init__('{} of the tiles failed to download'.format(len(self.errors)))
+
+
 def fetch_all(tiles, zone, workers=4):
-    """Every tile of the catalogue into zone.out; raises when the zone has no tile at all."""
+    """Every tile of the catalogue into zone.out. A tile that fails does not abort
+    the download: the partial is kept and PartialDownloadError is raised at the
+    end, after a WARNING listing the failed tiles. Raises RuntimeError when the
+    zone has no tile at all."""
     os.makedirs(zone.out, exist_ok=True)
     have = {stem(f): os.path.join(zone.out, f) for f in os.listdir(zone.out) if f.lower().endswith(RASTER_EXT)}
     work = zone.scratch('raw')
 
+    errors = []
+
     def one(t):
         if t.name in have:
             return have[t.name]
-        raw = t.get(work) if t.get else net.save(t.url, os.path.join(work, url_name(t.url)))
-        if raw is None:
+        try:
+            raw = t.get(work) if t.get else net.save(t.url, os.path.join(work, url_name(t.url)))
+            if raw is None:
+                return None
+            if raw.lower().endswith('.zip'):
+                raw = unzip_raster(raw)
+            return finish(raw, zone.out, t.name, zone.crs)
+        except Exception as e:
+            # A failed tile must not abort the whole download: keep going; the
+            # partial download is kept and reported at the end.
+            errors.append((t.name, t.url or '', '{}: {}'.format(type(e).__name__, str(e)[:160])))
             return None
-        if raw.lower().endswith('.zip'):
-            raw = unzip_raster(raw)
-        return finish(raw, zone.out, t.name, zone.crs)
 
     n, got, flights = len(tiles), 0, Counter()
     print('{} tiles to fetch ({} already there).'.format(n, sum(t.name in have for t in tiles)), flush=True)
@@ -157,9 +177,22 @@ def fetch_all(tiles, zone, workers=4):
                 flights[(t.year, t.pixel)] += 1
             if path and (n <= 200 or i % (n // 100) == 0):
                 print('  [{}/{}] {}'.format(i, n, os.path.basename(path)), flush=True)
-    shutil.rmtree(os.path.join(zone.out, '_work'), ignore_errors=True)
     known = {'{} ({} m)'.format(y, p) if p else str(y): c for (y, p), c in sorted(flights.items(), key=str) if y}
-    print('{} tiles in the folder, {} without a tile at the source{}.'.format(
-        got, n - got, ', by flight year (pixel): {}'.format(known) if known else ''), flush=True)
+    print('{} tiles in the folder, {} failed, {} without a tile at the source{}.'.format(
+        got, len(errors), n - got - len(errors),
+        ', by flight year (pixel): {}'.format(known) if known else ''), flush=True)
+    if errors:
+        print('WARNING: {} of {} tiles FAILED to download; the partial download is kept.'.format(
+            len(errors), n), flush=True)
+        for name, url, err in errors[:25]:
+            print('  FAILED {}: {}'.format(name, err), flush=True)
+        if len(errors) > 25:
+            print('  ... and {} more failed tiles'.format(len(errors) - 25), flush=True)
     if not got:
+        # _work is kept: it holds the .part files of the failed tiles, which a
+        # rerun adopts and resumes (net.save) instead of restarting from zero.
         raise RuntimeError('no imagery tile for the zone')
+    if errors:
+        raise PartialDownloadError(errors)
+    # Full success only: the raw work folder (and its .part files) is garbage.
+    shutil.rmtree(os.path.join(zone.out, '_work'), ignore_errors=True)

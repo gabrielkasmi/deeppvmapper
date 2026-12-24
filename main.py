@@ -44,41 +44,19 @@ import preprocessing
 import aggregation
 from timing import TIMINGS
 from runtime import configure_threads
-from region import load_region
+from region import load_region, output_tag   # output_tag: single definition, shared with run.py
+import partial                                # the .partial mark contract (scripts/src/partial.py)
 
 warnings.filterwarnings('ignore')
 
 
 # ---------------------------------------------------------------------------
-# Department identifier
-#
-# Treated as a string everywhere in the pipeline, never as an int: Corsica's
-# two departments are "2A" / "2B" (letters, not digits), which break under
-# any int() conversion or numeric comparison. The internal working form is
-# unpadded (e.g. "8" not "008", "2A" not "02A") -- callers (run.sh's
-# DEPTS_YEARS, zero-padded to 3 digits to leave room for future DROM codes
-# 971-976) may pass a zero-padded value; normalize_dpt() strips only leading
-# zeros (str.lstrip("0") never touches letters, so Corsica codes pass through
-# unaffected) to recover the historical unpadded form used in filenames
-# ('characteristics_8.csv', not 'characteristics_008.csv').
+# Zone identifier and output naming: single definitions in scripts/src/region.py
+# (Region.normalize_zone — the zone is a string everywhere, Corsica's "2A"/"2B"
+# break under any int() conversion; the working form is unpadded, "8" not
+# "008" — and output_tag, shared with run.py whose STEPS=3 skip checks must
+# match the files written here).
 # ---------------------------------------------------------------------------
-
-def normalize_dpt(raw) -> str:
-    dpt = str(raw).strip().upper()
-    return dpt.lstrip('0') or '0'
-
-
-def output_tag(dpt, year, source_images_dir):
-    """
-    Suffix of the output files: '{dpt}_{year}' (e.g. 'characteristics_26_2026.csv'),
-    so that two vintages of a department do not overwrite each other. The
-    year comes from --year, else from the image folder name (D026_2026, as
-    laid out by run.sh); without either, the historical '{dpt}' alone.
-    """
-    if not year and source_images_dir:
-        m = re.search(r'_(\d{4})$', os.path.basename(os.path.normpath(str(source_images_dir))))
-        year = m.group(1) if m else None
-    return '{}_{}'.format(dpt, year) if year else dpt
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +113,7 @@ def main():
 
     temp_dir    = configuration.get('temp_dir', 'temp')
     outputs_dir = configuration.get('outputs_dir', 'data')
-    tag = output_tag(dpt, args.year, configuration.get('source_images_dir'))
+    tag = output_tag(dpt, args.year, configuration.get('source_images_dir'), region.name)
     configuration['output_tag'] = tag   # read by segmentation / aggregation
     print('Outputs: {}/*_{}.*'.format(outputs_dir, tag))
 
@@ -201,12 +179,20 @@ def main():
                 aggregator = aggregation.Aggregation(configuration, dpt)
                 aggregator.run()
             print('Aggregation complete.')
-        run_meta['status'] = 'ok'
+        # A run on PARTIAL imagery (.partial mark left by the download) is not
+        # a clean success: keep the resume state (temp/) so a rerun processes only
+        # the tiles that have not run yet.
+        if partial.is_partial(configuration.get('source_images_dir')):
+            run_meta['status'] = 'partial'
+            print('Run completed on PARTIAL imagery: resume state kept in {}/ — '
+                  'rerun the same command to process only the missing tiles.'.format(temp_dir))
+        else:
+            run_meta['status'] = 'ok'
 
-        # ── Success: clean up temp/ ────────────────────────────────────────────
-        print('Run successful. Cleaning up {}/ ...'.format(temp_dir))
-        shutil.rmtree(temp_dir)
-        print('Done.')
+            # ── Success: clean up temp/ ────────────────────────────────────────────
+            print('Run successful. Cleaning up {}/ ...'.format(temp_dir))
+            shutil.rmtree(temp_dir)
+            print('Done.')
 
     except Exception as e:
         print('\nPipeline error: {}'.format(e))

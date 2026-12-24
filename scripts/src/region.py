@@ -18,6 +18,7 @@ See docs/country-agnostic.md for the contract of each section.
 
 import hashlib
 import os
+import re
 
 import yaml
 
@@ -178,6 +179,24 @@ class Region:
         return {'region': self.name, 'crs': self.crs, 'gsd': self.gsd, 'tile_index': self.tile_index,
                 'dsm_primary': self.dsm_primary, 'dsm_fallback': self.dsm_fallback,
                 'layers': {r: [s.get('kind') for s in (self._layer_specs.get(r) or [])] for r in ROLES}}
+
+
+def output_tag(zone, year, source_images_dir, region_name):
+    """Suffix of the output files: '{region}_{zone}_{year}' (e.g.
+    'characteristics_fr_13_2026.csv'), so that two vintages of a zone do not
+    overwrite each other and outputs of different countries never collide.
+
+    Single definition, shared by main.py (which writes the files) and run.py
+    (whose STEPS=3 skip checks must match them). The zone is already
+    normalized (Region.normalize_zone); the year comes from the argument,
+    else from the image folder name (D013_2026); without either,
+    '{region}_{zone}' alone.
+    """
+    if not year and source_images_dir:
+        m = re.search(r'_(\d{4})$', os.path.basename(os.path.normpath(str(source_images_dir))))
+        year = m.group(1) if m else None
+    tag = '{}_{}'.format(zone, year) if year else str(zone)
+    return '{}_{}'.format(region_name, tag)
 
 
 def load_region(configuration):

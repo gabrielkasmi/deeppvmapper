@@ -9,7 +9,7 @@ Role of each file and module in the repository. For the pipeline flow, see
 | File | Role |
 |---|---|
 | `main.py` | Pipeline entry point. Runs classification → segmentation → aggregation for one zone. Args: `--zone` (or `--dpt`), `--year`, `--config`, `--max-tiles`, `--clean`, `--profile`. |
-| `run.py` | Multi-zone orchestrator. Downloads imagery, runs `main.py` per zone, handles cleanup and resume. Replaces the old `run.sh`. Configured via environment variables (`DEPTS`, `REGION`, `BBOX`...). |
+| `run.py` | Multi-zone orchestrator. Downloads imagery, runs `main.py` per zone, handles cleanup and resume. The only orchestrator (the historical `run.sh` is removed). Configured via environment variables (`ZONES`, `REGION`, `BBOX`...). |
 | `download_images.py` | Downloads imagery tiles for one zone without running the pipeline. Uses the region profile's `imagery.download` spec. |
 
 ## Pipeline stages (`scripts/pipeline_components/`)

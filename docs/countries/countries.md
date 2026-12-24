@@ -57,20 +57,20 @@ uncompressed GeoTIFFs compressed with Deflate, both losslessly).
 
 | Country | Unit | Code | Polygon | Example |
 |---|---|---|---|---|
-| France | département | INSEE code (`013` → `13`) | not needed (the archive is per département) | `DEPTS="013:2024"` |
-| Switzerland | canton | NUTS-3 (`CH011` … `CH070`, 26 cantons) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="CH013:2023" REGION=ch` |
-| Netherlands | COROP region | NUTS-3 (`NL111` … `NL423`, 40 regions) | same | `DEPTS="NL329:2026" REGION=nl` |
-| Estonia | NUTS-3 region | NUTS-3 (`EE001` … `EE00A`, 5 regions) | same | `DEPTS="EE008:2025" REGION=ee` |
-| Wallonia | arrondissement | NUTS-3 (`BE310` … `BE353`, 20 arrondissements) | Eurostat GISCO NUTS-3 2021 | `DEPTS="BE332:2026" REGION=be-wal` |
-| Spain | province | NUTS-3 (`ES111` … `ES707`; peninsula and Balearics) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="ES300:2023" REGION=es` |
-| Flanders | arrondissement | NUTS-3 (`BE211` … `BE258`, 22 arrondissements) | same | `DEPTS="BE234:2026" REGION=be-vlg` |
-| New York City | borough | county FIPS (`36005`, `36047`, `36061`, `36081`, `36085`) | US Census cartographic boundaries 2023 | `DEPTS="36081:2024" REGION=us-nyc` |
-| Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `DEPTS="25025:2025" REGION=us-ma` |
-| Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `DEPTS="09170:2023" REGION=us-ct` |
-| Mecklenburg-Vorpommern | Kreis | NUTS-3 (`DE803` … `DE80O`, 8 Kreise) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="DE803:2024" REGION=de-mv` |
-| Poland | subregion (podregion) | NUTS-3 (`PL213` … `PL926`, 73 subregions) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="PL911:2024" REGION=pl` |
-| North Rhine-Westphalia | Kreis / kreisfreie Stadt | NUTS-3 (`DEA11` … `DEA5C`, 53 units) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `DEPTS="DEA23:2025" REGION=de-nw` |
-| Brussels | commune (19) | NIS code (`21001` … `21019`; `21004` Bruxelles / Brussel) | UrbIS municipalities (WFS, CC0) | `DEPTS="21004:2024" REGION=be-bru` |
+| France | département | INSEE code (`013` → `13`) | not needed (the archive is per département) | `ZONES="013:2024"` |
+| Switzerland | canton | NUTS-3 (`CH011` … `CH070`, 26 cantons) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `ZONES="CH013:2023" REGION=ch` |
+| Netherlands | COROP region | NUTS-3 (`NL111` … `NL423`, 40 regions) | same | `ZONES="NL329:2026" REGION=nl` |
+| Estonia | NUTS-3 region | NUTS-3 (`EE001` … `EE00A`, 5 regions) | same | `ZONES="EE008:2025" REGION=ee` |
+| Wallonia | arrondissement | NUTS-3 (`BE310` … `BE353`, 20 arrondissements) | Eurostat GISCO NUTS-3 2021 | `ZONES="BE332:2026" REGION=be-wal` |
+| Spain | province | NUTS-3 (`ES111` … `ES707`; peninsula and Balearics) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `ZONES="ES300:2023" REGION=es` |
+| Flanders | arrondissement | NUTS-3 (`BE211` … `BE258`, 22 arrondissements) | same | `ZONES="BE234:2026" REGION=be-vlg` |
+| New York City | borough | county FIPS (`36005`, `36047`, `36061`, `36081`, `36085`) | US Census cartographic boundaries 2023 | `ZONES="36081:2024" REGION=us-nyc` |
+| Massachusetts | county | FIPS (`25025` Suffolk = Boston) | same | `ZONES="25025:2025" REGION=us-ma` |
+| Connecticut | planning region | FIPS (`09170` South Central = New Haven) | same | `ZONES="09170:2023" REGION=us-ct` |
+| Mecklenburg-Vorpommern | Kreis | NUTS-3 (`DE803` … `DE80O`, 8 Kreise) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `ZONES="DE803:2024" REGION=de-mv` |
+| Poland | subregion (podregion) | NUTS-3 (`PL213` … `PL926`, 73 subregions) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `ZONES="PL911:2024" REGION=pl` |
+| North Rhine-Westphalia | Kreis / kreisfreie Stadt | NUTS-3 (`DEA11` … `DEA5C`, 53 units) | Eurostat GISCO NUTS-3 2021, 1:1M, 500 m buffer | `ZONES="DEA23:2025" REGION=de-nw` |
+| Brussels | commune (19) | NIS code (`21001` … `21019`; `21004` Bruxelles / Brussel) | UrbIS municipalities (WFS, CC0) | `ZONES="21004:2024" REGION=be-bru` |
 
 Any zone can be narrowed with `BBOX=lon_min,lat_min,lon_max,lat_max`.
 
@@ -161,7 +161,7 @@ codes to extracts).
   are cut from the IGN WMS (`wms-inspire/pnoa-ma`, GeoTIFF GetMap, 4096 px
   at most), each cell at the resolution of the flight under its centre
   (`OI.MosaicElement`: `RESOLUCION`, `FECHA`, printed per zone). The mosaic
-  holds the newest flight of each area, so the year of `DEPTS` is a label:
+  holds the newest flight of each area, so the year of `ZONES` is a label:
   take the flight year printed in the log (2023 for Madrid, 2025 for
   Sevilla). One working CRS (UTM 30N): the WMS resamples the zones of UTM 29
   and 31 (Galicia, Catalonia, Balearics); Canary Islands not covered.
@@ -201,7 +201,7 @@ codes to extracts).
   (~2 MB/s in all) and did not answer from every network (it did from a
   European data centre). Each place takes its newest sheet as is: where a
   city was flown at 5-10 cm (Warsaw, Kraków 2025), the sheets are ~1.2 GB
-  each, several hours of download for a city; an earlier year in `DEPTS`
+  each, several hours of download for a city; an earlier year in `ZONES`
   takes the 25 cm flight. A zone can mix flights of two or three years.
   The NMPT (pypvroof `pl`, 0.4.1 or later) is read as an ESRI ASCII grid:
   the `image/tiff` of this WCS is a rendered 8-bit picture. About 20 s per

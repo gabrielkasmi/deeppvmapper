@@ -166,18 +166,47 @@ class TileIndex:
             self.kind, len(entries), ', '.join(str(g) for g in gsds)))
         return entries
 
+    def _fingerprint(self):
+        """Cheap signature of the source folder (relative names, sizes, mtimes):
+        detects tiles added since the cache was written (e.g. a rerun after a
+        partial download). None when the source is not a plain folder."""
+        if not self.source_dir or not os.path.isdir(self.source_dir):
+            return None
+        sig = []
+        for root, dirs, files in os.walk(self.source_dir):
+            dirs[:] = [d for d in dirs if d != '_work']   # raw downloads in progress, not tiles
+            for f in files:
+                if f.lower().endswith(RASTER_EXT):
+                    p = os.path.join(root, f)
+                    st = os.stat(p)
+                    sig.append((os.path.relpath(p, self.source_dir), st.st_size, int(st.st_mtime)))
+        return sorted(sig)
+
     @property
     def entries(self):
         if self._entries is None:
+            cached = None
             if self.cache_path and os.path.isfile(self.cache_path):
                 with open(self.cache_path) as f:
-                    self._entries = json.load(f)
-            else:
+                    cached = json.load(f)
+            # Computed once, BEFORE the build: if the folder changes during the
+            # build, the cache stores the old fingerprint with the new entries,
+            # and the next run rebuilds (safe direction) instead of serving a
+            # stale cache forever.
+            fingerprint = self._fingerprint()
+            # Cache format: {'fingerprint': ..., 'entries': {...}}. A cache whose
+            # fingerprint no longer matches the source folder (tiles downloaded by
+            # a rerun) is rebuilt so the new tiles are visible; old-format caches
+            # (plain entries dict) are rebuilt too.
+            if (isinstance(cached, dict) and 'entries' in cached
+                    and cached.get('fingerprint') == fingerprint):
+                self._entries = cached['entries']
+            if self._entries is None:
                 self._entries = self._build()
                 if self.cache_path:
                     tmp = self.cache_path + '.tmp'
                     with open(tmp, 'w') as f:
-                        json.dump(self._entries, f)
+                        json.dump({'fingerprint': fingerprint, 'entries': self._entries}, f)
                     os.replace(tmp, self.cache_path)
         return self._entries
 
@@ -204,7 +233,8 @@ class IGNDallesIndex(TileIndex):
         shp = glob.glob(self.source_dir + '/**/dalles.shp', recursive=True)
         if not shp:
             raise ValueError('dalles.shp not found in {}'.format(self.source_dir))
-        jp2 = {os.path.basename(p): p for p in glob.glob(self.source_dir + '/**/*.jp2', recursive=True)}
+        jp2 = {os.path.basename(p): p for p in glob.glob(self.source_dir + '/**/*.jp2', recursive=True)
+               if '_work' not in p.split(os.sep)}
         out = []
         with collection(shp[0], 'r') as f:
             for rec in f:
@@ -221,7 +251,8 @@ class RasterFolderIndex(TileIndex):
 
     def _scan(self):
         paths = sorted(p for p in glob.glob(self.source_dir + '/**/*', recursive=True)
-                       if p.lower().endswith(RASTER_EXT) and os.path.isfile(p))
+                       if p.lower().endswith(RASTER_EXT) and os.path.isfile(p)
+                       and '_work' not in p.split(os.sep))   # raw downloads in progress, not tiles
         if not paths:
             raise ValueError('no raster ({}) under {}'.format(', '.join(RASTER_EXT), self.source_dir))
         out, seen = [], {}

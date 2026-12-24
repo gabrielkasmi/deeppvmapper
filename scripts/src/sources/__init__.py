@@ -79,3 +79,21 @@ def download(region, zone, year, output_dir, bbox=None):
     geom = shapely.box(*bbox) if bbox else region.zone_geometry(zone, buffer_m=ZONE_BUFFER_M)
     z = Zone(str(zone), int(year), geom, region.crs, output_dir, region.downloads_dir)
     fetch_all(CATALOGS[kind](spec, z), z, spec.get('workers', DEFAULT_WORKERS.get(kind, 2)))
+
+
+def latest_imagery_year(region, zone, bbox=None):
+    """Latest imagery year available for a zone (bbox in lon/lat if given).
+
+    Resolves against the region profile's imagery.download spec, for the
+    catalogues that support it (files.latest_year: stac for now). The resolved
+    year is concrete: callers use it for folder/output naming BEFORE any
+    download, so the rest of the pipeline only ever sees a real year. Raises
+    RuntimeError when the source cannot resolve a 'latest' year."""
+    spec = region.download or {'kind': 'none'}
+    kind = spec.get('kind', 'none')
+    if kind != 'files':
+        raise RuntimeError("region {}: imagery kind {!r} cannot resolve a 'latest' year yet; "
+                           "set the year explicitly (zone:year)".format(region.name, kind))
+    import shapely
+    geom = shapely.box(*bbox) if bbox else region.zone_geometry(zone, buffer_m=ZONE_BUFFER_M)
+    return files.latest_year(spec, geom)

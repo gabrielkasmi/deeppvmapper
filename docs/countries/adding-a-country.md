@@ -118,7 +118,7 @@ A role without a source is skipped (no building check, for instance).
 
 ```bash
 python -m pytest tests                              # add the profile to the list of test_region.py
-REGION=xx DEPTS="XX123:2025" BBOX=... MAX_TILES=10 ./run.sh   # a few tiles
+REGION=xx ZONES="XX123:2025" BBOX=... MAX_TILES=10 python3 run.py   # a few tiles
 ```
 
 Check in the log: the tiles downloaded and indexed, the number of buildings

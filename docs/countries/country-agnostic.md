@@ -12,7 +12,7 @@ support countries outside France.
 
 ### Supported countries
 
-| Country / region | Profile (`REGION`) | Zone (`DEPTS=zone:year`) | Imagery | Surface model | Status |
+| Country / region | Profile (`REGION`) | Zone (`ZONES=zone:year`) | Imagery | Surface model | Status |
 |---|---|---|---|---|---|
 | France | `fr` (default) | département (`013`) | BD ORTHO, 20 cm | LiDAR HD, then MNS Correl | production |
 | Switzerland | `ch` | canton, NUTS-3 (`CH013` Geneva) | SWISSIMAGE, 10 cm | swissSURFACE3D | validated on five zones |
@@ -45,59 +45,59 @@ IMAGE=ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 WS=/path/to/workspace
 
 # France: Bouches-du-Rhône
-docker run --gpus all -v $WS:/workspace -e DEPTS="013:2024" $IMAGE
+docker run --gpus all -v $WS:/workspace -e ZONES="013:2024" $IMAGE
 
 # Switzerland: Geneva
-docker run --gpus all -v $WS:/workspace -e REGION=ch -e DEPTS="CH013:2023" $IMAGE
+docker run --gpus all -v $WS:/workspace -e REGION=ch -e ZONES="CH013:2023" $IMAGE
 
 # Netherlands: Groot-Amsterdam
-docker run --gpus all -v $WS:/workspace -e REGION=nl -e DEPTS="NL329:2026" $IMAGE
+docker run --gpus all -v $WS:/workspace -e REGION=nl -e ZONES="NL329:2026" $IMAGE
 
 # Estonia: Tallinn (the city, within Põhja-Eesti)
-docker run --gpus all -v $WS:/workspace -e REGION=ee -e DEPTS="EE001:2025" \
+docker run --gpus all -v $WS:/workspace -e REGION=ee -e ZONES="EE001:2025" \
     -e BBOX=24.60,59.37,24.95,59.47 $IMAGE
 
 # Belgium, Wallonia: Liège (the city, within the arrondissement); the first
 # zone of a province downloads the province zip (up to 41 GB) once
-docker run --gpus all -v $WS:/workspace -e REGION=be-wal -e DEPTS="BE332:2026" \
+docker run --gpus all -v $WS:/workspace -e REGION=be-wal -e ZONES="BE332:2026" \
     -e BBOX=5.50,50.58,5.68,50.68 $IMAGE
 
 # Spain: Madrid (the city; 2023 = year of the newest PNOA flight there)
-docker run --gpus all -v $WS:/workspace -e REGION=es -e DEPTS="ES300:2023" \
+docker run --gpus all -v $WS:/workspace -e REGION=es -e ZONES="ES300:2023" \
     -e BBOX=-3.75,40.38,-3.63,40.47 $IMAGE
 
 # Belgium, Flanders: Gent (one 1:50 000 map sheet, ~4.3 GB, downloaded whole)
-docker run --gpus all -v $WS:/workspace -e REGION=be-vlg -e DEPTS="BE234:2026" \
+docker run --gpus all -v $WS:/workspace -e REGION=be-vlg -e ZONES="BE234:2026" \
     -e BBOX=3.65,50.99,3.80,51.08 $IMAGE
 
 # United States, New York City: Queens
-docker run --gpus all -v $WS:/workspace -e REGION=us-nyc -e DEPTS="36081:2024" $IMAGE
+docker run --gpus all -v $WS:/workspace -e REGION=us-nyc -e ZONES="36081:2024" $IMAGE
 
 # United States, Massachusetts: Suffolk County (Boston)
-docker run --gpus all -v $WS:/workspace -e REGION=us-ma -e DEPTS="25025:2025" $IMAGE
+docker run --gpus all -v $WS:/workspace -e REGION=us-ma -e ZONES="25025:2025" $IMAGE
 
 # United States, Connecticut: downtown New Haven (tiles of ~300 MB each,
 # ~520 MB per km²: a bbox keeps the download small)
-docker run --gpus all -v $WS:/workspace -e REGION=us-ct -e DEPTS="09170:2023" \
+docker run --gpus all -v $WS:/workspace -e REGION=us-ct -e ZONES="09170:2023" \
     -e BBOX=-72.94,41.295,-72.91,41.32 $IMAGE
 
 # Germany, Mecklenburg-Vorpommern: Rostock (tiles of ~420 MB each, ~105 MB
 # per km²)
-docker run --gpus all -v $WS:/workspace -e REGION=de-mv -e DEPTS="DE803:2024" \
+docker run --gpus all -v $WS:/workspace -e REGION=de-mv -e ZONES="DE803:2024" \
     -e BBOX=12.02,54.05,12.20,54.13 $IMAGE
 
 # Poland: central Warsaw (the GUGiK servers give ~2 MB/s: a bbox keeps the
 # download short)
-docker run --gpus all -v $WS:/workspace -e REGION=pl -e DEPTS="PL911:2024" \
+docker run --gpus all -v $WS:/workspace -e REGION=pl -e ZONES="PL911:2024" \
     -e BBOX=20.90,52.15,21.10,52.27 $IMAGE
 
 # Germany, North Rhine-Westphalia: central Köln (the year caps the flight
 # year, which varies by area: 2025 here)
-docker run --gpus all -v $WS:/workspace -e REGION=de-nw -e DEPTS="DEA23:2025" \
+docker run --gpus all -v $WS:/workspace -e REGION=de-nw -e ZONES="DEA23:2025" \
     -e BBOX=6.88,50.88,7.05,50.99 $IMAGE
 
 # Belgium, Brussels-Capital Region: Schaerbeek
-docker run --gpus all -v $WS:/workspace -e REGION=be-bru -e DEPTS="21015:2024" $IMAGE
+docker run --gpus all -v $WS:/workspace -e REGION=be-bru -e ZONES="21015:2024" $IMAGE
 ```
 
 Options, as environment variables (`-e`):
@@ -106,10 +106,10 @@ Options, as environment variables (`-e`):
 - `MAX_TILES=10`: a quick test on the first 10 tiles;
 - `STEPS=3`: characterization and post-processing only, from the existing
   `arrays_{zone}_{year}.geojson` (no download, CPU is enough);
-- several zones: `DEPTS="CH013:2023 CH011:2023"`, run one after the other.
+- several zones: `ZONES="CH013:2023 CH011:2023"`, run one after the other.
 
-Without `DEPTS`, the container stays idle (on RunPod: connect over SSH and run
-`REGION=ch DEPTS="CH013:2023" /opt/deeppvmapper/run.sh` by hand, in `tmux`).
+Without `ZONES`, the container stays idle (on RunPod: connect over SSH and run
+`REGION=ch ZONES="CH013:2023" python3 /opt/deeppvmapper/run.py` by hand, in `tmux`).
 
 ## Detailed principle
 
@@ -166,12 +166,12 @@ Keys that only exist in the profile (country-specific, never in `config.yml`):
 
 The zone is the unit of a run and of its outputs.
 
-- France: a département (`--dpt 13`, `DEPTS="013:2024"`), as before.
+- France: a département (`--dpt 13`, `ZONES="013:2024"`), as before.
 - Switzerland: a canton, by its NUTS-3 code (`CH013` Geneva, `CH021` Bern…).
   The polygon comes from the Eurostat GISCO NUTS-3 file, downloaded once into
   `temp/zones/`; the tiles intersecting it (500 m buffer) are downloaded.
 - Anywhere: a bbox (`--bbox lon_min,lat_min,lon_max,lat_max`, `BBOX=` in
-  `run.sh`).
+  `run.py`).
 
 NUTS-3 is the département in France and the canton in Switzerland; another
 European profile can reuse it (`zone.polygons: {source: nuts3}`), or point to
@@ -202,10 +202,10 @@ that year or before (`lookback` years at most), at its own pixel size.
 ```
 python download_images.py 017 2024                 # France
 python download_images.py CH013 2023 --region ch   # Geneva
-DEPTS="CH013:2023" REGION=ch ./run.sh              # full run
-DEPTS="NL329:2026" REGION=nl ./run.sh              # Groot-Amsterdam
-DEPTS="EE008:2025" REGION=ee BBOX=26.60,58.33,26.85,58.42 ./run.sh   # Tartu
-DEPTS="36081:2024" REGION=us-nyc ./run.sh                          # Queens
+ZONES="CH013:2023" REGION=ch python3 run.py              # full run
+ZONES="NL329:2026" REGION=nl python3 run.py              # Groot-Amsterdam
+ZONES="EE008:2025" REGION=ee BBOX=26.60,58.33,26.85,58.42 python3 run.py   # Tartu
+ZONES="36081:2024" REGION=us-nyc python3 run.py                          # Queens
 ```
 
 **Ingestion** (common) reads any folder of tiles that meets the input contract:

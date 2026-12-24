@@ -17,7 +17,7 @@ description : France, IGN Geoplateforme (BD ORTHO, LiDAR HD, MNS Correl, BD TOPO
 crs : 2154
 
 # Zone = the unit of one run (one department here). 'strip_zeros' turns the
-# zero-padded codes of run.sh ('013', '02A') into the historical file names
+# zero-padded codes of run.py ('013', '02A') into the historical file names
 # ('13', '2A').
 zone :
   label     : department

@@ -51,7 +51,7 @@ import shapely
 from pyproj import CRS, Transformer
 from shapely.geometry import shape
 
-from net import USER_AGENT
+from net import USER_AGENT, circuit_check, circuit_result
 
 
 class LayerServiceError(RuntimeError):
@@ -158,16 +158,31 @@ class WFSLayer(VectorLayer):
         self.properties = ','.join(dict.fromkeys(props))
 
     def _get_json(self, session, params):
-        """GET with retries on network errors, HTTP 429 and 5xx."""
+        """GET with retries on network errors, HTTP 429 and 5xx, behind the per-host
+        circuit breaker of net.py: a down host fails fast instead of retrying on
+        every tile (LayerServiceError keeps the caller's degradation path).
+        Circuit semantics: ANY HTTP answer means the host is alive (a 500 can be
+        a normal business answer); only network errors count towards the circuit."""
         for attempt in range(self.retries + 1):
             try:
+                circuit_check(self.url)
+            except RuntimeError as e:
+                raise LayerServiceError(str(e)) from e
+            try:
                 r = session.get(self.url, params=params, timeout=self.timeout)
-                if r.status_code == 200:
-                    return r.json() if 'json' in self.output_format else _gml_page(r.content)
-                retryable = r.status_code == 429 or r.status_code >= 500
-                err = 'HTTP {}'.format(r.status_code)
-            except (requests.RequestException, ValueError) as e:
+            except requests.RequestException as e:
+                circuit_result(self.url, False)
                 retryable, err = True, repr(e)
+            else:
+                circuit_result(self.url, True)   # any HTTP answer: the host is alive
+                if r.status_code == 200:
+                    try:
+                        return r.json() if 'json' in self.output_format else _gml_page(r.content)
+                    except ValueError as e:
+                        retryable, err = True, repr(e)   # bad payload: retry, host stays alive
+                else:
+                    retryable = r.status_code == 429 or r.status_code >= 500
+                    err = 'HTTP {}'.format(r.status_code)
             if not retryable or attempt == self.retries:
                 raise LayerServiceError(err)
             time.sleep(self.backoff * 2 ** attempt * (1 + random.random()))

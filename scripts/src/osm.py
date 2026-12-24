@@ -19,7 +19,7 @@ The pipeline input stays the orthophoto: these are auxiliary layers for the
 post-processing, downloaded to avoid querying an online service per tile.
 OSM data (c) OpenStreetMap contributors, ODbL.
 
-    python osm.py 13 --cache temp/D013_2026/osm               # prefetch (run.sh), France
+    python osm.py 13 --cache temp/D013_2026/osm               # prefetch (run.py), France
     python osm.py any --cache temp/x/osm --region regions/ch.yml --downloads-dir downloads
 """
 
@@ -207,7 +207,7 @@ def layer_geometries(extract, zone, cache_dir, filters, key, crs, downloads_dir)
 
 
 def prefetch(zone, cache_dir, region):
-    """Extract every OSM layer of the region (run.sh prefetch)."""
+    """Extract every OSM layer of the region (run.py prefetch)."""
     filters = region.osm_filters()
     if not filters:
         print('[osm] no OSM layer in region {}.'.format(region.name))

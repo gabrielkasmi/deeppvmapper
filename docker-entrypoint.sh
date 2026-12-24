@@ -1,9 +1,9 @@
 #!/bin/bash
 # Container entrypoint.
 #   docker run ... <cmd>          -> runs <cmd> (e.g. bash, python main.py ...)
-#   DEPTS set, no command         -> runs the full pipeline (run.sh)
+#   ZONES set, no command         -> runs the full pipeline (run.py)
 #   otherwise                     -> stays idle, so a RunPod pod remains up and
-#                                    you can connect over SSH and run run.sh by hand
+#                                    you can connect over SSH and run run.py by hand
 #
 # SSH: when PUBLIC_KEY is set (RunPod injects the account's SSH keys there),
 # sshd is started with that key for root (key auth only, no password).
@@ -30,12 +30,17 @@ if [ "$#" -gt 0 ]; then
     exec "$@"
 fi
 
-if [ -n "${DEPTS:-}" ]; then
-    exec /opt/deeppvmapper/run.sh
+# ZONES is the generic name; DEPTS is kept as a legacy alias.
+if [ -z "${ZONES:-}" ] && [ -n "${DEPTS:-}" ]; then
+    export ZONES="$DEPTS"
+fi
+
+if [ -n "${ZONES:-}" ]; then
+    cd /opt/deeppvmapper && exec python3 run.py
 fi
 
 [ -z "${PUBLIC_KEY:-}" ] && echo "[ssh] PUBLIC_KEY not set: sshd not started (set it in the pod template)"
-echo "DeepPVMapper image ready. Set DEPTS (e.g. DEPTS=\"090:2026\") or, over SSH:"
+echo "DeepPVMapper image ready. Set ZONES (e.g. ZONES=\"090:2026\") or, over SSH:"
 echo "  tmux new -s dpvm"
-echo "  DEPTS=\"090:2026\" MAX_TILES=10 /opt/deeppvmapper/run.sh"
+echo "  ZONES=\"090:2026\" MAX_TILES=10 python3 run.py"
 exec sleep infinity

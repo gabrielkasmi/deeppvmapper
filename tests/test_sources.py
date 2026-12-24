@@ -151,7 +151,14 @@ def test_net_save_resumes_a_cut_download(tmp_path, monkeypatch):
     monkeypatch.setattr(net, 'open_url', lambda url, **kw: Resp(b'ab', 200, 8))       # never completes
     with pytest.raises(RuntimeError, match='2 of 8 bytes'):
         net.save('http://h/b.tif', str(tmp_path / 'b.tif'))
-    assert sorted(os.listdir(tmp_path)) == ['a.tif']
+    # B1: on network failure the .part is KEPT — a rerun adopts it and resumes
+    # via HTTP Range instead of restarting from zero.
+    parts = [f for f in os.listdir(tmp_path) if f.startswith('b.tif.part')]
+    assert len(parts) == 1
+    assert open(os.path.join(tmp_path, parts[0]), 'rb').read() == b'ab'
+    assert sorted(f for f in os.listdir(tmp_path) if not f.startswith('b.tif.part')) == ['a.tif']
+
+
 def test_net_cached_folder_unzips_a_script_url(tmp_path, monkeypatch):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w') as zf:

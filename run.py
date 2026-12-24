@@ -3,10 +3,15 @@
 """
 Pipeline runner: downloads imagery and runs main.py for each zone.
 
-Python port of run.sh. Same environment variable interface:
+Multi-zone orchestrator (the historical run.sh is removed). Environment
+variable interface:
 
-  DEPTS="017:2024 02A:2024"   zones to process (zone:year, space or comma
-                              separated; zero-padded 3 chars, 02A/02B)
+  ZONES="017:2024 02A:2024"   zones to process (zone:year, space or comma
+                              separated; zero-padded 3 chars, 02A/02B).
+                              "zone:latest" or "zone" without a year: the
+                              latest imagery year available is resolved
+                              before the run (STAC catalogues for now).
+                              DEPTS is accepted as a legacy alias of ZONES.
   MAX_TILES=10                test or profiling run: only the first N tiles
   PROFILE=1                   write per-stage timings (default: 1 when MAX_TILES set)
   KEEP_DATA=1                 never delete downloaded imagery (default: 1 when MAX_TILES set)
@@ -30,7 +35,7 @@ Usage:
   python run.py [--tiles]
 
 Cleanup policy: a zone's downloads are deleted ONLY after main.py succeeded.
-On failure, images and temp are kept: rerun with the same DEPTS to resume.
+On failure, images and temp are kept: rerun with the same ZONES to resume.
 """
 
 import argparse
@@ -50,6 +55,14 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+SRC_DIR = SCRIPT_DIR / 'scripts' / 'src'
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+import partial                        # the .partial mark contract (scripts/src/partial.py)
+from imagery import RASTER_EXT        # single definition (scripts/src/imagery.py)
+from region import output_tag as _region_output_tag   # single definition (scripts/src/region.py)
+
 CODE_DIR = Path(os.environ.get('CODE_DIR', SCRIPT_DIR))
 WORKSPACE = Path(os.environ.get('WORKSPACE', '/workspace'))
 
@@ -71,8 +84,6 @@ BBOX = os.environ.get('BBOX', '')
 MODEL_DIR = os.environ.get('MODEL_DIR', '')
 PROGRESS_EVERY = int(os.environ.get('PROGRESS_EVERY', '30'))
 
-RASTER_EXT = ('.tif', '.tiff', '.jp2', '.vrt', '.img')
-
 
 def log(message):
     """Print and append to the log file."""
@@ -86,27 +97,27 @@ def timestamp():
 
 
 # ---------------------------------------------------------------------------
-# Config file editing (replaces sed in run.sh)
+# Config file editing (replaces the sed of the historical run.sh)
 # ---------------------------------------------------------------------------
+
+def _set_config_line(key, replacement):
+    """Replace the whole 'key : ...' line in CONFIG_FILE; raise when the key is
+    absent — a silent no-op would run the pipeline on the wrong zone/config."""
+    content = CONFIG_FILE.read_text()
+    pattern = re.compile(rf'^{re.escape(key)}\s*:.*$', re.MULTILINE)
+    if not pattern.search(content):
+        raise KeyError(f"config key {key!r} not found in {CONFIG_FILE}")
+    CONFIG_FILE.write_text(pattern.sub(replacement, content, count=1))
+
 
 def set_config_key(key, value):
     """Replace the whole 'key : value' line in CONFIG_FILE."""
-    content = CONFIG_FILE.read_text()
-    pattern = re.compile(rf'^{re.escape(key)}[[:space:]]*:.*$', re.MULTILINE)
-    # Use a simpler pattern that works with Python re
-    pattern = re.compile(rf'^{re.escape(key)}\s*:.*$', re.MULTILINE)
-    replacement = f"{key} : '{value}'"
-    new_content = pattern.sub(replacement, content, count=1)
-    CONFIG_FILE.write_text(new_content)
+    _set_config_line(key, f"{key} : '{value}'")
 
 
 def set_config_bool(key, value):
     """Set a boolean config key (unquoted True/False)."""
-    content = CONFIG_FILE.read_text()
-    pattern = re.compile(rf'^{re.escape(key)}\s*:.*$', re.MULTILINE)
-    replacement = f"{key} : {value}"
-    new_content = pattern.sub(replacement, content, count=1)
-    CONFIG_FILE.write_text(new_content)
+    _set_config_line(key, f"{key} : {value}")
 
 
 def get_config_key(key):
@@ -164,11 +175,12 @@ def update_config(dept, year, use_tiles=False):
 # ---------------------------------------------------------------------------
 
 def has_rasters(folder):
-    """True when the folder contains at least one raster file."""
+    """True when the folder contains at least one raster file (outside _work/,
+    which holds the raw downloads that fetch_all is still finishing)."""
     if not folder.is_dir():
         return False
     for ext in RASTER_EXT:
-        if any(folder.rglob(f'*{ext}')):
+        if any('_work' not in p.parts for p in folder.rglob(f'*{ext}')):
             return True
     return False
 
@@ -178,9 +190,15 @@ def reuse_or_reset(dept, year):
     img = IMAGES_BASE / f'D{dept}_{year}'
     if img.is_dir():
         bbox_file = img / '.bbox'
-        if not has_rasters(img) or (bbox_file.exists() and bbox_file.read_text() != BBOX):
-            print(f'[PREFETCH] D{dept}_{year}: no raster, or images of another BBOX: downloaded again.')
+        if bbox_file.exists() and bbox_file.read_text() != BBOX:
+            # Partials were downloaded for another area: drop everything.
+            print(f'[PREFETCH] D{dept}_{year}: images of another BBOX: downloaded again.')
             shutil.rmtree(img)
+        elif not has_rasters(img):
+            # No completed raster yet: KEEP the folder — _work holds orphaned .part
+            # partial downloads that net.save resumes (rerun contract: only redo what
+            # didn't run). fetch_all skips the tiles already on disk.
+            print(f'[PREFETCH] D{dept}_{year}: no raster yet — keeping partial downloads for resume.')
     if TEMP_DIR:
         temp = Path(TEMP_DIR) / f'D{dept}_{year}'
         run_stamp = temp / '.run'
@@ -214,7 +232,11 @@ class Prefetch:
         img_folder = IMAGES_BASE / f'D{self.dept}_{self.year}'
         bbox_file = img_folder / '.bbox'
 
-        if bbox_file.exists() or (img_folder.is_dir() and not BBOX):
+        if (bbox_file.exists() or (img_folder.is_dir() and not BBOX)) \
+                and not partial.is_partial(img_folder) and has_rasters(img_folder):
+            # A .partial mark means the download was incomplete: re-attempt it,
+            # resuming the tiles already on disk (fetch_all skips them). Without
+            # rasters the folder only holds resumable partials: download, don't skip.
             print(f'[PREFETCH] Images D{self.dept}_{self.year} already on disk, skipped.')
         else:
             print(f'[PREFETCH] Images D{self.dept}_{self.year}...')
@@ -262,39 +284,103 @@ class Prefetch:
             print(f'[PREFETCH] Images D{self.dept} OK')
             (img_folder / '.bbox').write_text(BBOX)
             return True
+        if self.img_process.returncode == 3 and partial.is_partial(img_folder) and has_rasters(img_folder):
+            # Partial download (download_images.py exit 3): keep what is there and
+            # run the zone on the available tiles, said clearly in the logs. No
+            # .bbox stamp: a rerun retries the missing tiles, resuming the others.
+            missing = partial.missing_count(img_folder)
+            missing_txt = f'{missing} tiles' if missing is not None else 'an unknown number of tiles'
+            msg = (f'WARNING D{self.dept}_{self.year}: PARTIAL imagery - {missing_txt} failed to download; '
+                   f'the partial download is kept and the zone runs on the available tiles. '
+                   f'Details: {self.img_log} and {partial.path(img_folder)}. A rerun retries the missing tiles.')
+            print(f'[PREFETCH] {msg}', flush=True)
+            log(f'{msg} - {timestamp()}')
+            return True
+        print(f'[PREFETCH] ERROR images D{self.dept} - see {self.img_log}')
+        log(f'FAIL D{self.dept} - image download error - {timestamp()}')
+        if has_rasters(img_folder):
+            # Keep the partial download for a rerun (fetch resumes the tiles on disk).
+            if not partial.is_partial(img_folder):
+                partial.mark_interrupted(img_folder)
+            log(f'NOTE D{self.dept}_{self.year}: partial imagery kept ({img_folder}) - {timestamp()}')
         else:
-            print(f'[PREFETCH] ERROR images D{self.dept} - see {self.img_log}')
-            log(f'FAIL D{self.dept} - image download error - {timestamp()}')
-            shutil.rmtree(img_folder, ignore_errors=True)
-            self.failed = True
-            return False
+            work = img_folder / '_work'
+            has_partials = work.is_dir() and any(work.rglob('*.part*'))
+            if has_partials:
+                # No raster yet but resumable partials: keep them for the next run.
+                log(f'NOTE D{self.dept}_{self.year}: partial downloads kept ({img_folder}) - {timestamp()}')
+            else:
+                shutil.rmtree(img_folder, ignore_errors=True)
+        self.failed = True
+        return False
 
 
 # ---------------------------------------------------------------------------
 # Main pipeline loop
 # ---------------------------------------------------------------------------
 
-def parse_depts():
-    """Parse DEPTS env var into a list of (dept, year) tuples."""
-    depts_raw = os.environ.get('DEPTS', '')
-    if depts_raw:
-        pairs = depts_raw.replace(',', ' ').split()
-    else:
-        pairs = ['02A:2024', '02B:2024']
+def parse_zones():
+    """Parse the ZONES env var (legacy alias: DEPTS) into (zone, year) tuples.
+
+    'zone:year' keeps the year as given; 'zone:latest' or 'zone' alone mark the
+    year for resolution to the latest imagery available (resolve_zone_year).
+    """
+    raw = os.environ.get('ZONES', '') or os.environ.get('DEPTS', '')
+    if os.environ.get('DEPTS') and not os.environ.get('ZONES'):
+        print('[RUN] DEPTS is a legacy alias of ZONES; prefer ZONES.', flush=True)
+    pairs = raw.replace(',', ' ').split() if raw else ['02A:2024', '02B:2024']
     result = []
     for pair in pairs:
         if ':' in pair:
-            dept, year = pair.split(':', 1)
+            zone, year = pair.split(':', 1)
         else:
-            dept, year = pair, ''
-        result.append((dept, year))
+            zone, year = pair, ''
+        result.append((zone, year))
     return result
 
 
+parse_depts = parse_zones  # legacy name
+
+
+def load_run_region():
+    """Region profile as main.py will see it: config.yml, with the env overrides
+    (REGION, DOWNLOADS_DIR) that update_config writes into it. Single source for
+    the region name and the zone normalization (output_tag, latest-year)."""
+    import yaml
+    from region import load_region
+    configuration = yaml.safe_load(CONFIG_FILE.read_text()) or {}
+    if REGION:
+        configuration['region'] = REGION
+    if DOWNLOADS_DIR:
+        configuration['downloads_dir'] = DOWNLOADS_DIR
+    return load_region(configuration)
+
+
+def resolve_zone_year(zone, year):
+    """Resolve a 'latest'/missing year to the latest imagery year available.
+
+    Explicit years are returned unchanged. The resolution happens here, before
+    any folder or output naming, so the rest of the pipeline only ever sees a
+    concrete year. Supported sources: STAC imagery catalogues (files.py); other
+    sources raise RuntimeError asking for an explicit year.
+    """
+    if year and year.lower() != 'latest':
+        return year
+    import sources
+    region = load_run_region()
+    bbox = tuple(float(v) for v in BBOX.split(',')) if BBOX else None
+    resolved = sources.latest_imagery_year(region, zone, bbox)
+    print(f'[RUN] {zone}: no year given -> latest imagery available = {resolved}', flush=True)
+    log(f'NOTE {zone}: year resolved to latest imagery available = {resolved} - {timestamp()}')
+    return str(resolved)
+
+
 def output_tag(dept, year):
-    """Output file tag: '{dept}_{year}' with dept unpadded."""
-    d = dept.lstrip('0') or '0'
-    return f'{d}_{year}' if year else d
+    """Output file tag, computed exactly like main.py (region.output_tag +
+    Region.normalize_zone, single definitions in scripts/src/region.py), so the
+    STEPS=3 skip checks below match the files main.py writes."""
+    region = load_run_region()
+    return _region_output_tag(region.normalize_zone(dept), year, None, region.name)
 
 
 def run_pipeline(use_tiles=False):
@@ -310,7 +396,21 @@ def run_pipeline(use_tiles=False):
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     LOG_FILE.write_text(f'Pipeline started on {timestamp()}\n')
 
-    depts = parse_depts()
+    depts = parse_zones()
+    # Resolve 'latest'/missing years up front: folder and output names need a
+    # concrete year before the first prefetch starts. A zone that cannot be
+    # resolved is logged FAIL and skipped, the other zones still run.
+    resolved = []
+    for zone, year in depts:
+        try:
+            resolved.append((zone, resolve_zone_year(zone, year)))
+        except Exception as e:
+            print(f'[RUN] {zone}: cannot resolve the year: {e}', flush=True)
+            log(f'FAIL D{zone} - cannot resolve latest year ({e}) - {timestamp()}')
+    depts = resolved
+    if not depts:
+        print('ERROR: no zone to run (see messages above).', file=sys.stderr)
+        sys.exit(1)
     failed_downloads = set()
 
     # Prefetch the first zone
@@ -367,12 +467,21 @@ def run_pipeline(use_tiles=False):
 
             result = subprocess.run(cmd, cwd=CODE_DIR)
             if result.returncode == 0:
-                print(f'[DONE] D{dept} finished.')
-                log(f'OK   D{dept}_{year} - {timestamp()}')
-                if STEPS != '3' and KEEP_DATA != '1':
+                if partial.is_partial(img_folder):
+                    # Ran on partial imagery: distinct marker (not a full success);
+                    # images and resume state kept so a rerun completes only the
+                    # missing tiles (download resumes, tracker reconciles).
+                    missing = partial.missing_count(img_folder)
+                    missing_txt = f'{missing} tiles missing' if missing is not None else 'download interrupted'
+                    print(f'[DONE-PARTIAL] D{dept} finished on PARTIAL imagery ({missing_txt}).')
+                    log(f'OK-PARTIAL D{dept}_{year} - {missing_txt}, state kept for resume - {timestamp()}')
+                else:
+                    print(f'[DONE] D{dept} finished.')
+                    log(f'OK   D{dept}_{year} - {timestamp()}')
+                if not partial.is_partial(img_folder) and STEPS != '3' and KEEP_DATA != '1':
                     print(f'[CLEANUP] Deleting the D{dept} images...')
                     shutil.rmtree(img_folder, ignore_errors=True)
-                elif KEEP_DATA == '1':
+                elif KEEP_DATA == '1' or partial.is_partial(img_folder):
                     print(f'[KEEP] D{dept} images kept: {img_folder}')
             else:
                 print(f'[ERROR] main.py failed on D{dept} - images and temp kept for resuming.')

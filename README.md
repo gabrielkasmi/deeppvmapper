@@ -66,21 +66,21 @@ docker pull ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 
 # France: Bouches-du-Rhône
 docker run --gpus all -v /path/to/workspace:/workspace \
-    -e DEPTS="013:2024" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
+    -e ZONES="013:2024" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 
 # Switzerland: Geneva
 docker run --gpus all -v /path/to/workspace:/workspace \
-    -e REGION=ch -e DEPTS="CH013:2023" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
+    -e REGION=ch -e ZONES="CH013:2023" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 
 # Any zone: bbox instead of the zone polygon
 docker run --gpus all -v /path/to/workspace:/workspace \
-    -e REGION=ee -e DEPTS="EE001:2025" -e BBOX=24.60,59.37,24.95,59.47 \
+    -e REGION=ee -e ZONES="EE001:2025" -e BBOX=24.60,59.37,24.95,59.47 \
     ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 ```
 
 | Variable | Meaning |
 |---|---|
-| `DEPTS` | `zone:year` pairs, space or comma separated |
+| `ZONES` | `zone:year` pairs, space or comma separated; `zone:latest` (or `zone` alone) resolves the latest imagery year available (STAC sources). `DEPTS` is accepted as a legacy alias |
 | `REGION` | Region profile (`regions/{name}.yml`), default `fr` |
 | `BBOX` | `lon_min,lat_min,lon_max,lat_max` instead of the zone polygon |
 | `MAX_TILES` | Process only the first N tiles (test run) |

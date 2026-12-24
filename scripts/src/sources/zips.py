@@ -51,7 +51,15 @@ class RemoteFile(io.RawIOBase):
         n = min(len(b), self.size - self.pos)
         if n <= 0:
             return 0
-        data = net.get(self.url, headers={'Range': 'bytes={}-{}'.format(self.pos, self.pos + n - 1)})
+        with net.open_url(self.url, headers={'Range': 'bytes={}-{}'.format(self.pos, self.pos + n - 1)}) as r:
+            if getattr(r, 'status', 200) != 206:
+                # A server that ignores Range answers 200 with the WHOLE file:
+                # refuse it instead of growing the buffer by gigabytes.
+                raise RuntimeError('{}: server ignored the Range request (HTTP {})'.format(
+                    self.url, getattr(r, 'status', 200)))
+            data = r.read()
+        if len(data) > n:
+            raise RuntimeError('{}: Range answer larger than requested'.format(self.url))
         b[:len(data)] = data
         self.pos += len(data)
         return len(data)

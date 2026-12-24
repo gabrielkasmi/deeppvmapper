@@ -52,6 +52,21 @@ class TilesTracker:
         if os.path.isfile(tiles_file) and not force:
             with open(tiles_file) as f:
                 tiles_list = json.load(f)
+            # Rerun after a partial download: the tiles downloaded since must join
+            # the tracking as PENDING, so the rerun processes only what has not run
+            # yet (the persisted done/pending states of the other tiles are kept).
+            index = imagery.make_index(configuration, load_region(configuration), dpt)
+            new = [n for n in index.names() if n not in tiles_list]
+            if self._target is not None:
+                target = set(self._target)
+                new = [n for n in new if n in target]
+            if new:
+                for n in new:
+                    tiles_list[n] = False
+                with open(tiles_file, 'w') as f:
+                    json.dump(tiles_list, f, indent=2)
+                print('Resume: {} new tile(s) pending, {} already tracked.'.format(
+                    len(new), len(tiles_list) - len(new)))
         else:
             index = imagery.make_index(configuration, load_region(configuration), dpt)
             tiles_list = initialize_tiles_list(index, self._target, dpt)
@@ -65,18 +80,16 @@ class TilesTracker:
 
     def limit(self, max_tiles):
         """
-        Restricts the department to its first max_tiles tiles (profiling runs,
-        e.g. --max-tiles 10). Persisted to the tiles file so PreProcessing and
-        resumed runs see the same subset.
+        Restricts the zone to its first max_tiles tiles (profiling runs,
+        e.g. --max-tiles 10). In-memory only: the tiles file keeps the FULL
+        done/pending states, so a later full run resumes where it stopped
+        instead of reprocessing the tiles outside the subset.
         """
         self.n_total_tiles = len(self.tiles_list)
         if max_tiles is None or max_tiles >= len(self.tiles_list):
             return
         names = list(self.tiles_list.keys())[:max_tiles]
         self.tiles_list = {k: self.tiles_list[k] for k in names}
-        tiles_file = os.path.join(self.temp_dir, 'tiles_list_{}.json'.format(self.dpt))
-        with open(tiles_file, 'w') as f:
-            json.dump(self.tiles_list, f, indent=2)
         print('--max-tiles: restricted to {}/{} tiles.'.format(max_tiles, self.n_total_tiles))
 
     def sync(self):
@@ -97,12 +110,20 @@ class TilesTracker:
         print('{}/{} tiles completed for zone {}'.format(
             dpt_done, len(self.tiles_list), self.dpt))
 
-        for tile in proceeded:
-            self.tiles_list[tile] = True
-
+        # Merge into the persisted file (which may hold more tiles than the
+        # in-memory subset of a --max-tiles run) instead of overwriting it, and
+        # ignore tiles outside the in-memory subset.
         tiles_file = os.path.join(self.temp_dir, 'tiles_list_{}.json'.format(self.dpt))
+        persisted = {}
+        if os.path.isfile(tiles_file):
+            with open(tiles_file) as f:
+                persisted = json.load(f)
+        for tile in proceeded:
+            if tile in self.tiles_list:
+                self.tiles_list[tile] = True
+                persisted[tile] = True
         with open(tiles_file, 'w') as f:
-            json.dump(self.tiles_list, f, indent=2)
+            json.dump(persisted, f, indent=2)
 
     def completed(self):
         """Returns True while there are still unprocessed tiles."""

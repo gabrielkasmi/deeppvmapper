@@ -12,18 +12,18 @@
 ```bash
 # France
 docker run --gpus all -v /path/to/workspace:/workspace \
-  -e DEPTS="013:2026" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
+  -e ZONES="013:2026" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 
 # Other country
 docker run --gpus all -v /path/to/workspace:/workspace \
-  -e REGION=ch -e DEPTS="CH013:2023" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
+  -e REGION=ch -e ZONES="CH013:2023" ghcr.io/gabrielkasmi/deeppvmapper:country-agnostic
 ```
 
-With `DEPTS` set, the container runs `run.py`: for each zone, download imagery → `main.py` → delete images and temp on success. Without `DEPTS` it stays idle (open a shell, `tmux`, run by hand).
+With `ZONES` set, the container runs `run.py`: for each zone, download imagery → `main.py` → delete images and temp on success. Without `ZONES` it stays idle (open a shell, `tmux`, run by hand).
 
 | Variable | Meaning |
 |---|---|
-| `DEPTS` | `zone:year` pairs, space or comma separated |
+| `ZONES` | `zone:year` pairs, space or comma separated; `zone:latest` (or `zone` alone) resolves the latest imagery year available (STAC sources). `DEPTS` is accepted as a legacy alias |
 | `REGION` | Region profile (`regions/{name}.yml` or a path), default `fr` |
 | `BBOX` | `lon_min,lat_min,lon_max,lat_max` instead of the zone polygon |
 | `MAX_TILES` | First N tiles of each zone (test); keeps images, turns `PROFILE` on |
@@ -35,6 +35,32 @@ With `DEPTS` set, the container runs `run.py`: for each zone, download imagery �
 | `DOWNLOADS_DIR` | National datasets kept across zones (e.g. swissTLM3D, LOD2) |
 | `PUBLIC_KEY` | Starts sshd with this key (RunPod) |
 
+## Latest imagery year (`zone:latest`)
+
+`ZONES` accepts `zone:latest` — or `zone` with no year at all: the latest
+imagery year available for the zone is resolved **before** the run, and the
+pipeline then runs on that concrete year (image folders, output names, logs
+and resume all carry the resolved year).
+
+```bash
+ZONES="CH061:latest" REGION=ch BBOX=8.28,47.03,8.34,47.07 python run.py
+# same thing, without the keyword:
+ZONES="CH061" REGION=ch BBOX=8.28,47.03,8.34,47.07 python run.py
+```
+
+Currently supported for **STAC imagery catalogues** (e.g. Switzerland,
+`regions/ch.yml`): the STAC API is queried without a date filter and the
+newest item year intersecting the zone wins. A zone with no intersecting item,
+or a source that cannot resolve `latest` yet (grid/listing/index catalogues,
+WMS/WCS services, custom sources — they bake the year into URL templates or
+profile `{year: ...}` mappings), fails with an explicit error asking for
+`zone:year`. Generalizing `latest` to every source is tracked in the GitHub
+issue "latest imagery year".
+
+`download_images.py` accepts the same keyword:
+`python download_images.py CH061 latest --region ch --bbox 8.28,47.03,8.34,47.07`.
+`run.py` accepts `zone:latest` too (resolved up front, before any folder is named).
+
 ## From source
 
 ```bash
@@ -44,8 +70,8 @@ python main.py --zone 13 --max-tiles 10 --profile
 python main.py --zone 13 --clean                # discard previous progress
 
 # Multi-zone runner (downloads + pipeline + cleanup)
-DEPTS="013:2026" REGION=fr WORKSPACE="$PWD/workspace" python run.py
-DEPTS="CH013:2023" REGION=ch WORKSPACE="$PWD/workspace" python run.py
+ZONES="013:2026" REGION=fr WORKSPACE="$PWD/workspace" python run.py
+ZONES="CH013:2023" REGION=ch WORKSPACE="$PWD/workspace" python run.py
 ```
 
 See [Running outside France](countries/country-agnostic.md) for the full list of supported regions and examples.
@@ -55,7 +81,7 @@ See [Running outside France](countries/country-agnostic.md) for the full list of
 To recharacterize existing detections without the GPU or the images: put the `arrays_{tag}.geojson` in `OUTPUT_DIR` and run with `STEPS=3`. Stages 1 and 2 are switched off, no image is downloaded, a zone whose `characteristics_{tag}.csv` exists is skipped.
 
 ```bash
-STEPS=3 DEPTS="013:2026" OUTPUT_DIR=/data/arrays TEMP_DIR=/root/dpvm-temp python run.py
+STEPS=3 ZONES="013:2026" OUTPUT_DIR=/data/arrays TEMP_DIR=/root/dpvm-temp python run.py
 ```
 
 ## Resuming
