@@ -7,6 +7,8 @@ name: Docker image
 #   (pre-release tags v2.0.0-rc1 get their own tag, never latest)
 #   manual run on another branch     -> :<branch> (e.g. :country-agnostic), never latest
 #     gh workflow run docker-image.yml --ref <branch>   (the branch must be pushed)
+#   the first manual run also pins :stable to the current :latest (prod), once:
+#   prod stays reachable under a fixed tag while :latest keeps tracking main.
 #
 # After each build the untagged versions left behind (previous :latest) are
 # deleted, so GHCR only keeps the tagged images. Docs-only pushes do not
@@ -56,6 +58,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # One-time pin: on the first manual run, copy the current prod image
+      # (:latest, built from main) to :stable. No-op once :stable exists, so
+      # later manual runs never move it.
+      - name: Pin :stable to the current prod image (first manual run only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          image="ghcr.io/${{ github.repository_owner }}/deeppvmapper"
+          if ! docker manifest inspect "$image:stable" >/dev/null 2>&1; then
+            docker buildx imagetools create --tag "$image:stable" "$image:latest"
+            echo "Pinned $image:stable to the current $image:latest"
+          else
+            echo ":stable already exists, left untouched"
+          fi
 
       - id: meta
         uses: docker/metadata-action@v5
