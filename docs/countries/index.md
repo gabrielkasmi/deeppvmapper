@@ -18,9 +18,16 @@ DeepPVMapper is country-agnostic: what is specific to a country lives in a
 | `de-mv` | Germany (Mecklenburg-Vorpommern) | Kreis (NUTS-3) | LAiV DOP20 20 cm | DOM1 | validated |
 | `de-nw` | Germany (North Rhine-Westphalia) | Kreis (NUTS-3) | Geobasis NRW DOP10 10 cm | DOM1 | validated |
 | `pl` | Poland | subregion (NUTS-3) | GUGiK orthophotomap 25 cm | NMPT | validated |
-| `us-nyc` | USA (New York City) | borough (FIPS) | NYS orthoimagery 15 cm | none (imputed) | tested |
-| `us-ma` | USA (Massachusetts) | county (FIPS) | MassGIS 15 cm | none (imputed) | tested |
-| `us-ct` | USA (Connecticut) | planning region (FIPS) | CT ECO 7.5 cm | CT ECO 2023 LiDAR | tested |
+| `us-nyc` | USA (New York City) | borough (FIPS) | NYS orthoimagery 15 cm | none (imputed) | validated |
+| `us-ma` | USA (Massachusetts) | county (FIPS) | MassGIS 15 cm | none (imputed) | validated |
+| `us-ct` | USA (Connecticut) | planning region (FIPS) | CT ECO 7.5 cm | CT ECO 2023 LiDAR | validated |
+
+The 11 non-French profiles above were validated end-to-end on 2026-12-26
+(campaign `c20261226`: 14 zones run in parallel on Modal, 12 successes).
+`be-bru` and `pl` failed that day on degraded external services (irisnet.be
+answering HTTP 503, the GUGiK WCS trickling data) — service-side, not
+profile-side; both are suspended and will be rerun when the services recover
+(the resume contract redoes only what is missing).
 
 The models were trained on French BD ORTHO (20 cm); outside France they run
 zero-shot.
