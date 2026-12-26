@@ -78,6 +78,12 @@ class Region:
         # (empty / absent = the profile's value)
         dw = configuration.get('dsm_workers') or dsm.get('workers')
         self.dsm_workers = int(dw) if dw is not None else None
+        # Hard budget (seconds) of a surface-model stage: a degraded service can
+        # trickle data and defeat the per-request timeout. config.yml
+        # 'dsm_max_stage_s' wins over the profile's dsm.max_stage_s; absent =
+        # the code default in characterization.Characterizer.
+        ms = configuration.get('dsm_max_stage_s') or dsm.get('max_stage_s')
+        self.dsm_max_stage_s = float(ms) if ms is not None else None
         dt = configuration.get('default_tilt', dsm.get('default_tilt'))
         self.default_tilt = None if _none(dt) is None else float(dt)
 

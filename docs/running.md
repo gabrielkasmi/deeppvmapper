@@ -32,6 +32,7 @@ With `ZONES` set, the container runs `run.py`: for each zone, download imagery �
 | `STEPS=3` | Characterization + post-processing only, from existing `arrays_{tag}.geojson` |
 | `TEMP_DIR` | Working dir (one sub-folder per zone and year) |
 | `OUTPUT_DIR` | Outputs directory |
+| `RUN_CONFIG_FILE` | Effective per-run config passed to `main.py` (default: `TEMP_DIR/config.run.yml`, then `OUTPUT_DIR/config.run.yml`, then the system temp dir). The tracked `config.yml` is never modified |
 | `DOWNLOADS_DIR` | National datasets kept across zones (e.g. swissTLM3D, LOD2) |
 | `PUBLIC_KEY` | Starts sshd with this key (RunPod) |
 
@@ -89,3 +90,29 @@ STEPS=3 ZONES="013:2026" OUTPUT_DIR=/data/arrays TEMP_DIR=/root/dpvm-temp python
 - Classification state is saved after every tile (`temp/raw_detection_results.json`).
 - On a crash, `temp_dir` and the images are kept: rerun the same command.
 - `run.py` logs `OK` / `FAIL` per zone in `pipeline_log.txt` and moves on.
+- Exit code: `0` when every zone finished, `1` when at least one zone failed
+  (final banner `[FAILED]` listing them). `[DONE-PARTIAL]` is not a failure.
+
+## When an external service is degraded
+
+Imagery, surface-model and reference-layer services are third-party and can be
+down or slow (seen live: a Brussels WCS answering HTTP 503, a Polish WCS
+trickling data). The pipeline's behavior, and what to do as the operator:
+
+- **HTTP downloads** (`scripts/src/net.py`): 3 retries with backoff
+  `2 * 2**attempt` s, then the error propagates. A per-host **circuit breaker**
+  opens after 3 consecutive network failures (10 for imagery file downloads)
+  and fails fast for 300 s, so a down host costs minutes, not hours.
+- **Surface-model stages** (pypvroof): each request has its own timeout, but a
+  service that trickles data keeps resetting it and the stage can hang
+  silently. Since 2026-12-26 the stage is bounded by **`dsm_max_stage_s`**
+  (config.yml key, or `dsm.max_stage_s` in the region profile; default
+  **1800 s**): a heartbeat line is printed every 60 s while the stage runs,
+  and on expiry it aborts with `TimeoutError` — the zone fails, images and
+  temp are kept.
+- **What to do**: when a zone fails on a service error, do not debug the
+  pipeline — check the service, wait for it to recover, and **rerun the same
+  command** (same `ZONES`). The resume contract redoes only what is missing:
+  downloaded imagery on disk is reused, partial downloads (`.part`) resume,
+  and only the missing tiles are reprocessed. Suspend the zone in the meantime
+  if you are running a fleet, so it stops billing.

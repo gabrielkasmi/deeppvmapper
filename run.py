@@ -24,6 +24,10 @@ variable interface:
   WORKSPACE=/workspace        base directory for images and outputs
   CODE_DIR=/opt/deeppvmapper  code directory (default: script directory)
   CONFIG_FILE=/path/config.yml
+  RUN_CONFIG_FILE=/path/config.run.yml
+                              effective per-run config (default: TEMP_DIR, then
+                              OUTPUT_DIR, then the system temp dir). The tracked
+                              config.yml is never modified.
   IMAGES_BASE=/workspace/images
   LOG_FILE=/path/pipeline_log.txt
   TILES_JSON=/path/tiles_list.json
@@ -34,6 +38,10 @@ Usage:
 
 Cleanup policy: a zone's downloads are deleted ONLY after main.py succeeded.
 On failure, images and temp are kept: rerun with the same ZONES to resume.
+
+Exit code: 0 when every zone finished, 1 when at least one zone failed
+(final banner [FAILED] listing them). [DONE-PARTIAL] is not a failure: the
+resume state is kept and a rerun completes the missing tiles.
 """
 
 import argparse
@@ -43,6 +51,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -82,6 +91,47 @@ BBOX = os.environ.get('BBOX', '')
 PROGRESS_EVERY = int(os.environ.get('PROGRESS_EVERY', '30'))
 
 
+def _default_run_config_file():
+    """Path of the effective per-run config, OUTSIDE the source tree.
+
+    run.py used to rewrite the tracked config.yml in place, so every sandbox
+    came back with a dirty tree (and a merge pass had to restore it). The
+    effective config now lives here: env RUN_CONFIG_FILE wins, then TEMP_DIR,
+    then OUTPUT_DIR, then the system temp dir. main.py gets this path via
+    --config; the source CONFIG_FILE is only ever read.
+    """
+    env = os.environ.get('RUN_CONFIG_FILE', '')
+    if env:
+        return Path(env)
+    if TEMP_DIR:
+        return Path(TEMP_DIR) / 'config.run.yml'
+    if OUTPUT_DIR:
+        return Path(OUTPUT_DIR) / 'config.run.yml'
+    return Path(tempfile.gettempdir()) / 'deeppvmapper-config.run.yml'
+
+
+RUN_CONFIG_FILE = _default_run_config_file()
+_active_config = None          # None = still reading the source CONFIG_FILE
+
+
+def _config_path():
+    """Config file to read/edit now: the source until the first update_config,
+    then the effective per-run copy (RUN_CONFIG_FILE)."""
+    return _active_config or CONFIG_FILE
+
+
+def _activate_run_config():
+    """Copy the source config to RUN_CONFIG_FILE and switch reads/edits to it.
+
+    Called at the top of every update_config: each zone starts from the
+    pristine source, so no edit leaks from one zone to the next.
+    """
+    global _active_config
+    RUN_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(CONFIG_FILE, RUN_CONFIG_FILE)
+    _active_config = RUN_CONFIG_FILE
+
+
 def log(message):
     """Print and append to the log file."""
     print(message, flush=True)
@@ -98,17 +148,19 @@ def timestamp():
 # ---------------------------------------------------------------------------
 
 def _set_config_line(key, replacement):
-    """Replace the whole 'key : ...' line in CONFIG_FILE; raise when the key is
-    absent — a silent no-op would run the pipeline on the wrong zone/config."""
-    content = CONFIG_FILE.read_text()
+    """Replace the whole 'key : ...' line in the active config; raise when the
+    key is absent — a silent no-op would run the pipeline on the wrong
+    zone/config."""
+    path = _config_path()
+    content = path.read_text()
     pattern = re.compile(rf'^{re.escape(key)}\s*:.*$', re.MULTILINE)
     if not pattern.search(content):
-        raise KeyError(f"config key {key!r} not found in {CONFIG_FILE}")
-    CONFIG_FILE.write_text(pattern.sub(replacement, content, count=1))
+        raise KeyError(f"config key {key!r} not found in {path}")
+    path.write_text(pattern.sub(replacement, content, count=1))
 
 
 def set_config_key(key, value):
-    """Replace the whole 'key : value' line in CONFIG_FILE."""
+    """Replace the whole 'key : value' line in the active config."""
     _set_config_line(key, f"{key} : '{value}'")
 
 
@@ -118,14 +170,14 @@ def set_config_bool(key, value):
 
 
 def get_config_key(key):
-    """Read a config value (strip quotes)."""
-    content = CONFIG_FILE.read_text()
+    """Read a config value (strip quotes) from the active config."""
+    content = _config_path().read_text()
     m = re.search(rf'^{re.escape(key)}\s*:\s*[\'"]?([^\'"\n]*)[\'"]?\s*$', content, re.MULTILINE)
     return m.group(1).strip() if m else ''
 
 
 def update_tiles_list(dept):
-    """Update tiles_list in CONFIG_FILE from TILES_JSON."""
+    """Update tiles_list in the active config from TILES_JSON."""
     key = f'D{dept}'
     with open(TILES_JSON) as f:
         data = json.load(f)
@@ -135,18 +187,24 @@ def update_tiles_list(dept):
               file=sys.stderr)
     lines = ['tiles_list:'] + [f'  - "{t}"' for t in tiles]
     new_block = '\n'.join(lines)
-    content = CONFIG_FILE.read_text()
+    path = _config_path()
+    content = path.read_text()
     pattern = re.compile(r'^tiles_list:.*?(?=^\S|\Z)', re.DOTALL | re.MULTILINE)
     if pattern.search(content):
         content = pattern.sub(new_block + '\n', content, count=1)
     else:
         content = content.rstrip('\n') + '\n\n' + new_block + '\n'
-    CONFIG_FILE.write_text(content)
+    path.write_text(content)
     print(f'[TILES] {len(tiles)} tiles set for {key}.')
 
 
 def update_config(dept, year, use_tiles=False):
-    """Update CONFIG_FILE for the given zone."""
+    """Update the effective per-run config for the given zone.
+
+    The tracked CONFIG_FILE is never modified: a fresh copy is made in
+    RUN_CONFIG_FILE first, then edited (main.py receives that copy).
+    """
+    _activate_run_config()
     set_config_key('source_images_dir', str(IMAGES_BASE / f'D{dept}_{year}'))
     if TEMP_DIR:
         set_config_key('temp_dir', str(Path(TEMP_DIR) / f'D{dept}_{year}'))
@@ -335,9 +393,11 @@ def parse_zones():
 
 
 def load_run_region():
-    """Region profile as main.py will see it: config.yml, with the env overrides
-    (REGION, DOWNLOADS_DIR) that update_config writes into it. Single source for
-    the region name and the zone normalization (output_tag, latest-year)."""
+    """Region profile as main.py will see it: the source config.yml plus the env
+    overrides (REGION, DOWNLOADS_DIR) that update_config writes into the
+    effective copy. Read here from the source (before any update_config) with
+    the same overrides applied in memory. Single source for the region name
+    and the zone normalization (output_tag, latest-year)."""
     import yaml
     from region import load_region
     configuration = yaml.safe_load(CONFIG_FILE.read_text()) or {}
@@ -392,8 +452,9 @@ def run_pipeline(use_tiles=False):
 
     depts = parse_zones()
     # The region profile, loaded once: the year resolution and the output tags
-    # below share it (update_config only writes the per-zone directories, never
-    # the region name or downloads_dir, so loading it here is equivalent).
+    # below share it. load_run_region applies the same REGION/DOWNLOADS_DIR env
+    # overrides in memory that update_config writes into the effective copy,
+    # so loading it here (from the pristine source) is equivalent.
     try:
         region = load_run_region()
     except Exception as e:
@@ -409,11 +470,13 @@ def run_pipeline(use_tiles=False):
         except Exception as e:
             print(f'[RUN] {zone}: cannot resolve the year: {e}', flush=True)
             log(f'FAIL D{zone} - cannot resolve latest year ({e}) - {timestamp()}')
+            failures.append(zone)
     depts = resolved
     if not depts:
         print('ERROR: no zone to run (see messages above).', file=sys.stderr)
         sys.exit(1)
     failed_downloads = set()
+    failures = []          # zones with a hard failure (drives the exit code)
 
     # Prefetch the first zone
     prefetch = Prefetch(*depts[0])
@@ -451,9 +514,11 @@ def run_pipeline(use_tiles=False):
         elif STEPS == '3' and not arrays.exists():
             print(f'[SKIP] {arrays} not found.')
             log(f'FAIL D{dept}_{year} - arrays not found - {timestamp()}')
+            failures.append(dept)
         elif dept in failed_downloads or (STEPS != '3' and not has_rasters(img_folder)):
             print(f'[SKIP] D{dept} download incomplete - main.py not started.')
             log(f'FAIL D{dept}_{year} - not started (incomplete download) - {timestamp()}')
+            failures.append(dept)
         else:
             if TEMP_DIR:
                 temp = Path(TEMP_DIR) / f'D{dept}_{year}'
@@ -461,7 +526,7 @@ def run_pipeline(use_tiles=False):
                 (temp / '.run').write_text(f'bbox={BBOX} max_tiles={MAX_TILES}')
 
             cmd = [sys.executable, 'main.py', '--dpt', dept, '--year', year,
-                   '--config', str(CONFIG_FILE)]
+                   '--config', str(_config_path())]
             if MAX_TILES:
                 cmd += ['--max-tiles', MAX_TILES]
             if PROFILE == '1':
@@ -489,16 +554,35 @@ def run_pipeline(use_tiles=False):
                 print(f'[ERROR] main.py failed on D{dept} - images and temp kept for resuming.')
                 log(f'FAIL D{dept}_{year} - main.py error (data kept, rerun to resume) - {timestamp()}')
                 print(f'[KEEP] D{dept} images kept: {img_folder}')
+                failures.append(dept)
 
         # Wait for the next zone's prefetch
         if next_prefetch:
             if not next_prefetch.wait():
                 failed_downloads.add(next_pair[0])
 
+    return _report_end(failures)
+
+
+def _report_end(failures):
+    """Final banner + log line; returns the process exit code.
+
+    0 = every zone finished, 1 = at least one hard failure (banner [FAILED]
+    listing the zones). [DONE-PARTIAL] zones are NOT failures: their resume
+    state is kept and a rerun completes the missing tiles.
+    """
+    if failures:
+        zones = ', '.join(str(z) for z in failures)
+        print('========================')
+        print(f'[FAILED] Pipeline finished with {len(failures)} failed zone(s): {zones}.')
+        print('========================')
+        log(f'Pipeline finished with {len(failures)} failed zone(s): {zones} - {timestamp()}')
+        return 1
     print('========================')
     print('Pipeline complete.')
     print('========================')
     log(f'Pipeline finished on {timestamp()}')
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -510,4 +594,4 @@ if __name__ == '__main__':
     parser.add_argument('--tiles', action='store_true',
                         help='Restrict to the tiles listed in TILES_JSON')
     args = parser.parse_args()
-    run_pipeline(use_tiles=args.tiles)
+    sys.exit(run_pipeline(use_tiles=args.tiles) or 0)

@@ -19,6 +19,8 @@ LiDAR tilt reference for imputation).
 """
 
 import sys
+import threading
+import time
 
 sys.path.append('../src')
 
@@ -68,11 +70,20 @@ def _polygonal(geom):
     return geom
 
 
-def measure(polygons, service, split, workers, retries=1):
+def measure(polygons, service, split, workers, retries=1, max_stage_s=None,
+            heartbeat_s=60.0, label='LiDAR'):
     """
     pypvroof characterization of polygons (GeoDataFrame, index = polygon_id),
     with the polygons that met a transient service error queried again up to
     `retries` times. Returns the pypvroof rows (parent_id = polygon_id).
+
+    The pypvroof call runs in a daemon thread so the stage is observable and
+    bounded: a heartbeat line every `heartbeat_s` seconds while it runs, and a
+    hard deadline `max_stage_s` (seconds, whole stage including retries) that
+    aborts with TimeoutError. Why: a degraded service can trickle data and
+    keep every read timeout reset, so the pypvroof per-request timeout never
+    fires and the stage hangs silently (seen live on the GUGiK WCS). The
+    daemon thread dies with the process; the resume state is kept for a rerun.
     """
     if service is None or not len(polygons):     # no surface model (or nothing to measure): unmeasured
         return gpd.GeoDataFrame({'parent_id': polygons.index.values, 'part': 0, 'status': NO_SERVICE,
@@ -84,14 +95,43 @@ def measure(polygons, service, split, workers, retries=1):
         ts['geometry'] = [_polygonal(g) for g in ts.geometry]
         return ts[ts.geometry.notna()]
 
-    ts = run(polygons)
+    started = time.monotonic()
+
+    def run_guarded(sub):
+        box = {}
+
+        def target():
+            try:
+                box['result'] = run(sub)
+            except Exception as e:      # noqa: BLE001 - re-raised in the caller thread
+                box['error'] = e
+
+        t = threading.Thread(target=target, daemon=True)
+        t.start()
+        while True:
+            t.join(heartbeat_s)
+            if not t.is_alive():
+                break
+            elapsed = time.monotonic() - started
+            if max_stage_s and elapsed >= max_stage_s:
+                raise TimeoutError(
+                    '{} stage exceeded max_stage_s={}s after {:.0f}s ({} polygons, '
+                    'service={}) - service probably degraded; aborting, resume state '
+                    'kept for a rerun'.format(label, max_stage_s, elapsed, len(sub), service))
+            print('{} characterization: still running after {:.0f}s ({} polygons, '
+                  'service={})...'.format(label, elapsed, len(sub), service), flush=True)
+        if 'error' in box:
+            raise box['error']
+        return box['result']
+
+    ts = run_guarded(polygons)
     for attempt in range(retries):
         failed = ts.loc[ts['status'].isin(RETRY), 'parent_id'].unique()
         if not len(failed):
             break
         print('{}: {} polygons with a service error, querying again ({}/{})...'.format(
             service, len(failed), attempt + 1, retries))
-        again = run(polygons.loc[failed])
+        again = run_guarded(polygons.loc[failed])
         ts = pd.concat([ts[~ts['parent_id'].isin(failed)], again], ignore_index=True)
     return ts.reset_index(drop=True)
 
@@ -203,6 +243,10 @@ class Characterizer:
         self.default_tilt    = region.default_tilt
         self.dsm_workers     = region.dsm_workers or 8
         self.dsm_retries     = int(configuration.get('dsm_retries', 1))
+        # Hard budget of a surface-model stage (seconds). config.yml
+        # 'dsm_max_stage_s' wins over the profile's dsm.max_stage_s; default 30 min.
+        ms = configuration.get('dsm_max_stage_s') or getattr(region, 'dsm_max_stage_s', None)
+        self.max_stage_s     = float(ms) if ms is not None else 1800.0
         self.enable_split    = bool(configuration.get('enable_split', True))
         self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))
         self.capacity_method = config.choice(configuration, 'capacity_method', 'linear',
@@ -242,10 +286,13 @@ class Characterizer:
             print('Surface model (auto): {}.'.format(self.dsm_service or 'none covers the zone'))
         if self.correl_service == 'auto':
             self.correl_service = 'none'
-        print('LiDAR characterization of {} polygons (service={}, split={}, {} threads)...'.format(
-            len(gdf), self.dsm_service, self.enable_split, self.dsm_workers))
+        print('LiDAR characterization of {} polygons (service={}, split={}, {} threads, '
+              'max_stage_s={})...'.format(
+                  len(gdf), self.dsm_service, self.enable_split, self.dsm_workers,
+                  self.max_stage_s))
         with TIMINGS.stage('aggregation/lidar'):
-            lidar = measure(gdf, self.dsm_service, self.enable_split, self.dsm_workers, self.dsm_retries)
+            lidar = measure(gdf, self.dsm_service, self.enable_split, self.dsm_workers,
+                            self.dsm_retries, max_stage_s=self.max_stage_s, label='LiDAR')
         lidar = self._cap_tilt(lidar)
 
         correl = None
@@ -258,7 +305,8 @@ class Characterizer:
                       'included) (service={}, no split)...'.format(len(todo), self.correl_service))
                 with TIMINGS.stage('aggregation/correl'):
                     correl = measure(gdf.loc[todo], self.correl_service, False,
-                                     self.dsm_workers, self.dsm_retries)
+                                     self.dsm_workers, self.dsm_retries,
+                                     max_stage_s=self.max_stage_s, label='Correl')
 
         out = combine(gdf, lidar, correl, self.max_lidar_tilt, self.date_col)
         if self.split_rules and self.enable_split:
@@ -373,7 +421,8 @@ class Characterizer:
             return df
 
         polys = context['polygons'].loc[pids]
-        c = measure(polys, self.correl_service, False, self.dsm_workers, self.dsm_retries)
+        c = measure(polys, self.correl_service, False, self.dsm_workers, self.dsm_retries,
+                    max_stage_s=self.max_stage_s, label='Correl (recharacterize)')
         c = c.drop_duplicates('parent_id').set_index('parent_id').reindex(pids)
         status = c['status'].values.astype(object)
         ctilt = c['tilt'].astype(float).values
