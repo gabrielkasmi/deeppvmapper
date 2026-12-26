@@ -107,9 +107,11 @@ trickling data). The pipeline's behavior, and what to do as the operator:
   service that trickles data keeps resetting it and the stage can hang
   silently. Since 2026-12-26 the stage is bounded by **`dsm_max_stage_s`**
   (config.yml key, or `dsm.max_stage_s` in the region profile; default
-  **1800 s**): a heartbeat line is printed every 60 s while the stage runs,
-  and on expiry it aborts with `TimeoutError` — the zone fails, images and
-  temp are kept.
+  **4 h / 14400 s**): a heartbeat line is printed every 60 s while the stage
+  runs, and on expiry it aborts with `TimeoutError` — the zone fails, images
+  and temp are kept. The default is generous on purpose: legitimate stages can
+  be long (fr-lidar scales with the department size — 166 s already on a 3x3 km
+  test bbox), so regions with fast services can lower it via `dsm.max_stage_s`.
 - **What to do**: when a zone fails on a service error, do not debug the
   pipeline — check the service, wait for it to recover, and **rerun the same
   command** (same `ZONES`). The resume contract redoes only what is missing:

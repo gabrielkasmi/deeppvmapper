@@ -71,7 +71,7 @@ Defaults below are overridden by the region profile (`dsm.primary`, `dsm.fallbac
 | `dsm_fallback_service` | (profile `dsm.fallback`) | surface model for polygons with no primary estimate; `none` |
 | `dsm_workers` | (profile `dsm.workers`, else 8) | concurrent surface-model queries |
 | `dsm_retries` | 1 | passes again over the polygons that met a service error |
-| `dsm_max_stage_s` | (profile `dsm.max_stage_s`, else 1800) | hard budget (seconds) of a surface-model stage, retries included; on expiry the stage aborts with `TimeoutError` (zone fails, resume state kept). A degraded service can trickle data and defeat the per-request timeout, so without this budget a stage can hang silently — see [Running](running.md#when-an-external-service-is-degraded) |
+| `dsm_max_stage_s` | (profile `dsm.max_stage_s`, else 14400 = 4 h) | hard budget (seconds) of a surface-model stage, retries included; on expiry the stage aborts with `TimeoutError` (zone fails, resume state kept). A degraded service can trickle data and defeat the per-request timeout, so without this budget a stage can hang silently — see [Running](running.md#when-an-external-service-is-degraded). The default is generous because legitimate stages can be long (fr-lidar scales with the department size); regions with fast services can lower it via `dsm.max_stage_s` |
 | `enable_split` | True | one row per roof plane |
 | `split_rules` | True | keep or merge back the split planes by category; False = every plane a row |
 | `split_opposite_deg` / `split_same_deg` | 150 / 30 | azimuth gaps of the `opposite` (kept) and `same` (merged) pairs |

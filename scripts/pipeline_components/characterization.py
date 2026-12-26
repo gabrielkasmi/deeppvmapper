@@ -244,9 +244,14 @@ class Characterizer:
         self.dsm_workers     = region.dsm_workers or 8
         self.dsm_retries     = int(configuration.get('dsm_retries', 1))
         # Hard budget of a surface-model stage (seconds). config.yml
-        # 'dsm_max_stage_s' wins over the profile's dsm.max_stage_s; default 30 min.
+        # 'dsm_max_stage_s' wins over the profile's dsm.max_stage_s.
+        # Default 4 h: generous because legitimate stages can be long (fr-lidar
+        # scales with the department size — 166 s already on a 3x3 km test
+        # bbox in campaign c20261226), while still bounding an infinite hang
+        # from a trickling service. Regions with fast services can lower it
+        # via dsm.max_stage_s in their profile.
         ms = configuration.get('dsm_max_stage_s') or getattr(region, 'dsm_max_stage_s', None)
-        self.max_stage_s     = float(ms) if ms is not None else 1800.0
+        self.max_stage_s     = float(ms) if ms is not None else 14400.0
         self.enable_split    = bool(configuration.get('enable_split', True))
         self.fallback_min_area = float(configuration.get('fallback_min_area', 4.0))
         self.capacity_method = config.choice(configuration, 'capacity_method', 'linear',
